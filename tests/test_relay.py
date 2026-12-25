@@ -16,10 +16,16 @@ from operator_agent.server import single_instance
 class FakeRelay:
     def __init__(self):
         self.items, self.replies, self.acks, self.auth = queue.Queue(), queue.Queue(), [], set()
-        self.fail_replies = 0
+        self.fail_replies = self.connections = 0
         relay = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"  # keeps connections open, as Sim Hours does
+
+            def setup(self):
+                super().setup()
+                relay.connections += 1
+
             def log_message(self, *a):
                 pass
 
@@ -93,7 +99,7 @@ def test_all_five_tools_over_the_relay(running):
     assert running.ask("m3", "deliver", event())["output"]["status"] == "accepted"
     assert running.ask("m4", "status", {})["output"] == {"state": "working"}
     assert running.ask("m5", "stop", {"stop_id": "s1", "reason": "r"})["output"] == {"stopped": True, "open_actions": 0}
-    assert running.acks == ["m1", "m2", "m3", "m4", "m5"]
+    assert running.acks == ["m3"]  # only the event goes to a worker
     assert running.auth == {"Bearer relay-key"}
 
 
@@ -153,3 +159,10 @@ def test_placeholder_arguments_get_answers_not_tool_errors(door):
     for tool, args in calls:
         output, error = handle(door, {"kind": "call", "tool": tool, "args": args})
         assert error is None and output, tool
+
+
+def test_quick_answers_reuse_the_open_connections(running):
+    """Opening a TLS connection per call made describe miss its 5 s deadline."""
+    for n in range(10):
+        running.ask(f"m{n}", "describe", {}, kind="health")
+    assert running.connections <= 3  # one per poller

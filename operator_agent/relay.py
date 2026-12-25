@@ -7,8 +7,8 @@ with three pollers (at most 4 may wait at once) and jittered back-off. The proto
 New here:
 - the handlers are the five operator tools, and item fields are read as documented, not guessed;
 - dedupe is the inbox table, not a dict in memory, so it survives a restart;
-- describe, status and stop have their own workers, so a slow event cannot delay the kill switch;
-- workers keep their MCP session, so a health check does not pay for a new handshake."""
+- only `deliver` goes to a worker. The poller answers every other tool itself, on the connection it
+  has just used: one round trip, and a slow event cannot delay the kill switch."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from .mcp_client import McpClient, McpError
 DEFAULT_URL = "https://simhours.10academy.org/api/mcp/relay"
 POLLERS = 3
 REPLY_TRIES = 4
-CONTROL_TOOLS = {"describe", "status", "stop"}
+WORKERS = 6
 
 
 def handle(front_door: FrontDoor, item: dict) -> tuple[dict | None, dict | None]:
@@ -56,8 +56,7 @@ class Relay:
             raise SystemExit("SIMHOURS_RELAY_KEY is not set in .env")
         self._local = threading.local()
         self._stopping = threading.Event()
-        self._control = ThreadPoolExecutor(2, "relay-control", initializer=self._warm_up)
-        self._events = ThreadPoolExecutor(6, "relay-event", initializer=self._warm_up)
+        self._events = ThreadPoolExecutor(WORKERS, "relay-event")
 
     def _client(self) -> McpClient:
         """One client per thread; each keeps its own MCP session."""
@@ -65,22 +64,13 @@ class Relay:
             self._local.client = McpClient(self.url, self._key, timeout=40)
         return self._local.client
 
-    def _warm_up(self) -> None:
-        try:
-            self._client().initialize()
-        except McpError as e:
-            log("relay_warm_up_failed", error=str(e)[:200])
-
     def start(self) -> None:
-        for pool in (self._control, self._events):
-            pool.submit(lambda: None)
         for n in range(POLLERS):
             threading.Thread(target=self._poll, args=(n,), name=f"relay-poll-{n}", daemon=True).start()
         log("relay_started", url=self.url, pollers=POLLERS)
 
     def shutdown(self) -> None:
         self._stopping.set()
-        self._control.shutdown(wait=False, cancel_futures=True)
         self._events.shutdown(wait=False, cancel_futures=True)
 
     def _poll(self, n: int) -> None:
@@ -88,22 +78,26 @@ class Relay:
         while not self._stopping.is_set():
             try:
                 item = self._client().call("endpoint_inbox_next", {"wait_s": 20}).get("item")
-                if item:
-                    control = item.get("kind") == "health" or item.get("tool") in CONTROL_TOOLS
-                    (self._control if control else self._events).submit(self._work, item)
+                if item and item.get("tool") == "deliver":
+                    self._ack(item)
+                    self._events.submit(self._work, item)
+                elif item:
+                    self._work(item)  # the reply settles the item, so no acknowledgement is needed
                 backoff = 1.0
             except Exception as e:  # a poller must never die
                 log("relay_poll_error", poller=n, error=f"{type(e).__name__}: {e}"[:200], wait_s=backoff)
                 self._stopping.wait(backoff + random.uniform(0, backoff / 2))
                 backoff = min(backoff * 2, 30.0)
 
+    def _ack(self, item: dict) -> None:
+        try:
+            self._client().call("endpoint_inbox_ack", {"message_id": item.get("message_id")})
+        except McpError as e:  # it may come again: safe
+            log("relay_ack_failed", message_id=item.get("message_id"), error=str(e)[:200])
+
     def _work(self, item: dict) -> None:
         mid, tool = item.get("message_id"), item.get("tool")
         try:
-            try:
-                self._client().call("endpoint_inbox_ack", {"message_id": mid})
-            except McpError as e:
-                log("relay_ack_failed", message_id=mid, error=str(e)[:200])  # it may come twice: safe
             try:
                 output, error = handle(self.front_door, item)
             except Exception as e:

@@ -2,20 +2,23 @@
 
 Reused from the Week 2 harness (delivery-harness/harness/world.py): the POST, the SSE parsing and
 the service envelope. New here: no tool-name or field-name guessing, no hidden retries, and every
-error says whether the call may have taken effect (`outcome_unknown`).
+error says whether the call may have taken effect (`outcome_unknown`). The connection is kept open:
+a new TLS handshake to Sim Hours took 0.4 to 3 s, a request on an open connection about 0.2 s.
 
 Only relay.py (the inbox) and gateway.py (the world) may import this module; a test checks that."""
 
 from __future__ import annotations
 
+import http.client
 import itertools
 import json
-import urllib.error
-import urllib.request
+import time
+from urllib.parse import urlsplit
 
 from . import VERSION
 
 PROTOCOL = "2025-06-18"
+MAX_IDLE_S = 30.0  # an older connection may have been closed by the server: open a new one
 _ids = itertools.count(1)
 
 
@@ -31,6 +34,32 @@ class McpClient:
         self.url, self.token, self.timeout = url, token, timeout
         self._session: str | None = None
         self._initialized = False
+        self._conn: http.client.HTTPConnection | None = None
+        self._last_used = 0.0
+
+    def _drop_connection(self) -> None:
+        if self._conn:
+            self._conn.close()
+        self._conn = None
+
+    def _request(self, body: bytes, headers: dict) -> tuple[int, str, str]:
+        """(status, content type, body). One attempt; a client belongs to one thread."""
+        if time.monotonic() - self._last_used > MAX_IDLE_S:
+            self._drop_connection()
+        url = urlsplit(self.url)
+        try:
+            if self._conn is None:
+                cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+                self._conn = cls(url.hostname, url.port, timeout=self.timeout)
+            self._conn.request("POST", url.path + (f"?{url.query}" if url.query else ""), body, headers)
+            r = self._conn.getresponse()
+            raw = r.read().decode(errors="replace")
+        except (OSError, http.client.HTTPException) as e:
+            self._drop_connection()
+            raise McpError(f"network: {type(e).__name__}", outcome_unknown=True) from None
+        self._last_used = time.monotonic()
+        self._session = r.headers.get("Mcp-Session-Id") or self._session
+        return r.status, r.headers.get("Content-Type", ""), raw
 
     def _post(self, payload: dict) -> dict | None:
         headers = {
@@ -41,15 +70,9 @@ class McpClient:
         }
         if self._session:
             headers["Mcp-Session-Id"] = self._session
-        req = urllib.request.Request(self.url, data=json.dumps(payload).encode(), headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                self._session = r.headers.get("Mcp-Session-Id") or self._session
-                raw, ctype = r.read().decode(), r.headers.get("Content-Type", "")
-        except urllib.error.HTTPError as e:
-            raise McpError(f"HTTP {e.code}", status=e.code, outcome_unknown=e.code >= 500) from None
-        except OSError as e:  # URLError, timeouts, resets
-            raise McpError(f"network: {type(e).__name__}", outcome_unknown=True) from None
+        status, ctype, raw = self._request(json.dumps(payload).encode(), headers)
+        if status >= 300:
+            raise McpError(f"HTTP {status}", status=status, outcome_unknown=status >= 500)
         if not raw.strip():
             return None
         try:
