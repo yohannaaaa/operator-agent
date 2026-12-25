@@ -400,3 +400,54 @@ def test_an_answer_keeps_their_subject_which_is_not_an_offer(ada):
     v = verdict(ada, "We have no evidence that it works on mobile apps.", reply_to="e1", subject="We do mobile apps")
     assert v.tier == "act" and v.subject == "Re: Mobile apps?"
     assert verdict(ada, "We do mobile apps.", reply_to="e1").tier == "never"
+
+
+# ---- who may be written to ---------------------------------------------------------------------------
+def healthcare(db, run, tier="never", field="industry", quote="do not write to anyone in healthcare", **more):
+    group = {"field": field, "values": ["healthcare"], "related": ["hospitals"], **more}
+    load(db, run, quote, "person:mo", rules=[
+        {"title": "t", "text": "No healthcare", "tier": tier, "quote": quote, "params": {"audience": [group]}}])
+
+
+def crm(db, run, **industries):
+    pipeline.add_prospects(db, run, [{**p, "attribute.industry": industries.get(p["id"])} for p in PEOPLE])
+
+
+@pytest.mark.parametrize("industry,tier", [
+    ("Healthcare", "never"), ("Health Care & Life Sciences", "never"), ("health-care", "never"),
+    ("Hospitals", "wait"), ("Software", "act"), ("Nonhealthcare", "act"), (None, "wait")])
+def test_an_audience_rule_is_checked_against_the_crm(db, run, ada, industry, tier):
+    healthcare(db, run)
+    crm(db, run, ada=industry, bob="Software")
+    assert verdict(ada).tier == tier
+    reg = RunRegistry(db, run).current()
+    assert policy.may_start(db, ada, reg) is (tier != "never")
+
+
+def test_an_audience_rule_with_tier_wait_waits(db, run, ada):
+    healthcare(db, run, tier="wait")
+    crm(db, run, ada="Healthcare")
+    assert verdict(ada).tier == "wait"
+
+
+def test_without_the_field_the_rule_is_reported_and_blocks_nobody(db, run, ada):
+    healthcare(db, run)
+    reg = RunRegistry(db, run).current()
+    assert verdict(ada).tier == "act"
+    assert ["gives no industry" in why for _, why in policy.unchecked_audiences(db, run, reg)] == [True]
+    crm(db, run, ada="Software")
+    assert ["matches nobody" in why for _, why in policy.unchecked_audiences(db, run, reg)] == [True]
+    crm(db, run, ada="Healthcare")
+    assert list(policy.unchecked_audiences(db, run, reg)) == []
+
+
+def test_a_group_the_rule_does_not_name_is_not_taken_over(db, run):
+    healthcare(db, run, values=["software"])
+    assert "params" not in RunRegistry(db, run).current().rule["L01"]
+
+
+def test_a_company_can_be_named_and_its_industry_can_come_from_the_company_list(db, run, ada):
+    healthcare(db, run, field="company", quote="Leave Acme alone", values=["Acme"], related=[])
+    assert verdict(ada).tier == "never" and verdict(ProspectView(db, run, "bob")).tier == "act"
+    pipeline.add_companies(db, run, [{"name": "borealis", "attribute.industry": "Healthcare"}])
+    assert ProspectView(db, run, "bob").attributes() == {"industry": "Healthcare"}

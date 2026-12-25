@@ -26,7 +26,7 @@ from .gateway import Unavailable, WorldGateway, WriteRefused
 from .log import now_iso
 from .pipeline import ProspectView, escalate
 from .registry import RunRegistry
-from .render import commitments
+from .render import commitments, is_approved, template_text
 from .rules import enforces
 
 AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
@@ -168,7 +168,9 @@ class MessageFlow:
         if verdict.tier != "wait":
             pipeline.set_draft(self.db, s["draft_id"], "drafted", summary)
             return Command(goto="send", update=update)
-        fingerprint = hashlib.sha256(json.dumps([verdict.subject, verdict.body, seen]).encode()).hexdigest()
+        template = m.reg.template.get(draft["output"].get("template_id") or "")
+        covers = [verdict.subject, verdict.body, seen, template and template_text(template)]
+        fingerprint = hashlib.sha256(json.dumps(covers).encode()).hexdigest()
         approval = self._approval(s.get("approval_id"))
         if approval and approval["state"] == "rejected":
             if approval["note"] and s["tries"] < MAX_TRIES:
@@ -176,6 +178,8 @@ class MessageFlow:
             return self._end(s, "rejected", "the owner said no", summary)
         if (approval and approval["state"] == "approved" and approval["fingerprint"] == fingerprint
                 and set(verdict.rules) <= set(json.loads(approval["rules_json"]))):
+            if template and "R09" in verdict.rules:
+                runreg.approve_template(template["id"], template_text(template), approval["id"])
             return Command(goto="send", update=update)
         pipeline.set_draft(self.db, s["draft_id"], "waiting", summary)
         approval_id = f"{s['draft_id']}:{fingerprint[:12]}"
@@ -195,11 +199,16 @@ class MessageFlow:
         verdict = json.loads(pipeline.draft(self.db, s["draft_id"])["verdict_json"])
         why = "\n".join(f"- {f['reason']}" + (f" ({f['rule']})" if f["rule"] else "")
                         for f in verdict["findings"] if f["tier"] == "wait")
+        template = RunRegistry(self.db, s["run_id"]).current().template.get(
+            pipeline.draft(self.db, s["draft_id"])["output"].get("template_id") or "")
+        also = ("" if not template or is_approved(template) else
+                f"\n\n---\nYour yes also approves the template '{template['id']}' for later messages to other people."
+                f" Its text:\n{template['subject']}\n{template['body']}")
         try:
             answer = self.gateway.write(
                 s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"],
                 title=f"Send this message to {p['name']} at {p['company']} by {s['channel']}?",
-                body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}")
+                body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
         except Unavailable as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
             escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", f"an approval could not be requested: {e}")

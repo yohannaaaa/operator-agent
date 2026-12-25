@@ -2,11 +2,15 @@ $schema: https://json-schema.org/draft/2020-12/schema
 title: Message template (a first message or follow-up is one of these with its [slots] filled)
 type: object
 additionalProperties: false
-required: [id, version, status, kind, subject, body, slots, lineage]
+required: [id, version, kind, subject, body, slots, lineage]
 properties:
   id: {type: string, pattern: "^[a-z0-9-]+$"}
   version: {type: integer, minimum: 1}
-  status: {enum: [new, approved], description: A new template waits for the owner the first time.}
+  approved_text:
+    description: >-
+      The fingerprint (render.template_text) of the text the owner approved. Written when the owner says yes to
+      a message built on the template. Any later change to the text no longer matches, so it waits again.
+    type: string
   kind: {enum: [first, follow_up]}
   subject: {type: string}
   body: {type: string}

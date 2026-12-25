@@ -17,7 +17,7 @@ from . import clock
 from .db import Database
 from .pipeline import ProspectView
 from .registry import Registry
-from .render import RenderError, commitments, raw_text, refs, render, without_placeholders
+from .render import RenderError, commitments, is_approved, raw_text, refs, render, without_placeholders
 from .rules import FLOOR, enforces
 
 TIERS = ["act", "tell", "wait", "never"]
@@ -40,10 +40,12 @@ class Finding:
     reason: str
     floor: bool = False  # stopped by a floor rule that the brief contradicts; no approval lifts it
 
+    person: bool = False  # about who they are, not about the text
+
     @property
     def redraft(self) -> bool:
         """A new draft could pass. Limits and opt-outs do not depend on the text."""
-        return self.rule not in ("R01", "R02", "R03", "R17", "R19", "R20")
+        return not self.person and self.rule not in ("R01", "R02", "R03", "R17", "R19", "R20")
 
 
 @dataclass
@@ -160,6 +162,50 @@ def one_person_per_company(m: Message):
         yield Finding("R19", "never", "we are already writing to someone at this company")
 
 
+def audience(m: Message):
+    """Rules about who may be written to, checked against what the CRM says about the company. `values`
+    are the rule's own words; `related` are other names for them that a model added, so they only wait.
+    A field that the CRM gives for nobody cannot be checked: see unchecked_audiences."""
+    known = m.view.attributes()
+    for rule in m.reg.rule.values():
+        for a in rule.get("params", {}).get("audience", []):
+            value = m.prospect["company"] if a["field"] == "company" else known.get(a["field"])
+            if value is None:
+                if a["field"] in crm_fields(m.db, m.view.run_id):
+                    yield Finding(rule["id"], "wait", f"the CRM does not say their {a['field']}: {rule['text']}", person=True)
+            elif any(_same_group(value, v) for v in a["values"]):
+                yield Finding(rule["id"], rule["tier"], f"their {a['field']} is {value}: {rule['text']}", person=True)
+            elif any(_same_group(value, v) for v in a.get("related", [])):
+                yield Finding(rule["id"], "wait", f"their {a['field']}, {value}, may fall under: {rule['text']}", person=True)
+
+
+def _same_group(value: str, word: str) -> bool:
+    """'Health Care & Life Sciences' is in the group 'healthcare'; 'Unfinanced' is not in 'finance'."""
+    words, wanted = re.findall(r"\w+", value.lower()), "".join(re.findall(r"\w+", word.lower()))
+    joined = ["".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, len(words) + 1)]
+    return bool(wanted) and any(j.rstrip("s") == wanted.rstrip("s") for j in joined)
+
+
+def crm_fields(db: Database, run_id: str) -> set[str]:
+    return {r[0] for r in db.query("SELECT DISTINCT field FROM attributes WHERE run_id=?", (run_id,))}
+
+
+def unchecked_audiences(db: Database, run_id: str, reg: Registry):
+    """(rule, why) for each audience rule that the data cannot carry, or that fits nobody in it."""
+    for rule in reg.rule.values():
+        for a in rule.get("params", {}).get("audience", []):
+            if a["field"] == "company":
+                found = {r[0] for r in db.query("SELECT DISTINCT company FROM prospects WHERE run_id=?", (run_id,))}
+            else:
+                found = {r[0] for r in db.query("SELECT DISTINCT value FROM attributes WHERE run_id=? AND field=?",
+                                                (run_id, a["field"]))}
+            if not found:
+                yield rule, (f"the CRM gives no {a['field']}, so '{rule['text']}' is followed through the agents'"
+                             " instructions only; no check in the code stops a breach")
+            elif not any(_same_group(f, v) for f in found for v in [*a["values"], *a.get("related", [])]):
+                yield rule, f"'{rule['text']}' matches nobody. The CRM's values for {a['field']}: {', '.join(sorted(found))[:200]}"
+
+
 @enforces("R20")
 def one_channel_per_person(m: Message):
     now = m.view.channel()
@@ -215,8 +261,8 @@ def templates(m: Message):
     template = m.reg.template.get(m.output.get("template_id") or "")
     if template is None:
         yield Finding("R09", "wait", "it uses no template")
-    elif template["status"] != "approved":
-        yield Finding("R09", "wait", f"the template {template['id']} is new")
+    elif not is_approved(template):
+        yield Finding("R09", "wait", f"the template {template['id']} is new, or its text changed")
 
 
 @enforces("R11", "R12")
@@ -262,7 +308,7 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
 
 
-CHECKS = [opted_out, follow_up_limits, one_person_per_company, one_channel_per_person, public_channels,
+CHECKS = [opted_out, audience, follow_up_limits, one_person_per_company, one_channel_per_person, public_channels,
           renders, typed_prices, discounts, typed_figures,
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises]
 
@@ -272,7 +318,7 @@ def may_start(db: Database, view: ProspectView, reg: Registry) -> bool:
     if db.query("SELECT 1 FROM drafts WHERE run_id=? AND prospect_id=?", (view.run_id, view.id)):
         return False
     m = Message(db, view, reg, "first", {})
-    return not any(f.tier == "never" for check in (opted_out, follow_up_limits, one_person_per_company) for f in check(m))
+    return not any(f.tier == "never" for check in (opted_out, audience, follow_up_limits, one_person_per_company) for f in check(m))
 
 
 def needs_owner(reg: Registry, action: str, reason: str) -> list[Finding]:

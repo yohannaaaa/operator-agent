@@ -1,6 +1,5 @@
 id: first-touch
 version: 1
-status: new
 kind: first
 subject: '[topic]'
 body: |

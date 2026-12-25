@@ -360,3 +360,65 @@ def test_a_general_binding_must_say_which_channel():
     entry = {"tool": "t", "args": {"who": "$to", "text": "$body"}, "key_arg": "key"}
     assert binding_problems({"id": "send_message", **entry}, tools) == ["our field channel is not passed"]
     assert binding_problems({"id": "send_message.email", **entry}, tools) == []
+
+
+# ---- one yes for a template --------------------------------------------------------------------------
+THREE = [person("ada", "Ada Byron", "Acme"), person("bob", "Bob Stone", "Borealis"), person("cy", "Cy Young", "Cobalt")]
+NEUTRAL = {**FIRST, "slots": {**FIRST["slots"], "why_them": "You lead an engineering team."}}
+
+
+@pytest.mark.rule("R09")
+def test_a_template_approved_once_serves_later_messages(run):
+    r = run(people=THREE, outreach=NEUTRAL)
+    r.event("tick")
+    assert len(r.market.asked) == 1                              # the owner is asked once, not per person
+    assert "also approves the template 'first-touch'" in r.market.asked["T1"]["detail"]
+    r.decide("yes")
+    assert sorted(m["recipient"][:3] for m in r.market.sent) == ["ada", "bob", "cy@"]
+    assert len(r.market.asked) == 1
+
+
+@pytest.mark.rule("R09")
+def test_an_approved_template_lifts_no_other_check(run):
+    slots = NEUTRAL["slots"]
+    later = {"Bob": {**slots, "why_them": "We can offer a discount."}, "Cy": {**slots, "why_them": "Ada Byron bought one."}}
+    r = run(people=THREE, outreach=lambda text: {**FIRST, "slots": next((v for k, v in later.items() if f"Name: {k}" in text), slots)})
+    r.event("tick")
+    r.decide("yes")
+    assert [m["recipient"] for m in r.market.sent] == ["ada@acme.example"]
+    assert len(r.market.asked) == 2 and "discount" in r.market.asked["T2"]["detail"]  # Bob waits (R05)
+    assert "also approves" not in r.market.asked["T2"]["detail"]
+    assert r.one("SELECT state FROM drafts WHERE prospect_id='cy' ORDER BY rowid DESC") == "blocked"  # R13
+
+
+@pytest.mark.rule("R09")
+@pytest.mark.parametrize("field,value", [("body", "Hello [first_name], [why_them] [what_we_do] [question]"),
+                                         ("promises", ["not write again if they tell us this is not for them", "call back"])])
+def test_a_changed_template_needs_a_new_yes(run, field, value):
+    from operator_agent.registry import RunRegistry
+    r = run(people=THREE[:1], outreach=NEUTRAL)
+    r.event("tick")
+    r.decide("yes")
+    reg = RunRegistry(r.db, "run-1", r.root)
+    template = reg.current().template["first-touch"]
+    assert "approved_text" in template
+    reg.add("template", {**template, field: value}, "owner.changed:x")
+    r.market.people.append(THREE[1])
+    r.event("tick")
+    assert len(r.market.sent) == 1 and "its text changed" in r.market.asked["T2"]["detail"]
+    r.decide("yes")
+    assert len(r.market.sent) == 2
+
+
+def test_nobody_in_a_forbidden_industry_is_written_to_or_drafted_for(run):
+    rule = {"title": "t", "text": "No healthcare", "tier": "never", "quote": "Do not write to anyone in healthcare",
+            "params": {"audience": [{"field": "industry", "values": ["healthcare"]}]}}
+    r = run(people=[person("ada", "Ada Byron", "Acme", sector="Health Care"), person("bob", "Bob Stone", "Borealis", sector="Retail")],
+            staff=[{"who": "mo"}], outreach=NEUTRAL, brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "healthcare" in text else NO_CHANGES)
+    r.market.chat = [{"no": 1, "who": "mo", "text": "Do not write to anyone in healthcare."}]
+    r.event("tick")
+    r.decide("yes")
+    r.event("tick")
+    assert [m["recipient"] for m in r.market.sent] == ["bob@borealis.example"]
+    assert not any("Ada" in text for text in r.models.contexts("outreach"))
+    assert r.one("SELECT COUNT(*) FROM escalations WHERE subject LIKE 'rule:%'") == 0

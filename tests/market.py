@@ -16,7 +16,7 @@ LINEAGE = {"changed_by": "test"}
 
 BINDINGS = [
     {"id": "list_prospects", "tool": "crm_people", "args": {}, "items": "people",
-     "result": {"id": "pid", "name": "full_name", "contact.email": "address", "contact.linkedin": "handle", "company": "org", "role": "job"}},
+     "result": {"id": "pid", "name": "full_name", "contact.email": "address", "contact.linkedin": "handle", "attribute.industry": "sector", "company": "org", "role": "job"}},
     {"id": "send_message", "tool": "hub_post", "args": {"kind": "$channel", "recipient": "$to", "text": "$body"},
      "key_arg": "dedupe"},
     {"id": "send_message.email", "tool": "post_mail", "args": {"recipient": "$to", "title": "$subject", "text": "$body"},

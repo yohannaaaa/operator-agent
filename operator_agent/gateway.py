@@ -39,7 +39,8 @@ OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 # intent -> (is it a write, our fields going in, our fields coming out). '?' marks an optional field.
 # A binding may also be for one channel only: send_message.<channel> is used before send_message.
 INTENTS = {
-    "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact"}),  # contact.<channel>
+    "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact", "attribute?"}),  # contact.<channel>, attribute.<field>
+    "list_companies": (False, set(), {"name", "attribute"}),
     "send_message": (True, {"channel", "to", "subject?", "body"}, set()),
     "request_approval": (True, {"title", "body"}, {"approval_id"}),
     "get_approval": (False, {"approval_id"}, {"decision", "note?"}),

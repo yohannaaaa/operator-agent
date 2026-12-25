@@ -5,6 +5,8 @@ filled in from the registry when the message is sent, so an old price cannot lea
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 from . import evidence
@@ -51,6 +53,16 @@ def raw_text(draft: dict, reg: Registry) -> tuple[str, str]:
             raise RenderError("R09", f"the slot {slot} is empty")
         subject, body = subject.replace(f"[{slot}]", value), body.replace(f"[{slot}]", value)
     return subject, body
+
+
+def template_text(template: dict) -> str:
+    """A fingerprint of everything in a template that the owner says yes to."""
+    parts = [template["kind"], template["subject"], template["body"], template["slots"], template.get("promises", [])]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+def is_approved(template: dict) -> bool:
+    return template.get("approved_text") == template_text(template)
 
 
 def commitments(draft: dict, reg: Registry) -> list[dict]:

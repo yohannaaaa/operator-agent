@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4  # 4 only adds a table to 3
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -120,6 +120,16 @@ CREATE TABLE IF NOT EXISTS contacts (
   FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS contact_address ON contacts (run_id, channel, lower(address));
+
+-- What the CRM says about a prospect's company: industry, region and so on.
+CREATE TABLE IF NOT EXISTS attributes (
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  field       TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  PRIMARY KEY (run_id, prospect_id, field),
+  FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
+);
 
 CREATE TABLE IF NOT EXISTS messages (
   run_id      TEXT NOT NULL,

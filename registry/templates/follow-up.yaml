@@ -1,6 +1,5 @@
 id: follow-up
 version: 1
-status: new
 kind: follow_up
 subject: '[topic]'
 body: |

@@ -26,6 +26,7 @@ from .pipeline import ProspectView, escalate
 from .reader import asks_to_stop, own_words
 from .models import ModelError
 from .registry import RunRegistry
+from .render import is_approved
 from .team import Team
 
 INLINE_S = 45.0       # how long `deliver` waits for the work, inside its 60 s
@@ -221,6 +222,7 @@ class Router:
             with pipeline.lease(self.db, f"{run_id}:team"):
                 self.team.ask(run_id)
                 self.team.listen(run_id)
+            self._check_audiences(run_id)
         except (McpError, ModelError, ContextError, WriteFailed, WriteRefused, TimeoutError) as e:
             log("team_chat_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
 
@@ -229,6 +231,16 @@ class Router:
             pipeline.add_prospects(self.db, run_id, self.gateway.read(run_id, "list_prospects"))
         except Unavailable as e:
             log("no_people", run_id=run_id, reason=str(e))
+            return
+        if "list_companies" not in self.gateway.unavailable(run_id):
+            pipeline.add_companies(self.db, run_id, self.gateway.read(run_id, "list_companies"))
+        self._check_audiences(run_id)
+
+    def _check_audiences(self, run_id: str) -> None:
+        """An audience rule that the CRM's data cannot carry goes on the owner's list."""
+        reg = RunRegistry(self.db, run_id).current()
+        for rule, why in policy.unchecked_audiences(self.db, run_id, reg):
+            escalate(self.db, run_id, f"rule:{rule['id']}", why, kind="notice")
 
     # ---- events: the quick part, returning the slow part ---------------------------------------
     def _take_in(self, run_id: str, event_id: str, kind: str, payload: dict):
@@ -240,7 +252,7 @@ class Router:
         if kind == "tick":
             return lambda: self._tick(run_id, event_id)
         if kind == "approval.decided":
-            return lambda: self._approvals(run_id)
+            return lambda: f"{self._approvals(run_id)}; {self._start_first(run_id, event_id)}"
         if kind == "mail.received":
             return self._take_in_mail(run_id, event_id, payload)
         raise CannotHandle(f"{kind} is not built yet")
@@ -303,6 +315,11 @@ class Router:
         self._read_people(run_id)
         self._ask_team(run_id)
         self._approvals(run_id)
+        return self._start_first(run_id, event_id)
+
+    def _start_first(self, run_id: str, event_id: str) -> str:
+        """First messages to everyone who may have one. While no first template is approved, one message
+        goes to the owner; the others wait for that yes, so the owner is not asked the same thing for each."""
         reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
         usable = [c for c in order if self.gateway.can_send(run_id, c)]
@@ -313,6 +330,10 @@ class Router:
             if channel and p["company"] not in companies and policy.may_start(self.db, view, reg):
                 companies.add(p["company"])
                 chosen.append((p["id"], channel))
+        if not any(t["kind"] == "first" and is_approved(t) for t in reg.template.values()):
+            asked = self.db.query("SELECT 1 FROM drafts WHERE run_id=? AND kind='first' AND state IN"
+                                  " ('drafted', 'waiting')", (run_id,))
+            chosen = [] if asked else chosen[:1]
         if not chosen:
             return "nothing to start"
         with ThreadPoolExecutor(FIRST_TOUCHES_AT_ONCE) as pool:

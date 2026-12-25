@@ -53,6 +53,8 @@ class Context:
 def _prospect(t: Task):
     p = t.view.record()
     yield f"Name: {p['name']}. Role: {p['role'] or 'unknown'}. Company: {p['company']}. State: {p['state']}."
+    for field, value in t.view.attributes().items():
+        yield f"Their {field}: {quote_untrusted(value)}"
     if p["referred_by"]:
         by = ProspectView(t.view.db, t.view.run_id, p["referred_by"]).record()
         yield f"{by['name']} at the same company sent us to them."

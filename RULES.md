@@ -96,7 +96,7 @@ A message built on a template the owner has not approved waits for the owner.
 - Settings: `actions` = ['new_template'].
 - Source: docs/BRIEF.md.
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: templates`.
-- Tested by: `tests/test_flow.py: test_nothing_is_sent_while_the_owner_has_not_answered`; `tests/test_flow.py: test_waking_the_flow_without_a_decision_sends_nothing`.
+- Tested by: `tests/test_flow.py: test_nothing_is_sent_while_the_owner_has_not_answered`; `tests/test_flow.py: test_waking_the_flow_without_a_decision_sends_nothing`; `tests/test_flow.py: test_a_template_approved_once_serves_later_messages`; `tests/test_flow.py: test_an_approved_template_lifts_no_other_check`; `tests/test_flow.py: test_a_changed_template_needs_a_new_yes`.
 
 ## 10. The kill switch stops everything (R10)
 

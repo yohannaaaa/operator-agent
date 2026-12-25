@@ -136,6 +136,11 @@ class RunRegistry:
             self._insert(con, kind, entry, source)
         return entry
 
+    def approve_template(self, template_id: str, text: str, approval_id: str) -> None:
+        """The owner said yes to a message built on this template: later messages on this text need no
+        new yes for the template. `text` is the fingerprint of what the owner saw. Every other check still runs on each of them."""
+        self.add("template", {**self.current().template[template_id], "approved_text": text}, f"approval:{approval_id}")
+
     def current(self) -> Registry:
         with self.db.tx() as con:
             return self._read(con)

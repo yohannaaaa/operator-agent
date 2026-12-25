@@ -27,6 +27,7 @@ STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days":
 # also filed under price_quote would hold back every price.
 ACTIONS = {"price_quote": r"\b(?:price|pricing|quot|cost)", "discount": r"\b(?:discount|cheaper|free|lower price|reduc)",
            "new_template": r"\btemplate", "pilot_order": r"\b(?:pilot|order)"}
+AUDIENCE_FIELDS = {"industry", "region", "company"}  # attribute.<field> in a CRM binding, or the company's name
 WORDS = {w: float(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 WORDS |= {"once": 1.0, "twice": 2.0}
 
@@ -52,6 +53,19 @@ def _near(flat: str, quote: str, citation: str) -> bool:
     ends = [m.start() for m in re.finditer(re.escape(_flat(quote)), flat)]
     cited = [m.start() for m in re.finditer(rf"(?<!\w){re.escape(_flat(citation))}(?!\w)", flat)]
     return any(-CITED_WITHIN <= c - q <= len(quote) + CITED_WITHIN for q in ends for c in cited)
+
+
+def _audience(given: dict, quote: str) -> list[dict]:
+    """The groups of companies a rule is about. A group counts when the rule itself names it."""
+    out = []
+    for a in given.get("audience") or []:
+        if not isinstance(a, dict) or a.get("field") not in AUDIENCE_FIELDS:
+            continue
+        values, related = ([v.strip() for v in a.get(k) or [] if isinstance(v, str) and v.strip()] for k in ("values", "related"))
+        named = [v for v in values if _flat(v) in _flat(quote)]
+        if named:
+            out.append({"field": a["field"], "values": named, "related": [*(v for v in values if v not in named), *related]})
+    return out
 
 
 def parts(text: str) -> list[str]:
@@ -210,7 +224,8 @@ class BriefLoader:
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
             params = {**({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
-                      **({"actions": actions} if actions else {})}
+                      **({"actions": actions} if actions else {}),
+                      **({"audience": groups} if (groups := _audience(given, r["quote"])) else {})}
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)
         entry = {"id": f"{prefix}{n:02d}", "version": 1, "title": r["title"], "text": r["text"], "owner": owner_id,

@@ -41,7 +41,7 @@ def main() -> None:
         registry = RunRegistry(db, run_id)
         registry.open()
         pipeline.add_prospects(db, run_id, [{"id": "p1", "name": "Dana Example", "contact.email": "dana@example.invalid",
-                                             "company": "Example Tools", "role": "Head of Engineering"}])
+                                             "company": "Example Tools", "attribute.industry": "Software", "role": "Head of Engineering"}])
         view = pipeline.ProspectView(db, run_id, "p1")
         print("brief: entries changed:", BriefLoader(db, executor).load(run_id, BRIEF, "brief"))
         print("team answer: entries changed:", BriefLoader(db, executor).load(run_id, TEAM_ANSWER, "person:sam"))
@@ -50,6 +50,8 @@ def main() -> None:
             body = json.loads(r["body_json"])
             shown = {k: body[k] for k in ("status", "text", "tier", "params", "prices", "claims", "delivery_channel") if k in body}
             print("  ", *r[:4], json.dumps(shown, ensure_ascii=False))
+        for rule, why in policy.unchecked_audiences(db, run_id, registry.current()):
+            print("   audience", rule["id"], why)
         for r in db.query("SELECT kind, subject, reason FROM escalations"):
             print("  ", *r)
 

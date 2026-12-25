@@ -40,7 +40,24 @@ def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
                             (run_id, who, p["name"], p["company"], p.get("role")))
             for channel, address in contacts.items():
                 con.execute("INSERT OR IGNORE INTO contacts VALUES (?,?,?,?)", (run_id, who, channel, address))
+            _set_attributes(con, run_id, who, p)
     return added
+
+
+def _set_attributes(con, run_id: str, prospect_id: str, item: dict) -> None:
+    for k, v in item.items():
+        if k.startswith("attribute.") and v not in (None, ""):
+            con.execute("INSERT OR REPLACE INTO attributes VALUES (?,?,?,?)",
+                        (run_id, prospect_id, k.removeprefix("attribute."), str(v)))
+
+
+def add_companies(db: Database, run_id: str, companies: list[dict]) -> None:
+    """For a CRM that keeps the industry with the company and not with the person."""
+    with db.tx() as con:
+        for c in companies:
+            for p in con.execute("SELECT id FROM prospects WHERE run_id=? AND lower(company)=lower(?)",
+                                 (run_id, c["name"])).fetchall():
+                _set_attributes(con, run_id, p["id"], c)
 
 
 def _person_at(con, run_id: str, channel: str, address: str) -> str | None:
@@ -115,6 +132,9 @@ class ProspectView:
     def contacts(self) -> dict[str, str]:
         """channel -> address"""
         return {r["channel"]: r["address"] for r in self._rows("SELECT * FROM contacts WHERE run_id=? AND prospect_id=?")}
+
+    def attributes(self) -> dict[str, str]:
+        return {r["field"]: r["value"] for r in self._rows("SELECT * FROM attributes WHERE run_id=? AND prospect_id=?")}
 
     def channel(self) -> str | None:
         with self.db.tx() as con:
