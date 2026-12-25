@@ -54,4 +54,6 @@ Recorded in `tests/recorded/practice_world.json`; read with `scripts/world_read.
 - **Their written rules are numbered R1 to R12**, which are not our R01 to R21.
 
 Not seen, so still assumed: that `world_channel_send` takes our channel's id with the person's id in `to`, the names
-`subject` and `text` in its payload, and what it answers.
+`subject` and `body` in its payload, and what it answers. The names are those of all recorded `mail.received` events. The
+tool's own schema allows any payload, and `world_channel_list` shows no payload schema. The first answer of a run is
+recorded (table `send_checks`) and stops all sending when it reports an error or an empty body.

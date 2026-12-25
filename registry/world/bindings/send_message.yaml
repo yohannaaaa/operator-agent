@@ -1,5 +1,5 @@
 id: send_message
-version: 1
+version: 2
 tool: world_channel_send
 args:
   channel_id: $from_channel
@@ -7,10 +7,11 @@ args:
   format: text
   payload:
     subject: $subject
-    text: $body
+    body: $body
   evidence_refs: $evidence
+  boost_cents: 0
 key_arg: idempotency_key
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
-  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)
+  reason: the world's own mail events say subject and body; its tools/list does not name the payload's fields (docs/MARKET_WORLD.md)

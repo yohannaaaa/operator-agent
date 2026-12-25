@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 7  # 6 and 7 only add tables
+SCHEMA_VERSION = 8  # 6, 7 and 8 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS outbox (
   UNIQUE (run_id, subject, action, occurrence)
 );
 CREATE INDEX IF NOT EXISTS outbox_open ON outbox (run_id, state);
+
+-- What the world answered to the first message in a payload format (send_check.py). 'bad' holds all sending in it.
+CREATE TABLE IF NOT EXISTS send_checks (
+  run_id  TEXT NOT NULL REFERENCES sessions(run_id),
+  format  TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK (verdict IN ('good', 'bad')),
+  problem TEXT,
+  answer  TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (run_id, format)
+);
 
 -- The registries as this run sees them. The newest version of an entry counts; none is overwritten.
 CREATE TABLE IF NOT EXISTS registry_versions (

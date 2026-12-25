@@ -71,10 +71,12 @@ def commitments(draft: dict, reg: Registry) -> list[dict]:
     return [*draft.get("commitments", []), *({"text": p} for p in template.get("promises", []))]
 
 
-def citations(text: str, reg: Registry) -> list[str]:
-    """The evidence catalogue entries behind the claims in a text."""
+def citations(text: str, reg: Registry, shown: str = "") -> list[str]:
+    """The evidence catalogue entries behind the claims in a text, and those that `shown`, the text as it is
+    read, names itself."""
     claims = {(p["id"], c["id"]): c.get("citation") for p in reg.product.values() for c in p["claims"]}
-    return sorted({claims[ref] for ref in refs(text, "claim") if claims.get(ref)})
+    named = {c for c in claims.values() if c and re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", shown, re.I)}
+    return sorted(named | {claims[ref] for ref in refs(text, "claim") if claims.get(ref)})
 
 
 def render(text: str, reg: Registry, ordered: dict[tuple[str, str], int] | None = None) -> str:

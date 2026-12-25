@@ -28,10 +28,11 @@ from typing import Callable
 
 import jsonschema
 
+from . import send_check
 from .db import Database
 from .log import log, now_iso
 from .mcp_client import McpClient, McpError
-from .pipeline import current_channel
+from .pipeline import current_channel, escalate
 from .registry import RunRegistry
 from .rules import enforces
 
@@ -152,7 +153,12 @@ def send_refusal(con: sqlite3.Connection, row: sqlite3.Row, request: dict) -> st
     if con.execute("SELECT 1 FROM inbox WHERE run_id=? AND kind='owner.changed' AND state='queued'",
                    (row["run_id"],)).fetchone():
         return OWNER_CHANGE_WAITS
-    return None
+    checked = con.execute("SELECT * FROM send_checks WHERE run_id=? AND format=?", (row["run_id"], request.get("format"))).fetchone()
+    return held(checked["problem"]) if checked and checked["verdict"] == "bad" else None
+
+
+def held(problem: str) -> str:
+    return f"sending is on hold, because the world's answer to an earlier message reports {problem}"
 
 
 @enforces("R01")
@@ -235,6 +241,7 @@ def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
 class WorldGateway:
     def __init__(self, db: Database, transport=None, backoff_s: float = BACKOFF_S):
         self.db, self._transport, self.backoff_s = db, transport or McpTransport(), backoff_s
+        self._trial = threading.Lock()
 
     # ---- bindings ----------------------------------------------------------------------------
     def read_tools(self, run_id: str) -> None:
@@ -259,9 +266,19 @@ class WorldGateway:
     def can_send(self, run_id: str, channel: str) -> bool:
         try:
             entry = self._binding(run_id, "send_message", channel)
-            return "from_channel" not in _used(entry["args"]) or bool(self._ours_for(run_id, channel)["from_channel"])
+            return not self.on_hold(run_id, channel) and (
+                "from_channel" not in _used(entry["args"]) or bool(self._ours_for(run_id, channel)["from_channel"]))
         except Unavailable:
             return False
+
+    def on_hold(self, run_id: str, channel: str) -> str | None:
+        """Why no message may be sent on this channel now, after a bad answer to an earlier one."""
+        try:
+            format_ = send_check.format_of(self._binding(run_id, "send_message", channel))
+        except Unavailable:
+            return None
+        rows = self.db.query("SELECT problem FROM send_checks WHERE run_id=? AND format=? AND verdict='bad'", (run_id, format_))
+        return held(rows[0][0]) if rows else None
 
     def tool_for(self, run_id: str, intent: str, variant: str | None = None) -> str | None:
         try:
@@ -322,6 +339,11 @@ class WorldGateway:
         for field, names in entry.get("values_in", {}).items():
             fields[field] = names.get(fields.get(field), fields.get(field))
         args = _fill(entry["args"], {**self._ours_for(run_id, fields.get("channel")), **fields})
+        takes = self._tools(run_id)[entry["tool"]].get("properties", {})
+        if "boost_cents" in takes:
+            args["boost_cents"] = 0  # never a paid boost, whatever a binding says
+        if "evidence_refs" in takes and args.get("evidence_refs"):  # their ids are lower case; a text may write EV-3
+            args["evidence_refs"] = sorted({str(ref).lower() for ref in args["evidence_refs"]})
         if "key_arg" in entry:
             args[entry["key_arg"]] = idempotency_key(run_id, about, intent, occurrence)
         misfit = [e.message[:200] for e in jsonschema.Draft202012Validator(self._tools(run_id)[entry["tool"]]).iter_errors(args)]
@@ -331,6 +353,8 @@ class WorldGateway:
         request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "read_back": back and {
             "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
             "match": _fill(back["match"], fields)}}
+        if intent == "send_message":
+            request |= {"format": send_check.format_of(entry), "ours": f"{fields.get('subject') or ''}\n{fields['body']}"}
         key = self.enqueue(run_id, about, intent, occurrence, entry["tool"], args, request)
         for attempt in range(TRIES):
             try:
@@ -361,7 +385,31 @@ class WorldGateway:
         return key
 
     def send(self, key: str) -> dict:
-        """One attempt. A row already sent returns its first result."""
+        """One attempt. A row already sent returns its first result. Until the world has taken a message in
+        this format, messages go one at a time, so that a wrong format costs one message."""
+        trial = self.db.query(
+            "SELECT 1 FROM outbox o WHERE idempotency_key=? AND json_extract(args_json, '$.request.format') IS NOT NULL AND NOT EXISTS"
+            " (SELECT 1 FROM send_checks c WHERE c.run_id=o.run_id AND c.format=json_extract(o.args_json, '$.request.format'))", (key,))
+        if not trial:
+            return self._send(key)
+        with self._trial:
+            return self._send(key)
+
+    def _judged(self, row: sqlite3.Row, format_: str, problem: str | None, answer, holds: bool) -> None:
+        """Keep the first answer in a format. `holds`: this one stops all further sending in it."""
+        text = json.dumps(answer, ensure_ascii=False)[:2000]
+        with self.db.tx() as con:
+            first = con.execute("SELECT 1 FROM send_checks WHERE run_id=? AND format=?", (row["run_id"], format_)).fetchone() is None
+            if first or holds:
+                con.execute("INSERT OR REPLACE INTO send_checks VALUES (?,?,?,?,?,?)",
+                            (row["run_id"], format_, "bad" if holds else "good", problem, text, now_iso()))
+        if first:
+            log("first_send_answer", run_id=row["run_id"], problem=problem, answer=text)
+        if holds:
+            escalate(self.db, row["run_id"], "sending", f"stopped: the world's answer to a message reports {problem}. The format"
+                     " of our messages has to be corrected (registry/world/bindings) before any more go out")
+
+    def _send(self, key: str) -> dict:
         with self.db.tx() as con:
             row = con.execute("SELECT * FROM outbox WHERE idempotency_key=?", (key,)).fetchone()
             if row is None:
@@ -395,10 +443,23 @@ class WorldGateway:
                      else "pending" if e.retryable else "failed")
             self._finish(key, state, error=str(e)[:300])
             log("world_write_failed", run_id=row["run_id"], action=row["action"], state=state, status=e.status)
+            if state == "failed" and (format_ := stored["request"].get("format")):
+                empty = bool(send_check.EMPTY.search(str(e)))
+                known = self.db.query("SELECT 1 FROM send_checks WHERE run_id=? AND format=?", (row["run_id"], format_))
+                if empty or not known:
+                    self._judged(row, format_, f"an error: {str(e)[:150]}", str(e), holds=True)
             raise WriteFailed(str(e), uncertain=state == "uncertain", retryable=e.retryable) from e
         except BaseException as e:
             self._finish(key, "uncertain", error=type(e).__name__)
             raise
+        if format_ := stored["request"].get("format"):
+            known = self.db.query("SELECT 1 FROM send_checks WHERE run_id=? AND format=?", (row["run_id"], format_))
+            found = send_check.problem(result, stored["request"]["ours"])
+            what, empty = found or (None, False)
+            self._judged(row, format_, what, result, holds=bool(found) and (empty or not known))
+            if found:
+                self._finish(key, "failed", result=result, error=what)
+                raise WriteFailed(f"the answer reports {what}", uncertain=False)
         self._finish(key, "sent", result=result)
         log("world_write_sent", run_id=row["run_id"], action=row["action"], key=key[:12])
         return result

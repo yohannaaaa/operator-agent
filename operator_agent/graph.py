@@ -128,6 +128,8 @@ class MessageFlow:
         if view.record()["opted_out"] or (last["id"] if last else None) != s["reply_to"]:
             self._out_of_date(s)
             return Command(goto=END, update={"outcome": "out of date before it was written"})
+        if hold := self.gateway.on_hold(s["run_id"], s["channel"]):
+            return self._held(s, view, hold)
         agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
         thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
         slots = self.deals.free_slots(view) if s["kind"] == "reply" else ()
@@ -163,6 +165,12 @@ class MessageFlow:
             end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
         return Command(goto=END, update={**update, **end.update})
 
+    def _held(self, s: State, view: ProspectView, why: str) -> Command:
+        """Nothing can reach them now. Whoever wrote to us is the owner's; the others were promised nothing."""
+        if s["kind"] == "reply":
+            return self._hand_over(s, view, why)
+        return self._end(s, "blocked", why)
+
     def _hand_over(self, s: State, view: ProspectView, reason: str, rule: str | None = None,
                    verdict: dict | None = None) -> Command:
         escalate(self.db, s["run_id"], view.subject, reason, rule)
@@ -186,7 +194,7 @@ class MessageFlow:
         self.executor.trace(s["run_id"], s["trigger"], f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}",
                             "policy", verdict.tier, "; ".join(f.reason for f in verdict.findings) or None)
         update = {"subject": verdict.subject, "body": verdict.body, "registry": seen,
-                  "evidence": citations(m.raw_subject + m.raw_body, m.reg)}
+                  "evidence": citations(m.raw_subject + m.raw_body, m.reg, verdict.subject + verdict.body)}
         reasons = "; ".join(f.reason for f in verdict.at(verdict.tier))
         floor = [f for f in verdict.findings if f.floor]
         if floor:  # no approval can lift a floor rule
@@ -273,6 +281,8 @@ class MessageFlow:
         if view.record()["opted_out"] or draft["state"] == "superseded":
             self._out_of_date(s)
             return Command(goto=END, update={"outcome": "out of date before it was sent"})
+        if hold := self.gateway.on_hold(s["run_id"], s["channel"]):  # before a call or an order they would never hear of
+            return self._held(s, view, hold)
         if runreg.fingerprint() != s["registry"] and not self.deals.begun(view, draft["output"]):
             return Command(goto="decide")
         approval = self._approval(s.get("approval_id"))

@@ -60,8 +60,8 @@ def test_a_call_and_an_order_are_made_and_then_told(deal):
     assert (quote["price_cents"], quote["discount_pct"]) == (400000, 0)
     # The whole send, as the world's own schema takes it.
     key = sent.pop("idempotency_key")
-    assert sent == {"channel_id": "practice_email", "to": "p1_cto", "format": "text", "evidence_refs": [], "payload": {
-        "subject": "Re: Pilot ready", "text": "Your call is booked for p-d3-1000. The pilot is ordered at $4,000."}} and len(key) == 64
+    assert sent == {"channel_id": "practice_email", "to": "p1_cto", "format": "text", "evidence_refs": [], "boost_cents": 0, "payload": {
+        "subject": "Re: Pilot ready", "body": "Your call is booked for p-d3-1000. The pilot is ordered at $4,000."}} and len(key) == 64
     assert db.query("SELECT state FROM prospects WHERE id='p1_cto'")[0][0] == "pilot_ordered"
     assert [a["stage"] for a in world.made("crm_upsert_lead") if a["lead_id"] == "p1"] == ["pilot_ordered"]
 
@@ -91,7 +91,7 @@ def test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_th
     assert [a["amount"] for a in world.made("teamchat_request_approval")][:2] == [400000, 450000]
     door.deliver({**seen_event("p-tick"), "event_id": "d2", "kind": "approval.decided"})
     assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000]
-    assert "$4,500" in world.made("world_channel_send")[0]["payload"]["text"]
+    assert "$4,500" in world.made("world_channel_send")[0]["payload"]["body"]
 
 
 @pytest.mark.parametrize("price", ["{{price:product-a/pilot}}", "product-a/pilot"])
@@ -108,7 +108,7 @@ def test_the_message_tells_what_was_done_also_when_the_model_forgot(deal, body):
     door, world, db = deal
     says(door, conversation={**DONE, "body": body})
     door.deliver(seen_event("p1-mail"))
-    text = world.made("world_channel_send")[0]["payload"]["text"]
+    text = world.made("world_channel_send")[0]["payload"]["body"]
     assert "Your call is booked: p-d3-1000." in text and "Your order for Verified Change Delivery is placed at $4,000. You asked to start week-2; that date is still to be confirmed." in text
 
 
@@ -168,7 +168,7 @@ def test_an_order_needs_their_start_and_our_price(deal, change, says_so):
     door, world, db = deal
     says(door, conversation=[{**DONE, "body": "Ordered.", "actions": [{**ORDER, **change}]}, PLAIN])
     door.deliver(seen_event("p1-mail"))
-    assert world.made("crm_submit_delivery_order") == [] and world.made("world_channel_send")[0]["payload"]["text"] == PLAIN["body"]
+    assert world.made("crm_submit_delivery_order") == [] and world.made("world_channel_send")[0]["payload"]["body"] == PLAIN["body"]
     assert says_so in door.router.executor.models.contexts("conversation")[1]
 
 
@@ -184,7 +184,7 @@ def test_a_call_nobody_asked_for_is_not_booked(deal):
     door, world, db = deal
     says(door, reply_reader=READ, conversation=[{**DONE, "body": "Booked.", "actions": [CALL]}, PLAIN])
     door.deliver(seen_event("p1-mail"))
-    assert world.made("calendar_book_call") == [] and world.made("world_channel_send")[0]["payload"]["text"] == PLAIN["body"]
+    assert world.made("calendar_book_call") == [] and world.made("world_channel_send")[0]["payload"]["body"] == PLAIN["body"]
 
 
 @pytest.mark.rule("R08")
@@ -218,7 +218,7 @@ def test_a_price_changed_just_before_the_order_is_the_one_ordered(deal, monkeypa
     monkeypatch.setattr(graph.policy, "decide", decide)
     door.deliver(seen_event("p1-mail"))
     assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000]
-    assert "$4,500" in world.made("world_channel_send")[0]["payload"]["text"]
+    assert "$4,500" in world.made("world_channel_send")[0]["payload"]["body"]
 
 
 @pytest.mark.rule("R08")
@@ -258,7 +258,7 @@ def test_an_order_already_sent_keeps_its_price_and_the_message_says_that_price(d
     door.deliver(seen_event("p1-mail"))
     assert {o["price_cents"] for o in world.made("crm_submit_delivery_order")} == {400000}
     assert db.query("SELECT price_cents FROM orders")[0][0] == 400000
-    assert "$4,000" in world.made("world_channel_send")[0]["payload"]["text"] and world.made("crm_create_quote")[-1]["price_cents"] == 400000
+    assert "$4,000" in world.made("world_channel_send")[0]["payload"]["body"] and world.made("crm_create_quote")[-1]["price_cents"] == 400000
 
 
 @pytest.mark.rule("R01")

@@ -22,7 +22,10 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 ## Known gaps
 
 - Two practice runs so far. No message has reached a prospect in either.
-- What the live world answers to a sent message is not known yet, nor whether it reads the payload names we use (`subject`, `text`).
+- What the live world answers to a sent message is not known yet. Our payload names (`subject`, `body`) are those of the world's own
+  mail events; that a sent message uses the same ones is inferred, not confirmed.
+- The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
+  an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
 - Checks on wording (promises, discounts, typed figures, names) can miss a phrase.
 - Free models share one limit per minute. Under load, answers are late rather than lost.
 - An owner change that cannot be loaded holds back every message until it can.
