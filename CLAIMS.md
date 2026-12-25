@@ -14,6 +14,8 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 | A price that leaves is the registry's price at that moment | impossible for placeholders; hand-typed ones are caught by a pattern | `render.py`, `policy.typed_prices` |
 | A prospect's agent never holds another prospect's data | impossible | `context.py`, R13 |
 | An injected instruction changes nothing outside the reply text | impossible for actions; the wording of the reply is only less likely | `policy.py`, R07 |
+| An order leaves at the registry's price, once per person and product | impossible to differ or repeat on our side; the world must honour the key | `deals.py`, R04, R08 |
+| A message never reports a call or an order that was not made | made first, told after; free wording by the model is only less likely to be wrong | `graph.act` |
 | Nobody who wrote last is forgotten | a tick reopens whoever has no outcome; it needs ticks and a model that answers | `pipeline.unanswered`, `router._tick` |
 | A failing prospect does not hold up the others | impossible below the number of worker lanes; free-tier limits are shared by all | `router._enter` |
 
@@ -26,4 +28,8 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - An owner change that cannot be loaded holds back every message until it can.
 - Nothing reminds the owner of an approval that stays open.
 - Public posts are not built.
+- A customer hears that an order is placed, not how it goes on.
+- The answers of the live calendar, quote and order tools have not been seen.
+- Whether a person asked for a call or a pilot is a model's reading. An order nobody asked for waits for the owner; a call is not booked.
+- That a decline is recognised as one, for the hand-over, depends on its wording.
 - Rules of the form "only sell to ..." are followed through the agents' instructions; no check in the code enforces them.

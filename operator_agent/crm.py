@@ -15,7 +15,8 @@ def _reason(db: Database, run_id: str, person: dict) -> str:
     row = db.query("SELECT reason FROM escalations WHERE run_id=? AND subject=? AND kind='escalation' ORDER BY id DESC"
                    " LIMIT 1", (run_id, f"prospect:{person['id']}"))
     if person["state"] == "handed_to_owner" and row:
-        return f"{person['name']}: {row[0]['reason']}"[:1900]
+        named = person["name"].split()[0].lower() in row[0]["reason"].lower()
+        return ("" if named else f"{person['name']}: ") + row[0]["reason"][:1800]
     return {"contacted": "We wrote to {name}.", "in_conversation": "{name} is in conversation with us.",
             "declined": "{name} said no.", "opted_out": "{name} asked not to be contacted again.",
             "call_booked": "{name} booked a call.", "handed_to_owner": "{name} needs the owner.",

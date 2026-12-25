@@ -1,8 +1,9 @@
 """One message to one person, from draft to sent: a LangGraph thread that survives a restart.
 
-  draft -> decide -> request_approval -> wait_approval (interrupt) -> decide -> send
+  draft -> decide -> request_approval -> wait_approval (interrupt) -> decide -> act -> send
 
-Every arrow into `send` comes from `decide`, which runs the policy engine on the exact text. An
+`act` books the call or places the order that the message speaks of (deals.py), so that the message is
+true when it leaves. Every arrow into `act` comes from `decide`, which runs the policy engine on the exact text. An
 approval covers one text and one set of registry versions (its fingerprint); if either changed while
 the owner was thinking, the owner is asked again. A step that fails is repeated from its last
 checkpoint, and the gateway's outbox makes a repeated send the same send."""
@@ -21,6 +22,7 @@ from langgraph.types import Command, interrupt
 from . import brief, pipeline, policy
 from .context import Task
 from .db import Database
+from .deals import Deals, NotDone, tidy
 from .executor import Executor
 from .gateway import Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, refusal
 from .log import now_iso
@@ -54,10 +56,10 @@ class State(TypedDict, total=False):
 
 class MessageFlow:
     def __init__(self, db: Database, gateway: WorldGateway, executor: Executor):
-        self.db, self.gateway, self.executor = db, gateway, executor
+        self.db, self.gateway, self.executor, self.deals = db, gateway, executor, Deals(db, gateway)
         con = sqlite3.connect(db.path, check_same_thread=False, timeout=30)
         g = StateGraph(State)
-        for node in (self.draft, self.decide, self.request_approval, self.wait_approval, self.send):
+        for node in (self.draft, self.decide, self.request_approval, self.wait_approval, self.act, self.send):
             g.add_node(node.__name__, node)
         g.add_edge(START, "draft")
         g.add_edge("request_approval", "wait_approval")
@@ -128,9 +130,14 @@ class MessageFlow:
             return Command(goto=END, update={"outcome": "out of date before it was written"})
         agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
         thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
-        output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"]),
+        slots = self.deals.free_slots(view) if s["kind"] == "reply" else ()
+        output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"], slots=slots),
                                         s["trigger"], thread)
-        draft_id = f"{thread}:{tries}"
+        output, draft_id = tidy(output), f"{thread}:{tries}"
+        if s["kind"] == "reply" and output["next"] == "send" and (no := policy.declined(reg, output)):
+            asked = "; ".join(json.loads(last["reader_json"] or "{}").get("questions", [])) or last["body"]
+            output = {**output, "body": f"{output['body'].rstrip()}\n\nI have passed this on to the owner.",
+                      "next": "send_and_hand_to_owner", "reason": f"They asked: {asked[:300]}. We answered: {no[:300]}"}
         with self.db.tx() as con:
             con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, channel, agent,"
                         " reply_to, output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -143,6 +150,9 @@ class MessageFlow:
         if output["next"] == "no_reply":
             self._settle(s, "no_reply_needed", output.get("reason") or "the agent gave no reason")
             end = self._end(s, "blocked", "no answer is needed")
+        elif output["next"] == "does_not_fit":
+            escalate(self.db, s["run_id"], view.subject, f"not written to: {output['reason']}", kind="notice")
+            end = self._end(s, "blocked", "does not fit")
         elif s["kind"] == "reply" and tries == 1:
             # The person would hear nothing. One more try at the truthful answer that goes with a hand-over.
             again = self._again(s, "blocked", "you chose hand_to_owner, so the person would get no answer at all. Say truthfully what we do not do or"
@@ -191,9 +201,9 @@ class MessageFlow:
             return self._end(s, "blocked", f"blocked: {reasons}", summary)
         if verdict.tier != "wait":
             pipeline.set_draft(self.db, s["draft_id"], "drafted", summary)
-            return Command(goto="send", update=update)
+            return Command(goto="act", update=update)
         template = m.reg.template.get(draft["output"].get("template_id") or "")
-        covers = [verdict.subject, verdict.body, seen, template and template_text(template)]
+        covers = [verdict.subject, verdict.body, m.actions, seen, template and template_text(template)]
         fingerprint = hashlib.sha256(json.dumps(covers).encode()).hexdigest()
         approval = self._approval(s.get("approval_id"))
         if approval and approval["state"] == "rejected":
@@ -207,7 +217,7 @@ class MessageFlow:
                 and set(verdict.rules) <= set(json.loads(approval["rules_json"]))):
             if template and "R09" in verdict.rules:
                 runreg.approve_template(template["id"], template_text(template), approval["id"])
-            return Command(goto="send", update=update)
+            return Command(goto="act", update=update)
         pipeline.set_draft(self.db, s["draft_id"], "waiting", summary)
         approval_id = f"{s['draft_id']}:{fingerprint[:12]}"
         with self.db.tx() as con:
@@ -231,10 +241,13 @@ class MessageFlow:
         also = ("" if not template or is_approved(template) else
                 f"\n\n---\nYour yes also approves the template '{template['id']}' for later messages to other people."
                 f" Its text:\n{template['subject']}\n{template['body']}")
+        lines, amount = self.deals.described(self._view(s), pipeline.draft(self.db, s["draft_id"])["output"])
+        also = "".join(f"\n\nOn your yes we first {line}." for line in lines) + also
         try:
             answer = self.gateway.write(
-                s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"],
-                title=f"Send this message to {p['name']} at {p['company']} by {s['channel']}?",
+                s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"], amount_cents=amount,
+                title=(f"Order a pilot for {p['company']}, and tell {p['name']}?" if amount else
+                       f"Send this message to {p['name']} at {p['company']} by {s['channel']}?")[:200],
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
         except (Unavailable, Misfit) as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
@@ -253,6 +266,24 @@ class MessageFlow:
     def wait_approval(self, s: State) -> dict:
         interrupt(s["approval_id"])
         return {}
+
+    def act(self, s: State) -> Command:
+        view, runreg = self._view(s), RunRegistry(self.db, s["run_id"])
+        draft = pipeline.draft(self.db, s["draft_id"])
+        if view.record()["opted_out"] or draft["state"] == "superseded":
+            self._out_of_date(s)
+            return Command(goto=END, update={"outcome": "out of date before it was sent"})
+        if runreg.fingerprint() != s["registry"] and not self.deals.begun(view, draft["output"]):
+            return Command(goto="decide")
+        approval = self._approval(s.get("approval_id"))
+        yes = approval["world_id"] if approval and approval["state"] == "approved" else ""
+        try:
+            self.deals.carry_out(view, draft["output"], runreg.current(), yes or "")
+        except NotDone as e:
+            if s["tries"] < MAX_TRIES:
+                return self._again(s, "blocked", f"{e}. Nothing of what you wrote about it is true, so do not say it")
+            return self._hand_over(s, view, str(e))
+        return Command(goto="send")
 
     def send(self, s: State) -> Command:
         view, subject = self._view(s), f"prospect:{s['prospect_id']}"

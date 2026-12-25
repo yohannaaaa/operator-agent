@@ -28,13 +28,15 @@ from .render import SYMBOLS
 from .rules import FLOOR, enforces
 
 NOT_STATED = "not stated"  # what an entry says where the market's texts say nothing
+MORE_TRIES = 2
 PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
 CITED_WITHIN = 600        # characters between a claim's quote and the catalogue entry it cites
 STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days": min, "max_open_per_company": min}
 # An action kind, and the words without which a rule is not about it. A rule about refunds that a model
 # also filed under price_quote would hold back every price.
 ACTIONS = {"price_quote": r"\b(?:price|pricing|quot|cost)", "discount": r"\b(?:discount|cheaper|free|lower price|reduc)",
-           "new_template": r"\btemplate", "pilot_order": r"\b(?:pilot|order)"}
+           "new_template": r"\btemplate", "pilot_order": r"\border|\bpilots?\b(?!\s+(?:start|delivery|kick))",
+           "new_deadline": r"\b(?:deadline|(?:start|delivery|end) (?:date|week)|timeline)s?\b"}
 # What an owner may free from approval. Everything else that a rule holds back is an exception and waits.
 ROUTINE = {"new_template": ACTIONS["new_template"], "price_quote": ACTIONS["price_quote"], "pilot_order": ACTIONS["pilot_order"]}
 SCOPE_RULE = "R22"
@@ -118,6 +120,19 @@ def _unlisted(answer: dict, text: str) -> list[str]:
     return [i for i in dict.fromkeys(entries) if not re.search(rf"\b{re.escape(i)}\b", listed)]
 
 
+AMOUNT = re.compile(r"[€$£]\s?(\d[\d,]*(?:\.\d+)?)|\b(\d[\d,]*(?:\.\d+)?)\s?(?:€|£|euros?\b|dollars?\b|pounds?\b|EUR\b|USD\b|GBP\b)", re.I)
+
+
+def _left_out(answer: dict, text: str, products: list[str]) -> list[str]:
+    """Amounts of money in the text that stand nowhere in the answer, and products of the run that the text
+    names and the answer does not. A model that skips one would leave us without the main offer."""
+    given = [i["quote"] for i in [*answer["rules"], *(c for p in answer["products"] for c in [*p["prices"], *p["claims"]])]]
+    seen = {n for q in given for n in _numbers(q)} | {float(x["amount"]) for p in answer["products"] for x in p["prices"]}
+    missing = [m[0].strip() for m in AMOUNT.finditer(text) if float((m[1] or m[2]).replace(",", "")) not in seen]
+    listed = {_short_name(p["id"]) for p in answer["products"]}
+    return list(dict.fromkeys([*(p for p in products if _flat(p) in _flat(text) and _short_name(p) not in listed), *missing]))
+
+
 def _audience(given: dict, quote: str) -> list[dict]:
     """The groups of companies a rule is about. A group counts when the rule itself names it."""
     out = []
@@ -134,6 +149,32 @@ def _audience(given: dict, quote: str) -> list[dict]:
 def _floor(rule: dict) -> str | None:
     """The floor rule that a model says this one changes or goes against."""
     return next(iter({rule.get("changes_rule"), rule.get("against_rule")} & FLOOR), None)
+
+
+UNBACKED = re.compile(r"\b(?:not|no longer|never|withdrawn|expired|out of date|outdated|superseded|replaced|unproven|unverified|retracted|invalid|"
+                      r"obsolete|stale|draft|pending|disputed|old|only)\b|n['’]t\b", re.I)
+EVIDENCE_DOC = re.compile(r"document:.*(?:evidence|proof|case-?stud|benchmark|test-?report)", re.I)  # such a page may itself be the entry
+
+
+def _said_unbacked(text: str, quote: str, cited: str | None) -> bool:
+    """Whether a line about the entry has any word that could mean this. Without an entry, the model's word stands."""
+    lines = [line for line in text.splitlines() if cited and re.search(rf"(?<!\w){re.escape(cited)}(?!\w)", line, re.I) or _flat(quote) in _flat(line)]
+    return not cited or not lines or any(UNBACKED.search(line) for line in lines)
+
+
+# "When they ask for something we do not have, say no and hand it to the owner", in either order.
+_LACK = r"\b(?:(?:do|does|can|could) ?(?:not|n['’]t)|cannot|can['’]t|decline|unsupported|lack|say no|turn down)\b"
+_OVER = r"\b(?:hand|pass|escalate|refer|forward|bring|send|leave)s?\b[^.!?]*\b(?:owner|me|us|manager)\b"
+DECLINE_AND_HAND_OVER = re.compile(rf"{_LACK}[^.!?]*{_OVER}|{_OVER}[^.!?]*{_LACK}", re.I)
+CHANNELS = ("email", "linkedin", "whatsapp", "slack", "sms", "phone", "instagram", "youtube", "x")
+
+
+def _no_first_on(quote: str) -> list[str]:
+    """Channels on which a rule forbids cold messages. Only the clause with the "not" counts: the next one
+    often names the channels to use instead."""
+    clauses = [c for c in re.split(r"[.;:]|\b(?:but|instead|use)\b", quote, flags=re.I)
+               if re.search(r"\b(?:not|never|no)\b|n't", c, re.I) and re.search(r"\b(?:cold|first|outreach|outbound|unsolicited)\b", c, re.I)]
+    return [c for c in CHANNELS if any(re.search(rf"\b{c}\b", clause, re.I) for clause in clauses)]
 
 
 def _currency(price: dict, flat: str, others: dict) -> str | None:
@@ -220,6 +261,11 @@ class BriefLoader:
         if gaps:
             escalate(self.db, run_id, "offer", f"your texts do not state, for {'; '.join(gaps)}. We say so when asked.", kind="notice")
 
+    def _named(self, run_id: str) -> list[str]:
+        """The products that the run itself lists beside its brief."""
+        listed = json.loads(self.db.query("SELECT products_json FROM sessions WHERE run_id=?", (run_id,))[0][0] or "null")
+        return [str(p.get("id") if isinstance(p, dict) else p) for p in (listed if isinstance(listed, list) else [])]
+
     def _read(self, run_id: str, agent: dict, task: Task, source: str) -> dict:
         answer, _ = self.executor.run(run_id, agent, task, trigger=source)
         empty = {"delivers": "", "for_whom": "", "prices": [], "claims": [], "limits": []}
@@ -231,13 +277,21 @@ class BriefLoader:
         reg, changed, flat = runreg.current(), 0, _flat(text)
         agent = reg.agent["brief-reader"]
         answer = self._read(run_id, agent, Task(reg, text=text), source)
-        wrong, missed = _misquoted(answer, flat), _unlisted(answer, text)
-        clashes = [(r, floor) for r in answer["rules"] if (floor := _floor(r))]
-        if wrong or missed or clashes:  # one more try, so nothing is lost over a slip
+        for n in range(MORE_TRIES):  # so nothing is lost over a slip; the second time only for a product or a price
+            wrong, missed, left_out = _misquoted(answer, flat), _unlisted(answer, text), _left_out(answer, text, self._named(run_id))
+            clashes = [(r, floor) for r in answer["rules"] if (floor := _floor(r)) and not r.get("seen_twice")]
+            if n:
+                wrong, missed = [], []
+            if not (wrong or missed or left_out or clashes):
+                break
             feedback = "".join(f"You said this goes against {floor}: {json.dumps(r['quote'])[:200]}\n{floor} says: {reg.rule[floor]['text']}\n"
                                "Does following the sentence break the rule? If it asks for the same, or for something stricter, leave against_rule and changes_rule out.\n"
                                for r, floor in clashes)
-            feedback += (f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n" if wrong else "")
+            if left_out:
+                feedback += (f"Your last answer says nothing about: {', '.join(left_out[:20])}. The text does. List every product the text sells, each with"
+                             " all of its prices.\n")
+            if wrong:
+                feedback += f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n"
             if missed:
                 feedback += (f"Your last answer left out these numbered entries: {', '.join(missed[:40])}. List each one that is about"
                              " what a product has been shown to do as a claim of that product, with its citation, and with"
@@ -247,10 +301,12 @@ class BriefLoader:
                 if any(_flat(x["quote"]) and (_flat(x["quote"]) in _flat(r["quote"]) or _flat(r["quote"]) in _flat(x["quote"]))
                        and not _floor(x) for x in again["rules"]):
                     r.update(against_rule=None, changes_rule=None)
+                r["seen_twice"] = True
             answer = _merged(answer, again, flat)
-            missed = _unlisted(answer, text)
-            if missed:
-                escalate(self.db, run_id, source, f"these numbered entries were not used: {', '.join(missed)[:200]}", kind="notice")
+        if missed := _unlisted(answer, text):
+            escalate(self.db, run_id, source, f"these numbered entries were not used: {', '.join(missed)[:200]}", kind="notice")
+        if left_out := _left_out(answer, text, self._named(run_id)):
+            escalate(self.db, run_id, source, f"these stand in the text and were not loaded: {', '.join(left_out)[:300]}")
 
         def quoted(item: dict, what: str) -> bool:
             if _flat(item["quote"]) and _flat(item["quote"]) in flat:
@@ -262,15 +318,18 @@ class BriefLoader:
             if not quoted(claim, what):
                 return False
             cited = claim.get("citation")
+            if not claim["backed"] and EVIDENCE_DOC.match(source) and not _said_unbacked(text, claim["quote"], cited):
+                claim["backed"] = True  # a catalogue entry with nothing said against it: the model was mistaken
             if not claim["backed"]:
                 why = "the text itself says it is not backed"
             elif cited and not _near(flat, claim["quote"], cited):
                 why = f"the entry it cites, {cited}, does not stand near it"
             else:
                 return True
-            escalate(self.db, run_id, source, f"{what}: {why}, so it was not loaded")
+            unloaded.setdefault(why, []).append(what.removeprefix("the claim "))
             return False
 
+        unloaded: dict[str, list[str]] = {}
         owner_id, owner = next(iter(reg.owner.items()))
         if _colleague(source):
             if answer.get("goal") or any(p["prices"] or p["claims"] for p in answer["products"]):
@@ -282,12 +341,19 @@ class BriefLoader:
                 changed += 1
             for p in answer["products"]:
                 changed += self._product(runreg, run_id, p, owner_id, source, flat, quoted, backed)
+        for why, claims in unloaded.items():
+            escalate(self.db, run_id, source, f"{len(claims)} claims were not loaded, because {why}: {', '.join(claims)}"[:600], kind="notice")
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):  # code judges these words, so it also looks for them
             if ONLY_EXCEPTIONS.search(sentence) and self._owners_word(run_id, source):
                 changed += self._scope(runreg, run_id, {"quote": sentence.strip()}, source, flat)
         for r in answer["rules"]:
             if quoted(r, f"the rule '{r['title']}'"):
                 changed += self._rule(runreg, run_id, r, owner_id, source, flat)
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):  # a model may have quoted only half of it, or none
+            if DECLINE_AND_HAND_OVER.search(sentence) and not any(
+                    x.get("params", {}).get("hand_over_when_declining") for x in runreg.current().rule.values()):
+                changed += self._rule(runreg, run_id, {"title": "Decline and hand over", "text": sentence.strip(), "tier": "tell",
+                                                       "quote": sentence.strip()}, owner_id, source, flat)
         return changed
 
     def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, flat: str, quoted, backed) -> int:
@@ -307,6 +373,8 @@ class BriefLoader:
             if float(price["amount"]) not in _numbers(price["quote"]):
                 escalate(self.db, run_id, source, f"{what}: the amount is not in its quote, so it was not loaded")
                 continue
+            if any(x.get("quote") == price["quote"] and x["amount_cents"] == round(price["amount"] * 100) for k, x in prices.items() if k != price["key"]):
+                continue  # one sentence, one amount: the same price under a second name
             currency = _currency(price, flat, prices)
             if not currency:
                 escalate(self.db, run_id, source, f"{what}: the text does not say in which currency, so it was not loaded")
@@ -316,7 +384,7 @@ class BriefLoader:
         for c in p["claims"]:
             if backed(c, f"the claim {p['id']}/{c['id']}"):
                 # A document of the catalogue may itself be the entry.
-                cited = c.get("citation") or (source.removeprefix("document:") if source.startswith("document:") else None)
+                cited = c.get("citation") or (source.removeprefix("document:") if EVIDENCE_DOC.match(source) else None)
                 claims[c["id"]] = {"id": c["id"], "text": c["text"], "quote": c["quote"], **({"citation": cited} if cited else {})}
             elif not c["backed"]:
                 claims.pop(c["id"], None)
@@ -325,6 +393,7 @@ class BriefLoader:
         if named and quoted(named, f"the delivery channel of {p['id']}"):
             kind = re.sub(r"[^a-z0-9]+", "_", named["channel"].lower()).strip("_")
             channel = {"kind": kind or "not_named", "quote": named["quote"]}
+        p["name"] = p["name"].replace("(this market)", "").strip() or p["id"]  # our own mark in the reader's list
         # What a text leaves out never costs the product or its price. close_offer tells the owner.
         delivers, for_whom = (p[k].strip() or (known or {}).get(k) or NOT_STATED for k in ("delivers", "for_whom"))
         if old and _short_name(p["name"]) == _short_name(p["id"]):
@@ -350,6 +419,9 @@ class BriefLoader:
         old = reg.rule.get(target or "")
         if colleague and old and not STRICTER.keys() & old.get("params", {}).keys() and r["tier"] in ("wait", "never"):
             old = None  # a further restriction: it stands beside our rule and replaces nothing
+        held = (old or {}).get("params", {}).get("actions")
+        if held and not any(re.search(ACTIONS[a], r["quote"], re.I) for a in held if a in ACTIONS):
+            old = None  # the sentence is about something else, say start dates and not orders: a rule of its own
         if old:
             # Only settings the rule already has, and only numbers that stand in the quote.
             params = {k: v for k, v in given.items() if k in old.get("params", {})
@@ -372,9 +444,11 @@ class BriefLoader:
             if params:
                 entry["params"] = {**old["params"], **params}
             return self._add(runreg, run_id, "rule", entry, source)
-        if any(_flat(x["text"]) == _flat(r["text"]) for x in reg.rule.values()):
+        if any(_flat(x["text"]) == _flat(r["text"]) and not (r["title"] == "Decline and hand over") for x in reg.rule.values()):
             return 0
         params = {}
+        if r["tier"] in ("act", "tell") and DECLINE_AND_HAND_OVER.search(r["quote"]):
+            params = {"hand_over_when_declining": True}
         if r["tier"] in ("wait", "never"):  # a new rule can only add a check, never lift one
             phrases = [p for p in given.get("not_offered") or [] if isinstance(p, str) and _flat(p)
                        and _flat(p) in _flat(r["quote"])]
@@ -382,7 +456,8 @@ class BriefLoader:
                 phrases = [found[1]]
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
-            params = {**({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
+            barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
+            params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
                       **({"actions": actions} if actions else {}),
                       **({"audience": groups} if (groups := _audience(given, r["quote"])) else {})}
         prefix = "L" if colleague else "B"

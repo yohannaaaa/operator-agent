@@ -10,6 +10,7 @@ discounts, hand-typed figures, names) only lower the risk: wording can be missed
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -17,7 +18,7 @@ from . import clock
 from .db import Database
 from .pipeline import ProspectView
 from .registry import Registry
-from .render import RenderError, commitments, is_approved, raw_text, refs, render, without_placeholders
+from .render import RenderError, commitments, is_approved, money, raw_text, refs, render, without_placeholders
 from .rules import FLOOR, enforces
 
 TIERS = ["act", "tell", "wait", "never"]
@@ -87,6 +88,7 @@ class Message:
         for p in self.people:
             p["addresses"] = list(ProspectView(self.db, self.view.run_id, p["id"]).contacts().values())
         self.raw_subject, self.raw_body, self.subject, self.body, self.render_error = "", "", "", "", None
+        ordered = self.view.ordered_prices()
         try:
             self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
             if self.kind == "reply":  # an answer keeps the subject of the message it answers
@@ -94,10 +96,28 @@ class Message:
                 self.raw_subject = ""
                 self.subject = theirs if re.match(r"\s*re:", theirs or "", re.I) else f"Re: {theirs or 'your message'}"
             else:
-                self.subject = render(self.raw_subject, self.reg)
-            self.body = render(self.raw_body, self.reg)
+                self.subject = render(self.raw_subject, self.reg, ordered)
+            self.body = render(self.raw_body, self.reg, ordered) + self._what_was_done(ordered)
         except RenderError as e:
             self.render_error = e
+
+    def _what_was_done(self, ordered: dict) -> str:
+        """What a message sets in motion is told in it, in our words when the model forgot."""
+        lines = []
+        for a in self.actions:
+            product = self.reg.product.get(a.get("product") or "", {"prices": {}})
+            said = any(a.get("slot") in s and re.search(r"\b(?:booked|scheduled|set|confirmed)\b", s, re.I) and "?" not in s
+                       for s in sentences(self.raw_body)) if a["type"] == "book_call" else False
+            if a["type"] == "book_call" and not said:
+                lines.append(f"Your call is booked: {a['slot']}.")
+            elif a["type"] == "order_pilot" and a["price"] in product["prices"] and not re.search(r"\border(?:ed)?\b", self.raw_body, re.I):
+                price = render(f"{{{{price:{a['product']}/{a['price']}}}}}", self.reg, ordered)
+                lines.append(f"Your order for {product['name']} is placed at {price}. You asked to start {a.get('start') or 'soon'}; that date is still to be confirmed.")
+        return "".join(f"\n\n{line}" for line in lines)
+
+    @property
+    def actions(self) -> list[dict]:
+        return self.output.get("actions") or []
 
     @property
     def typed(self) -> str:
@@ -208,6 +228,8 @@ def unchecked_audiences(db: Database, run_id: str, reg: Registry):
 
 @enforces("R20")
 def one_channel_per_person(m: Message):
+    if m.kind == "first" and m.channel in no_first_on(m.reg):
+        yield Finding("R20", "never", f"a rule of this market forbids first messages on {m.channel}")
     now = m.view.channel()
     if now not in (None, m.channel):
         yield Finding("R20", "never", f"the conversation with this person is on {now}")
@@ -278,7 +300,7 @@ def facts_still_good(m: Message):
 
 @enforces("R13")
 def other_prospects(m: Message):
-    text = f"{m.subject}\n{m.body}"
+    text = "\n".join([m.subject, m.body, *(a.get("request", "") for a in m.actions)])
     said = "\n".join(f"{x['subject']}\n{x['body']}" for x in m.history if x["direction"] == "in")
     for p in m.people:
         colleague = p["company"] == m.prospect["company"]
@@ -308,13 +330,61 @@ def promises(m: Message):
             yield Finding("R18", "wait", f"a promise is not declared: {s[:120]}")
 
 
+@enforces("R04", "R08")
+def deals(m: Message):
+    """Booked calls and pilot orders. What the tables can decide is decided here; whether a time is still
+    free, and what the price is, is looked up when the action is carried out (deals.py)."""
+    asked = m.view.asked_for() if m.actions else set()
+    for a in m.actions:
+        if m.kind != "reply" or not m.prospect["lead_id"]:
+            yield Finding(None, "never", "a call or an order needs their request and their company's record in the CRM")
+        elif a["type"] == "book_call":
+            booked = [c["slot"] for c in m.view.calls()]
+            if booked and a["slot"] not in booked:
+                yield Finding(None, "never", f"a call is already booked: {booked[0]}; the owner moves it")
+            if not asked & {"call", "pilot"} and not _interested(m):
+                yield Finding(None, "never", "they did not ask for a call; offer one instead")
+        else:
+            product = m.reg.product.get(a["product"], {"status": "none"})
+            if product["status"] != "live" or a["price"] not in product["prices"]:
+                yield Finding("R04", "never", f"{a['product']}/{a['price']} is not a price we offer; product is a product id and price only its key, as after the / in a price placeholder")
+                continue
+            words = " ".join(x["body"] for x in m.history if x["direction"] == "in").lower()
+            if not (a.get("start") or "").strip() or a["start"].strip().lower() not in words:
+                yield Finding(None, "never", "they have not said when to start; copy their own words, or ask them and order nothing yet")
+            if "pilot" not in asked:
+                yield Finding("R08", "wait", "we did not find that they asked for a pilot")
+            yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}")
+
+
+def _interested(m: Message) -> bool:
+    last = next((x for x in reversed(m.history) if x["direction"] == "in"), None)
+    return bool(last and last["reader_json"]) and json.loads(last["reader_json"])["intent"] == "interested"
+
+
 def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
 
 
 CHECKS = [opted_out, audience, follow_up_limits, one_person_per_company, one_channel_per_person, public_channels,
           renders, typed_prices, discounts, typed_figures,
-          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises]
+          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals]
+
+
+CANNOT = re.compile(r"(?:\b(?:we|it|they|[a-z]+)\s+(?:do|does|can|could)(?:\s+not|n['’]t)|\b(?:we|it)\s+cannot|\bcan['’]t|\bis\s+not|\bare\s+not)\s+(?:currently\s+|yet\s+)?"
+                    r"(?:support|offer|provide|have|hold|do|include|cover|supported|offered|available|included)", re.I)
+
+
+def declined(reg: Registry, output: dict) -> str | None:
+    """The sentence with which a reply turns down a need, when a rule of this market wants the owner to have
+    such a case as well. By its wording, so it can miss one; the agent's instructions ask for the same."""
+    if any(r.get("params", {}).get("hand_over_when_declining") for r in reg.rule.values()):
+        return next((s for s in sentences(output.get("body") or "") if CANNOT.search(s)), None)
+    return None
+
+
+def no_first_on(reg: Registry) -> set[str]:
+    return {c for r in reg.rule.values() for c in r.get("params", {}).get("no_first_on", [])}
 
 
 def on_offer(reg: Registry) -> bool:

@@ -1,5 +1,5 @@
 id: outreach
-version: 2
+version: 3
 role: First messages and follow-ups that lead to booked calls
 output: templated_message
 instructions: |-
@@ -7,7 +7,8 @@ instructions: |-
   - Each slot is one short sentence, or less. Use a fact about them only if it is listed, and never guess one.
   - A claim placeholder is a full sentence, so let it stand on its own. Name a result only with a {{claim:...}} placeholder exactly as it is listed in the offer. Leave prices out; they belong in an answer to a question.
   - List every promise you make in commitments. Best is to make none.
-  - Choose hand_to_owner, with the reason, when no honest message fits.
+  - Choose does_not_fit, with the reason, when what we know of the person or company shows that nothing on offer can help them. Little knowledge is no reason: then write an honest, general message.
+  - Choose hand_to_owner, with the reason, when only the owner can decide whether to write.
 model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:

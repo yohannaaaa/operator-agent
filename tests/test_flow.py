@@ -187,10 +187,11 @@ def test_an_event_that_failed_is_tried_again_and_not_called_handled(run):
     assert r.one("SELECT COUNT(*) FROM escalations WHERE subject='event:e2'") == 1
 
 
-def test_an_event_kind_that_is_not_built_is_reported(run):
+def test_news_about_a_call_goes_to_the_owner(run):
     r = run()
-    assert r.event("delivery.updated")["status"] == "accepted"
-    assert "not built" in r.one("SELECT reason FROM escalations WHERE subject='event:e1'")
+    assert r.event("call.updated", state="no_show")["status"] == "handled"
+    r.event("tick")
+    assert "no_show" in r.market.notes[0]["detail"]
 
 
 @pytest.mark.rule("R10")
@@ -486,3 +487,12 @@ def test_the_owner_gets_one_digest_per_tick(run):
     assert len(r.market.notes) == 1 and r.market.notes[0]["detail"].count("sent a first message") == 3
     r.event("tick")
     assert len(r.market.notes) == 1
+
+
+def test_a_plain_no_is_handed_over_when_a_rule_of_the_market_asks_for_it(run):
+    quote = "If we do not have what they ask for, say so and pass it to the owner."
+    r = run(papers={"rules": quote}, conversation={"next": "send", "commitments": [], "body": "We do not offer that."},
+            brief_reader=lambda text: {**NO_CHANGES, "rules": [{"title": "t", "text": quote, "tier": "tell", "quote": quote}]} if quote in text else NO_CHANGES)
+    r.mail("Can you paint my house?")
+    assert "passed this on to the owner" in r.market.sent[0]["text"] and r.one("SELECT state FROM prospects") == "handed_to_owner"
+    assert "paint my house" in r.market.notes[0]["detail"]

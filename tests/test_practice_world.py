@@ -44,6 +44,7 @@ class Recorded:
 
     def __init__(self):
         self.calls, self.approval, self._lock = [], {"status": "pending"}, threading.Lock()
+        self.instead = {}  # tool -> a function of its arguments, for a fault or an answer of the test's own
 
     def tools(self, url, token):
         return SEEN["tools"]
@@ -52,6 +53,8 @@ class Recorded:
         jsonschema.validate(args, TOOLS[tool])
         with self._lock:
             self.calls.append((tool, args))
+        if tool in self.instead and (answer := self.instead[tool](args)) is not None:
+            return answer
         if tool == "policy_read":
             return SEEN["pages"][args["page_id"]]
         if tool == "teamchat_get_approval":

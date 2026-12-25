@@ -1,0 +1,8 @@
+id: list_slots
+version: 1
+tool: calendar_list_slots
+args:
+  owner: $owner
+result:
+  slots: slots
+lineage: {changed_by: yohanna, changed_at: '2026-12-25', reason: "from the practice world's tools/list and its recorded answer"}

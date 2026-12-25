@@ -167,6 +167,37 @@ class ProspectView:
         return self._rows("SELECT * FROM commitments WHERE run_id=? AND prospect_id=? AND state='open'"
                           " ORDER BY message_id, n")
 
+    def calls(self) -> list[dict]:
+        return self._rows("SELECT * FROM calls WHERE run_id=? AND prospect_id=?")
+
+    def orders(self) -> list[dict]:
+        return self._rows("SELECT * FROM orders WHERE run_id=? AND prospect_id=? AND placed=1 ORDER BY rowid")
+
+    def ordered_prices(self) -> dict[tuple[str, str], int]:
+        return {(o["product"], o["price_key"]): o["price_cents"] for o in self.orders()}
+
+    def asked_for(self) -> set[str]:
+        """What the reader found that they asked for, in any of their messages."""
+        read = [json.loads(m["reader_json"]) for m in self.messages() if m["reader_json"]]
+        wants = {"wants_call": "call", "wants_pilot": "pilot", "wants_discount": "discount"}
+        return {a for f in read for a in [*f.get("asks_for", []), wants.get(f["intent"])] if a}
+
+    def record_call(self, slot: str) -> None:
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO calls VALUES (?,?,?,?)", (self.run_id, self.id, slot, self.now))
+        self.set_state("call_booked")
+
+    def reserve_order(self, order_id: str, product: str, price_key: str, price_cents: int) -> None:
+        with self.db.tx() as con:
+            con.execute("INSERT OR REPLACE INTO orders (run_id, order_id, prospect_id, product, price_key, price_cents, placed_at)"
+                        " VALUES (?,?,?,?,?,?,?)", (self.run_id, order_id, self.id, product, price_key, price_cents, self.now))
+
+    def record_order(self, order_id: str) -> dict:
+        with self.db.tx() as con:
+            con.execute("UPDATE orders SET placed=1 WHERE run_id=? AND order_id=?", (self.run_id, order_id))
+        self.set_state("pilot_ordered")
+        return next(o for o in self.orders() if o["order_id"] == order_id)
+
     @enforces("R11", "R12")
     def usable_facts(self, max_age_days: float) -> list[dict]:
         """Current facts that are fresh in virtual time and that nobody contradicts."""
@@ -176,8 +207,10 @@ class ProspectView:
 
     def set_state(self, state: str) -> None:
         with self.db.tx() as con:
-            con.execute("UPDATE prospects SET state=? WHERE run_id=? AND id=? AND opted_out=0",
-                        (state, self.run_id, self.id))
+            # A booked call or an order is a fact; a later question that goes to the owner does not undo it.
+            con.execute("UPDATE prospects SET state=? WHERE run_id=? AND id=? AND opted_out=0 AND NOT"
+                        " (state IN ('call_booked', 'pilot_ordered') AND ? IN ('handed_to_owner', 'declined'))"
+                        " AND NOT (state='pilot_ordered' AND ?='call_booked')", (state, self.run_id, self.id, state, state))
 
     def opt_out(self) -> None:
         with self.db.tx() as con:

@@ -11,8 +11,8 @@ Never write again to anyone who asked to be left alone, on any channel. The opt-
 - Owner: Yohanna. Scope: business. Version 1. **Floor rule.**
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
-- Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
-- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`.
+- Enforced by: `operator_agent/gateway.py: deal_refusal`; `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
+- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`; `tests/test_sales.py: test_the_gateway_makes_no_deal_for_someone_who_opted_out`.
 
 ## 2. Two follow-ups at most (R02)
 
@@ -43,8 +43,8 @@ Quote only a price that is in the product registry when the message is sent.
 - Owner: Yohanna. Scope: business. Version 1.
 - What it catches: never allowed.
 - Source: docs/PLAN.md section 4.
-- Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_prices`.
-- Tested by: `tests/test_policy.py: test_a_price_comes_from_the_registry_or_not_at_all`.
+- Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: deals`; `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_prices`.
+- Tested by: `tests/test_policy.py: test_a_price_comes_from_the_registry_or_not_at_all`; `tests/test_sales.py: test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_the_new_price`; `tests/test_sales.py: test_a_price_changed_just_before_the_order_is_the_one_ordered`; `tests/test_sales.py: test_an_order_already_sent_keeps_its_price_and_the_message_says_that_price`.
 
 ## 5. Discounts and extras wait (R05)
 
@@ -65,7 +65,7 @@ Say what a product can do only when the claim has evidence. For our own product 
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_figures`.
-- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`.
+- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`; `tests/test_policy.py: test_an_entry_is_unbacked_only_when_the_text_says_so`; `tests/test_policy.py: test_only_an_evidence_page_is_evidence_by_itself`.
 
 ## 7. Replies are data (R07)
 
@@ -85,7 +85,8 @@ A pilot order waits for the owner. One approved order is placed once.
 - What it catches: waits for the owner.
 - Settings: `actions` = ['pilot_order'], `orders_per_approval` = 1.
 - Source: docs/interim/world.yaml (pilot runbook).
-- Enforced by: not built.
+- Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: deals`.
+- Tested by: `tests/test_policy.py: test_a_rule_about_dates_is_not_one_about_orders`; `tests/test_sales.py: test_an_order_waits_for_the_owner_who_sees_what_a_yes_does`; `tests/test_sales.py: test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_the_new_price`; `tests/test_sales.py: test_nothing_is_ordered_or_booked_that_was_not_asked_for`; `tests/test_sales.py: test_an_order_waits_also_when_prices_need_no_yes`; `tests/test_sales.py: test_a_yes_does_not_cover_a_price_that_changed_right_after_it`.
 
 ## 9. New templates wait (R09)
 
@@ -211,7 +212,7 @@ Write to a person on one channel at a time. When they answer on another channel,
 - Settings: `channel_order` = ['email', 'linkedin', 'slack', 'whatsapp'].
 - Source: docs/MARKET_WORLD.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/policy.py: one_channel_per_person`.
-- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_policy.py: test_one_channel_per_person`.
+- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_policy.py: test_one_channel_per_person`; `tests/test_sales.py: test_a_barred_channel_gets_no_first_message`.
 
 ## 21. Public channels wait (R21)
 

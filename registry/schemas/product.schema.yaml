@@ -70,7 +70,7 @@ properties:
   delivery_channel:
     description: >-
       Where an order goes. kind is the name the product's own description gives it; not_named means nobody
-      said, so an order waits for the owner.
+      said: then an order goes through the one order tool the market gives us (deals.py).
     type: object
     additionalProperties: false
     required: [kind]

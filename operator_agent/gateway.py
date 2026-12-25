@@ -38,6 +38,7 @@ from .rules import enforces
 WORLD_TIMEOUT_S = 8.0  # shorter than the stop drain, so a stop can outwait a write
 TRIES = 4
 BACKOFF_S = 0.5
+DEALS = ("book_call", "create_quote", "place_order")
 OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 
 # intent -> (is it a write, our fields going in, our fields coming out). '?' marks an optional field.
@@ -49,11 +50,17 @@ INTENTS = {
     "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
     "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
-    "request_approval": (True, {"title", "body", "approval_channel?"}, {"approval_id"}),
+    "request_approval": (True, {"title", "body", "approval_channel?", "amount_cents?"}, {"approval_id"}),
     "get_approval": (False, {"approval_id"}, {"decision", "note?"}),
     "tell_owner": (True, {"title", "body", "approval_channel?"}, set()),
     "set_stage": (True, {"lead_id", "stage", "reason"}, set()),
     "record_opt_out": (True, {"person", "reason"}, set()),
+    "list_slots": (False, {"owner"}, {"slots"}),
+    "book_call": (True, {"lead_id", "slot", "attendees"}, set()),
+    "create_quote": (True, {"lead_id", "product", "price_cents", "discount_pct?", "approval?"}, set()),
+    # A product may name its own delivery channel: place_order.<channel> is used before place_order.
+    "place_order": (True, {"order_id", "lead_id?", "product", "company", "request", "start?", "price_cents", "approval?"}, set()),
+    "order_status": (False, {"order_id"}, {"status"}),
     "list_documents": (False, set(), {"id"}),
     "read_document": (False, {"document_id"}, {"text"}),
     "list_team": (False, set(), {"id"}),
@@ -144,6 +151,20 @@ def send_refusal(con: sqlite3.Connection, row: sqlite3.Row, request: dict) -> st
         return "a newer reply has arrived"
     if con.execute("SELECT 1 FROM inbox WHERE run_id=? AND kind='owner.changed' AND state='queued'",
                    (row["run_id"],)).fetchone():
+        return OWNER_CHANGE_WAITS
+    return None
+
+
+@enforces("R01")
+def deal_refusal(con: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """Last look before a call is booked, or a quote or an order is made, for someone."""
+    prospect = con.execute("SELECT opted_out FROM prospects WHERE run_id=? AND 'prospect:' || id = ?",
+                           (row["run_id"], row["subject"])).fetchone()
+    if prospect is None:
+        return "this person is not in the market"
+    if prospect["opted_out"]:
+        return "this person asked to be left alone"
+    if con.execute("SELECT 1 FROM inbox WHERE run_id=? AND kind='owner.changed' AND state='queued'", (row["run_id"],)).fetchone():
         return OWNER_CHANGE_WAITS
     return None
 
@@ -242,6 +263,12 @@ class WorldGateway:
         except Unavailable:
             return False
 
+    def tool_for(self, run_id: str, intent: str, variant: str | None = None) -> str | None:
+        try:
+            return self._binding(run_id, intent, variant)["tool"]
+        except Unavailable:
+            return None
+
     def _tools(self, run_id: str) -> dict[str, dict]:
         rows = self.db.query("SELECT name, schema_json FROM world_tools WHERE run_id=?", (run_id,))
         return {r["name"]: json.loads(r["schema_json"]) for r in rows}
@@ -288,10 +315,10 @@ class WorldGateway:
 
     # ---- writes ------------------------------------------------------------------------------
     def write(self, run_id: str, about: str, intent: str, occurrence: str, reply_to: str | None = None,
-              **fields) -> dict:
+              variant: str | None = None, **fields) -> dict:
         """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
         prospect:<id>; it is part of the key. Returns our fields from the answer."""
-        entry = self._binding(run_id, intent, fields.get("channel"))
+        entry = self._binding(run_id, intent, fields.get("channel") or variant)
         for field, names in entry.get("values_in", {}).items():
             fields[field] = names.get(fields.get(field), fields.get(field))
         args = _fill(entry["args"], {**self._ours_for(run_id, fields.get("channel")), **fields})
@@ -347,6 +374,8 @@ class WorldGateway:
                 why = f"the row is {row['state']}"
             if why is None and row["action"] == "send_message":
                 why = send_refusal(con, row, stored["request"])
+            if why is None and row["action"] in DEALS:
+                why = deal_refusal(con, row)
             if why is None:
                 con.execute("UPDATE outbox SET state='in_flight', attempts=attempts+1, updated_at=?"
                             " WHERE idempotency_key=?", (now_iso(), key))

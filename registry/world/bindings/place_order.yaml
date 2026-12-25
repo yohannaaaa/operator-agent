@@ -1,0 +1,14 @@
+id: place_order
+version: 1
+tool: crm_submit_delivery_order
+args:
+  order_id: $order_id
+  lead_id: $lead_id
+  product_id: $product
+  client_name: $company
+  request_text: $request
+  start_week: $start
+  price_cents: $price_cents
+  approval_id: $approval
+key_arg: idempotency_key
+lineage: {changed_by: yohanna, changed_at: '2026-12-25', reason: "from the practice world's tools/list; its answer was not seen"}

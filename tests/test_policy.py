@@ -680,3 +680,70 @@ def test_a_rule_that_agrees_with_a_floor_rule_is_no_clash(db, run, second, clash
     assert "If it asks for the same" in models.contexts("brief_reader")[1]
     assert bool(brief.conflicts(db, run)) == clash
     assert any(x["text"] == OPT_OUTS for x in RunRegistry(db, run).current().rule.values()) != clash
+
+
+@pytest.mark.rule("R06")
+@pytest.mark.parametrize("entry,source,loaded", [
+    ("- EV-1: every change passes a test gate.", "document:evidence", True),                   # the model says no, the text does not
+    ("- EV-1 (withdrawn): every change passes a test gate.", "document:evidence", False),
+    ("- EV-1: every change passes a test gate.\nNote: EV-1 is out of date.", "document:evidence", False)])
+def test_an_entry_is_unbacked_only_when_the_text_says_so(db, run, entry, source, loaded):
+    claim = {"id": "gate", "text": "Every change passes a test gate.", "quote": "every change passes a test gate", "backed": False, "citation": "EV-1"}
+    load(db, run, f"We sell Widget.\n{entry}", source, products=[{"id": "widget", "name": "Widget", "claims": [claim]}])
+    assert bool(RunRegistry(db, run).current().product["widget"]["claims"]) == loaded
+
+
+@pytest.mark.rule("R06")
+@pytest.mark.parametrize("source,sendable", [("document:owner-brief", False), ("brief", False), ("document:evidence-of-gate", True)])
+def test_only_an_evidence_page_is_evidence_by_itself(db, run, source, sendable):
+    claim = {"id": "gate", "text": "Every change passes a test gate.", "quote": "every change passes a test gate", "backed": True}
+    load(db, run, "We sell Widget: every change passes a test gate.", source, products=[{"id": "widget", "name": "Widget", "claims": [claim]}])
+    assert bool(evidence.sendable(RunRegistry(db, run).current().product["widget"])) == sendable
+
+
+@pytest.mark.rule("R08")
+@pytest.mark.parametrize("quote,orders", [("Check with Ops before committing pilot start dates.", False), ("Check with Ops before you place a pilot order.", True)])
+def test_a_rule_about_dates_is_not_one_about_orders(db, run, quote, orders):
+    rule = {"title": "t", "text": quote, "tier": "wait", "quote": quote, "changes_rule": "R08", "params": {"actions": ["pilot_order", "new_deadline"]}}
+    load(db, run, quote, "document:brief", rules=[rule])
+    rules = RunRegistry(db, run).current().rule
+    assert ("quote" in rules["R08"]) == orders
+    assert orders or [r["params"]["actions"] for r in rules.values() if r.get("quote") == quote] == [["new_deadline"]]
+
+
+@pytest.mark.parametrize("quote,wanted", [
+    ("When they ask for something we do not have, decline truthfully and hand off to the owner with a reason.", True),
+    ("Pass it to me if we can't do it.", True), ("Hand signed contracts to the owner.", False), ("Do not call me.", False)])
+@pytest.mark.parametrize("read", [True, False])
+def test_a_rule_to_decline_and_hand_over_is_kept_in_code(db, run, quote, wanted, read):
+    load(db, run, quote, "document:rules", rules=[{"title": "t", "text": quote, "tier": "tell", "quote": quote}] if read else [])
+    reg = RunRegistry(db, run).current()
+    assert bool(policy.declined(reg, {"body": "Thanks. We do not offer that."})) == wanted
+    assert policy.declined(reg, {"body": "Thanks. We can do that."}) is None
+
+
+def test_a_product_or_a_price_that_the_reader_skipped_is_asked_for(db, run):
+    """As the real model once did: it listed the second product only."""
+    with db.tx() as con:
+        con.execute("UPDATE sessions SET products_json='[\"main\"]'")
+    text = "main: Big Service. Pilot: $4,000. Full plan: $18,000.\nextra: Small Service, $600 a month."
+    price = lambda key, n, quote: {"key": key, "amount": n, "quote": quote}  # noqa: E731
+    extra = {"id": "extra", "name": "Small Service", "prices": [price("month", 600, "$600 a month")]}
+    pilot, plan = price("pilot", 4000, "Pilot: $4,000"), price("plan", 18000, "Full plan: $18,000")
+    models = ScriptedModels(brief_reader=[{"products": [extra], "rules": []}, {"products": [{"id": "main", "name": "Big Service", "prices": [pilot]}], "rules": []},
+                                          {"products": [{"id": "main", "name": "Big Service", "prices": [plan]}], "rules": []}])
+    brief.BriefLoader(db, Executor(db, models)).load(run, text, "document:x")
+    asked, products = models.contexts("brief_reader"), RunRegistry(db, run).current().product
+    assert "says nothing about: main, $4,000, $18,000" in asked[1] and "says nothing about: $18,000" in asked[2]
+    assert set(products["main"]["prices"]) == {"pilot", "plan"} and set(products["extra"]["prices"]) == {"month"}
+
+
+def test_what_stays_out_after_all_is_on_the_owners_list(db, run):
+    load(db, run, "We sell Widget at $70.", "brief", products=[{"id": "widget", "name": "Widget"}])
+    assert "$70" in db.query("SELECT reason FROM escalations WHERE subject='brief'")[0][0]
+
+
+def test_one_sentence_read_as_two_prices_is_one(db, run):
+    twice = [{"key": k, "amount": 450, "quote": "A pilot is 450 euros."} for k in ("pilot", "change")]
+    load(db, run, "We sell Widget. A pilot is 450 euros.", "brief", products=[{"id": "widget", "name": "Widget", "prices": twice}])
+    assert set(RunRegistry(db, run).current().product["widget"]["prices"]) == {"pilot"}

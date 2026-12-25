@@ -4,6 +4,11 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
+| Rehearsal, part C | The market's main product was missing | The brief reader skipped it, and our check asked for the wrong thing | Amounts and products in the text are compared with the answer; what is missing is asked for again |
+| Rehearsal, part C | A pilot order failed over how the price was named | Only one spelling was accepted | Both are understood |
+| Rehearsal, part C | A reply did things without saying so | It relied on the model | Code adds what is missing |
+| Rehearsal, part C | The owner's brief was cited as evidence | Any document counted as its own evidence | Only evidence pages do |
+| Tests, part C | An order sent at the old price would have been reported at the new one | Both were read from the registry | The price is reserved with the order |
 | Tests, part A | A whole brief was refused over a hyphen in an id | The answer schema was stricter than it needed to be | Code puts names in our form |
 | Review, part A | An answer the world refused was dropped in silence | The flow ended without an outcome | It is a hand-over with its reason |
 | Review, part A | A cut-off model answer could pass as a whole one | The finish reason was not read | It is read first, and the call repeated with more room |

@@ -40,6 +40,7 @@ class Task:
     kind: str = ""
     text: str = ""
     feedback: str = ""
+    slots: tuple[str, ...] = ()  # the owner's free times, read just now
 
 
 @dataclass
@@ -58,6 +59,16 @@ def _prospect(t: Task):
     if p["referred_by"]:
         by = ProspectView(t.view.db, t.view.run_id, p["referred_by"]).record()
         yield f"{by['name']} at the same company sent us to them."
+
+
+def _deals(t: Task):
+    for c in t.view.calls():
+        yield f"A call with them is booked: {c['slot']}. Book no other."
+    for o in t.view.orders():
+        yield f"They ordered {o['product']} ({o['price_key']}) as {o['order_id']}. Order it no second time." + (
+            f" Its state: {quote_untrusted(o['status'][:300])}" if o["status"] else "")
+    if t.kind == "reply":
+        yield f"Free times for a call: {', '.join(t.slots)}" if t.slots else "We know of no free time for a call right now."
 
 
 def _facts(t: Task):
@@ -91,7 +102,9 @@ def _offer(t: Task):
     for p in t.reg.product.values():
         if p["status"] != "live":
             continue
-        yield f"Product {p['id']}: {p['name']}. {p['delivers']} For: {p['for_whom']}."
+        called = p["id"].replace("-", " ").title()
+        also = "" if called.lower() == p["name"].lower() else f" (people may also call it {called})"
+        yield f"Product {p['id']}: {p['name']}{also}. {p['delivers']} For: {p['for_whom']}."
         for key, price in p["prices"].items():
             yield f"Price {{{{price:{p['id']}/{key}}}}} = {money(price)} per {price['unit']}. {price.get('terms', '')}"
         if not evidence.sendable(p):
@@ -131,7 +144,7 @@ def _voice(t: Task):
 
 SOURCES = {
     "memory.prospect": _prospect, "memory.facts": _facts, "work.commitments": _commitments,
-    "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer,
+    "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer, "work.deals": _deals,
     "registry.product_names": _product_names,
     "registry.rules": _rules, "registry.templates": _templates, "registry.owner_voice": _voice,
     "task.text": lambda t: iter([quote_untrusted(t.text)]),

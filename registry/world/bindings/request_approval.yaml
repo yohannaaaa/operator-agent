@@ -1,10 +1,10 @@
 id: request_approval
-version: 1
+version: 2
 tool: teamchat_request_approval
 args:
   channel: $approval_channel
   subject: $title
-  amount: 0
+  amount: $amount_cents
   reason: $body
 key_arg: idempotency_key
 result:

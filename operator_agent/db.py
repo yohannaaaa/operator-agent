@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 7  # 6 and 7 only add a table each
+SCHEMA_VERSION = 7  # 6 and 7 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -174,6 +174,28 @@ CREATE TABLE IF NOT EXISTS outcomes (
   reason      TEXT,
   at          TEXT NOT NULL,
   PRIMARY KEY (run_id, message_id)
+);
+
+-- Orders we placed. The order id is built from the prospect and the product, so one pilot is one order.
+CREATE TABLE IF NOT EXISTS orders (
+  run_id      TEXT NOT NULL,
+  order_id    TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  product     TEXT NOT NULL,
+  price_key   TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,          -- as in force at the first attempt; it is what the world was sent
+  placed      INTEGER NOT NULL DEFAULT 0,
+  status      TEXT,                      -- the delivery channel's last answer, as it gave it
+  placed_at   TEXT NOT NULL,
+  PRIMARY KEY (run_id, order_id)
+);
+
+CREATE TABLE IF NOT EXISTS calls (
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  slot        TEXT NOT NULL,
+  booked_at   TEXT NOT NULL,
+  PRIMARY KEY (run_id, prospect_id)
 );
 
 CREATE TABLE IF NOT EXISTS facts (

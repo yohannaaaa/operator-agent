@@ -77,7 +77,8 @@ def citations(text: str, reg: Registry) -> list[str]:
     return sorted({claims[ref] for ref in refs(text, "claim") if claims.get(ref)})
 
 
-def render(text: str, reg: Registry) -> str:
+def render(text: str, reg: Registry, ordered: dict[tuple[str, str], int] | None = None) -> str:
+    """`ordered`: prices in cents at which this person has already ordered. Those stay theirs."""
     def value(match: re.Match) -> str:
         kind, product_id, key = match.groups()
         product = reg.product.get(product_id)
@@ -86,7 +87,7 @@ def render(text: str, reg: Registry) -> str:
         if kind == "price":
             if key not in product["prices"]:
                 raise RenderError("R04", f"{product_id} has no price {key}")
-            return money(product["prices"][key])
+            return money({**product["prices"][key], **({"amount_cents": ordered[product_id, key]} if (product_id, key) in (ordered or {}) else {})})
         why = evidence.problem(product, key)
         if why:
             raise RenderError("R06", why)

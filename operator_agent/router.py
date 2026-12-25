@@ -373,7 +373,12 @@ class Router:
             return self._take_in_mail(run_id, event_id, payload)
         if kind == "owner.changed":
             return "owner", lambda: self._owner_changed(run_id, event_id, payload)
-        raise CannotHandle(f"{kind} is not built yet")
+        if kind == "delivery.updated":
+            return "orders", lambda: self.flow.deals.track(run_id) or "no change in our orders"
+        if kind == "call.updated":  # the call is the owner's; we do not know the event's fields, so it goes on as it came
+            escalate(self.db, run_id, f"call:{event_id}", f"news about a call: {json.dumps(payload, ensure_ascii=False)[:400]}", kind="notice")
+            return "calls", lambda: "passed on to the owner"
+        raise CannotHandle(f"{kind} is not known")
 
     def _owner_changed(self, run_id: str, event_id: str, payload: dict) -> str:
         """Load it as new versions. Until this is done the gateway sends nothing (gateway.send_refusal)."""
@@ -398,7 +403,7 @@ class Router:
             raise CannotHandle("mail.received has no event binding")
         mail = {name: dig(payload, path) for name, path in entry["fields"].items()}
         sender, body = str(mail.get("person") or mail.get("from") or "").strip(), mail["body"]
-        channel = str(mail.get("channel") or "email").strip().lower()
+        channel = str(mail.get("channel") or "").strip().lower() or self._channel_of(run_id, str(mail.get("person") or ""))
         if not sender or not isinstance(body, str) or not body.strip():
             raise CannotHandle("the mail has no sender or no text where the binding says")
         who = self._sender(run_id, mail, channel)
@@ -424,6 +429,16 @@ class Router:
         if who is None:
             raise CannotHandle(f"the sender ({channel}) is nobody in the market")
         return self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)()
+
+    def _channel_of(self, run_id: str, person: str) -> str:
+        """An event may not say on which channel they wrote: then it is where the conversation is."""
+        if self.db.query("SELECT 1 FROM prospects WHERE run_id=? AND id=?", (run_id, person)):
+            view = ProspectView(self.db, run_id, person)
+            if now := view.channel():
+                return now
+            if view.contacts() and "email" not in view.contacts():
+                return next(iter(view.contacts()))
+        return "email"
 
     def _sender(self, run_id: str, mail: dict, channel: str) -> str | None:
         if mail.get("person"):
@@ -487,6 +502,7 @@ class Router:
             ("the owner's people", lambda: self._ask_team(run_id)),
             ("approvals", lambda: self._approvals(run_id, problems)),
             ("unanswered", lambda: self._reopen(run_id, problems)),
+            ("orders", lambda: self.flow.deals.track(run_id)),
             ("messages", lambda: self._start_first(run_id, event_id, problems)),
             ("follow-ups", lambda: self._follow_up(run_id, event_id, problems)),
             ("CRM", lambda: self._keep_crm(run_id)),
@@ -573,7 +589,7 @@ class Router:
             return NOTHING_ON_OFFER
         results = self._unfinished(run_id, event_id, problems)
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
-        usable = [c for c in order if self.gateway.can_send(run_id, c)]
+        usable = [c for c in order if c not in policy.no_first_on(reg) and self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
                                " ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])
