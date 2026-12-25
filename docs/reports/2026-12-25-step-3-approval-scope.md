@@ -48,5 +48,5 @@ Also fixed: a claim was put under a product that the brief does not sell.
 
 ## Tested
 
-238 tests pass (`data/logs/tests-step-3b`). 13 new lines were broken one at a time: 10 were caught at first, tests were added for
-the rest, and all 13 are now caught.
+238 tests pass (`data/logs/tests-step-3b`). 13 new lines were broken one at a time: 9 were caught at first, 3 needed new
+tests, and one check was itself faulty and was run again. All 13 are now caught.
