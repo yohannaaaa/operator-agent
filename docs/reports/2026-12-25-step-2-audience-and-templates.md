@@ -37,3 +37,19 @@ Before this change it did not work as wanted: a yes covered one message and the 
 
 - The changed instructions have not been tried on the real models (`scripts/try_models.py`).
 - Whether the market's CRM gives an industry is only known from a run.
+
+## Second try on the real models (one pass)
+
+Held: the follow-up limit is 1 in the code, the healthcare rule is a typed check, the price answer waits.
+
+Wrong, and fixed with a test for each (171 tests pass):
+
+- The reader left out a valid catalogue entry it had found the time before. Numbered entries that are missing from its
+  answer are now asked for once more, and reported if they are still missing.
+- A colleague's "we never offer refunds" was taken as a change to the discount rule and refused. A colleague's
+  restriction now stands beside our rule, and "never offer ..." is checked in the code even when the model does not say so.
+- With no claim to use, the first message invented one (it was blocked). The agent is now told when there is none, and
+  to leave prices out of a first message.
+- Found on the way: a brief that forbids discounts outright only made them wait. It now blocks them.
+
+`scripts/try_models.py` now makes three passes and counts what was right, because one pass proves little.

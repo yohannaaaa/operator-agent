@@ -17,6 +17,7 @@ from .context import Task
 from .db import Database
 from .executor import Executor
 from .pipeline import escalate
+from .policy import TIERS
 from .registry import FloorRuleError, RegistryError, RunRegistry
 from .rules import FLOOR
 
@@ -53,6 +54,17 @@ def _near(flat: str, quote: str, citation: str) -> bool:
     ends = [m.start() for m in re.finditer(re.escape(_flat(quote)), flat)]
     cited = [m.start() for m in re.finditer(rf"(?<!\w){re.escape(_flat(citation))}(?!\w)", flat)]
     return any(-CITED_WITHIN <= c - q <= len(quote) + CITED_WITHIN for q in ends for c in cited)
+
+
+ENTRY_ID = re.compile(r"\b[A-Z]{2,}-?\d+\b")  # how a catalogue numbers its entries, such as EV-12
+NOT_OFFERED = re.compile(r"\b(?:never|not|n't|nobody|no one)\s+(?:offer|promise|give|grant|sell)s?\s+(?:any\s+|a\s+|an\s+)?"
+                         r"([a-z][a-z-]*(?:\s+[a-z][a-z-]*){0,2}?)\s*(?=$|[.,;:!?]|\b(?:and|or|to|for|without|unless|until)\b)", re.I)
+
+
+def _unlisted(answer: dict, text: str) -> list[str]:
+    """Numbered entries of the text that no claim in the answer mentions."""
+    listed = json.dumps([c for p in answer["products"] for c in p["claims"]] + answer["rules"])
+    return [i for i in dict.fromkeys(ENTRY_ID.findall(text)) if not re.search(rf"\b{re.escape(i)}\b", listed)]
 
 
 def _audience(given: dict, quote: str) -> list[dict]:
@@ -106,12 +118,19 @@ class BriefLoader:
         reg, changed, flat = runreg.current(), 0, _flat(text)
         agent = reg.agent["brief-reader"]
         answer, _ = self.executor.run(run_id, agent, Task(reg, text=text), trigger=source)
-        wrong = _misquoted(answer, flat)
-        if wrong:  # one more try, so a rule is not lost over a slip in copying
-            feedback = "Your last answer had quotes that are not in the text, word for word: " + json.dumps(wrong)[:800]
+        wrong, missed = _misquoted(answer, flat), _unlisted(answer, text)
+        if wrong or missed:  # one more try, so nothing is lost over a slip
+            feedback = (f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n" if wrong else "")
+            if missed:
+                feedback += (f"Your last answer left out these numbered entries: {', '.join(missed[:40])}. List each one that is about"
+                             " what a product has been shown to do as a claim of that product, with its citation, and with"
+                             " backed false when it is withdrawn, out of date or unproven.")
             again, _ = self.executor.run(run_id, agent, Task(reg, text=text, feedback=feedback), trigger=source)
-            if len(_misquoted(again, flat)) < len(wrong):
+            if len(_misquoted(again, flat)) + len(_unlisted(again, text)) < len(wrong) + len(missed):
                 answer = again
+            missed = _unlisted(answer, text)
+            if missed:
+                escalate(self.db, run_id, source, f"these numbered entries were not used: {', '.join(missed)[:200]}", kind="notice")
 
         def quoted(item: dict, what: str) -> bool:
             if _flat(item["quote"]) and _flat(item["quote"]) in flat:
@@ -194,6 +213,8 @@ class BriefLoader:
             return 0
         given, numbers = r.get("params") or {}, _numbers(r["quote"])
         old = reg.rule.get(target or "")
+        if colleague and old and not STRICTER.keys() & old.get("params", {}).keys() and r["tier"] in ("wait", "never"):
+            old = None  # a further restriction: it stands beside our rule and replaces nothing
         if old:
             # Only settings the rule already has, and only numbers that stand in the quote.
             params = {k: v for k, v in given.items() if k in old.get("params", {})
@@ -211,7 +232,8 @@ class BriefLoader:
                 if not params:
                     escalate(self.db, run_id, source, f"wants to change {target}: '{r['quote']}'; the owner decides")
                     return 0
-            entry = {**old, "text": r["text"], "quote": r["quote"], "source": source}
+            entry = {**old, "text": r["text"], "quote": r["quote"], "source": source,
+                     "tier": max(old["tier"], r["tier"], key=TIERS.index)}  # a tier only gets stricter
             if params:
                 entry["params"] = {**old["params"], **params}
             return self._add(runreg, run_id, "rule", entry, source)
@@ -221,6 +243,8 @@ class BriefLoader:
         if r["tier"] in ("wait", "never"):  # a new rule can only add a check, never lift one
             phrases = [p for p in given.get("not_offered") or [] if isinstance(p, str) and _flat(p)
                        and _flat(p) in _flat(r["quote"])]
+            if not phrases and (found := NOT_OFFERED.search(r["quote"])):
+                phrases = [found[1]]
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
             params = {**({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),

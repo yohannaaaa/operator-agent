@@ -92,6 +92,8 @@ def _offer(t: Task):
         yield f"Product {p['id']}: {p['name']}. {p['delivers']} For: {p['for_whom']}."
         for key, price in p["prices"].items():
             yield f"Price {{{{price:{p['id']}/{key}}}}} = {money(price)} per {price['unit']}. {price.get('terms', '')}"
+        if not evidence.sendable(p):
+            yield f"{p['id']} has no claim that may be sent: use no claim placeholder for it and state no result."
         for c in evidence.sendable(p):
             yield f"Claim {{{{claim:{p['id']}/{c['id']}}}}} = {c['text']}"
         for limit in p["limits"]:

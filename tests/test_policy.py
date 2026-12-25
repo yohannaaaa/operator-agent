@@ -451,3 +451,37 @@ def test_a_company_can_be_named_and_its_industry_can_come_from_the_company_list(
     assert verdict(ada).tier == "never" and verdict(ProspectView(db, run, "bob")).tier == "act"
     pipeline.add_companies(db, run, [{"name": "borealis", "attribute.industry": "Healthcare"}])
     assert ProspectView(db, run, "bob").attributes() == {"industry": "Healthcare"}
+
+
+# ---- the second pass on the real models ----------------------------------------------------------------
+def test_a_catalogue_entry_that_was_left_out_is_asked_for_and_then_reported(db, run):
+    text = "EV-3: it took two days.\n\nEV-4: it is loved."
+    empty, found = {"goal": None, "products": [], "rules": []}, {"goal": None, "products": [product()], "rules": []}
+    models = ScriptedModels(brief_reader=[empty, found])
+    brief.BriefLoader(db, Executor(db, models)).load(run, text, "brief")
+    assert "EV-3, EV-4" in models.seen[1][1]
+    assert len(evidence.sendable(RunRegistry(db, run).current().product["widget-audit"])) == 1
+    assert db.query("SELECT reason FROM escalations")[0][0].endswith("not used: EV-4")
+
+
+@pytest.mark.parametrize("params", [{}, {"not_offered": ["refunds"]}])
+def test_a_colleagues_restriction_stands_beside_our_rule(db, run, ada, params):
+    load(db, run, "We never offer refunds, and be nice.", "person:mo", rules=[
+        {"title": "t", "text": "No refunds", "tier": "never", "quote": "We never offer refunds", "changes_rule": "R05", "params": params}])
+    reg = RunRegistry(db, run).current()
+    assert reg.rule["R05"]["version"] == 1 and reg.rule["L01"]["params"] == {"not_offered": ["refunds"]}
+    assert verdict(ada, "You can get a refund.").tier == "never"
+
+
+@pytest.mark.rule("R05")
+def test_the_brief_can_forbid_discounts_outright_but_not_free_them(db, run, ada):
+    for tier, expected in (("act", "wait"), ("never", "never"), ("act", "never")):
+        load(db, run, "Discounts", "brief", rules=[{"title": "t", "text": tier, "tier": tier, "quote": "Discounts", "changes_rule": "R05"}])
+        assert verdict(ada, "I can offer a discount.").tier == expected
+
+
+def test_an_offer_without_claims_says_so(db, run, ada):
+    load(db, run, "We sell it.", "brief", products=[{**product(), "claims": []}])
+    brief.BriefLoader(db, None).close_offer(run)
+    reg = RunRegistry(db, run).current()
+    assert "widget-audit has no claim that may be sent" in build(reg.agent["outreach"], Task(reg, ada, "first")).text

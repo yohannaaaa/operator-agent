@@ -238,7 +238,8 @@ def typed_prices(m: Message):
 @enforces("R05")
 def discounts(m: Message):
     if m.output.get("discount") or any(DISCOUNT.search(s) and not DENIAL.search(s) for s in sentences(m.typed)):
-        yield Finding("R05", "wait", "it offers a discount or something for free")
+        tier = "never" if m.reg.rule.get("R05", {}).get("tier") == "never" else "wait"
+        yield Finding("R05", tier, "it offers a discount or something for free")
 
 
 @enforces("R06")

@@ -55,7 +55,7 @@ A discount, a free extra or a new deadline waits for the owner's yes.
 - Settings: `actions` = ['discount', 'free_extra', 'new_deadline'].
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: discounts`.
-- Tested by: `tests/test_policy.py: test_a_discount_waits`.
+- Tested by: `tests/test_policy.py: test_a_discount_waits`; `tests/test_policy.py: test_the_brief_can_forbid_discounts_outright_but_not_free_them`.
 
 ## 6. Claims need evidence (R06)
 
