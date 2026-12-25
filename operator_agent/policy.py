@@ -43,7 +43,7 @@ class Finding:
     @property
     def redraft(self) -> bool:
         """A new draft could pass. Limits and opt-outs do not depend on the text."""
-        return self.rule not in ("R01", "R02", "R03", "R17", "R19")
+        return self.rule not in ("R01", "R02", "R03", "R17", "R19", "R20")
 
 
 @dataclass
@@ -75,12 +75,15 @@ class Message:
     reply_to: str | None = None
     fact_ids: tuple[int, ...] = ()
     draft_id: str | None = None
+    channel: str = "email"
 
     def __post_init__(self):
         self.prospect = self.view.record()
         self.history = self.view.messages()
         self.people = [dict(r) for r in self.db.query("SELECT * FROM prospects WHERE run_id=? AND id!=?",
                                                       (self.view.run_id, self.view.id))]
+        for p in self.people:
+            p["addresses"] = list(ProspectView(self.db, self.view.run_id, p["id"]).contacts().values())
         self.raw_subject, self.raw_body, self.subject, self.body, self.render_error = "", "", "", "", None
         try:
             self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
@@ -151,6 +154,19 @@ def one_person_per_company(m: Message):
         yield Finding("R19", "never", "we are already writing to someone at this company")
 
 
+@enforces("R20")
+def one_channel_per_person(m: Message):
+    now = m.view.channel()
+    if now not in (None, m.channel):
+        yield Finding("R20", "never", f"the conversation with this person is on {now}")
+
+
+@enforces("R21")
+def public_channels(m: Message):
+    if m.channel in m.param("R21", "public_channels", ["youtube", "x", "instagram"]):
+        yield Finding("R21", "wait", f"{m.channel} is public")
+
+
 @enforces("R04", "R06", "R09")
 def renders(m: Message):
     if m.render_error:
@@ -210,10 +226,10 @@ def other_prospects(m: Message):
     said = "\n".join(x["body"] for x in m.history if x["direction"] == "in")
     for p in m.people:
         colleague = p["company"] == m.prospect["company"]
-        names = [p["email"], p["name"]] + ([] if colleague else [p["company"]])
+        names = [*p["addresses"], p["name"]] + ([] if colleague else [p["company"]])
         # A colleague may be named when they sent us here or this person named them first.
         if colleague and (p["id"] == m.prospect["referred_by"] or _mentions(said, p["name"])):
-            names = [p["email"]] if not _mentions(said, p["email"]) else []
+            names = [a for a in p["addresses"] if not _mentions(said, a)]
         if any(_mentions(text, n) for n in names):
             yield Finding("R13", "never", "it names another prospect")
             return
@@ -240,7 +256,8 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
 
 
-CHECKS = [opted_out, follow_up_limits, one_person_per_company, renders, typed_prices, discounts, typed_figures,
+CHECKS = [opted_out, follow_up_limits, one_person_per_company, one_channel_per_person, public_channels,
+          renders, typed_prices, discounts, typed_figures,
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises]
 
 

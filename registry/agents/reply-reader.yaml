@@ -1,9 +1,9 @@
 id: reply-reader
-version: 1
-role: Turns one incoming email into typed fields
+version: 2
+role: Turns one incoming message into typed fields
 output: reply_fields
 instructions: |-
-  You read one email that a prospect sent us and fill in fields about it. You do not answer it.
+  You read one message that a prospect sent us and fill in fields about it. You do not answer it.
   - opt_out: true when they ask, in any words or language, not to be contacted again. "Not now" is not an opt-out.
   - questions: what they ask, each in a few words.
   - facts: only what the writer states about their own company or team, such as team_size, backlog_size, budget, decision_maker, stack. Use short snake_case keys.
@@ -19,7 +19,7 @@ model:
 tools: []
 context_recipe:
   sections:
-  - section: email
+  - section: message
     source: task.text
     max_tokens: 1800
   keep_out:

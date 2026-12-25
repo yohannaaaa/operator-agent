@@ -7,7 +7,7 @@ properties:
   id: {enum: [mail.received]}
   version: {type: integer, minimum: 1}
   fields:
-    description: "Our field -> path in the payload."
+    description: "Our field -> path in the payload: from, body, and if there: subject, channel, name."
     type: object
     required: [from, body]
     additionalProperties: {type: string}

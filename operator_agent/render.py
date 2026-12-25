@@ -72,7 +72,8 @@ def render(text: str, reg: Registry) -> str:
         why = evidence.problem(product, key)
         if why:
             raise RenderError("R06", why)
-        return next(c["text"] for c in product["claims"] if c["id"] == key)
+        claim = next(c for c in product["claims"] if c["id"] == key)
+        return claim["text"] + (f" (evidence: {claim['citation']})" if claim.get("citation") else "")
 
     out = PLACEHOLDER.sub(value, text)
     if "{{" in out or "}}" in out:

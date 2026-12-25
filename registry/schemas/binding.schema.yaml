@@ -7,7 +7,7 @@ type: object
 additionalProperties: false
 required: [id, version, tool, args, lineage]
 properties:
-  id: {type: string, description: The intent; see gateway.INTENTS.}
+  id: {type: string, description: "The intent (gateway.INTENTS), or intent.variant for one channel, such as send_message.email."}
   version: {type: integer, minimum: 1}
   tool: {type: string}
   args:

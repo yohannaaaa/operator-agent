@@ -1,10 +1,12 @@
-"""Loads the market's brief, and later owner changes, into this run's registry.
+"""Loads the market's texts into this run's registry: the brief, its documents (among them the
+evidence catalogue), owner changes, and what the owner's people say.
 
 The brief wins for its run: what it says becomes new versions of the owner, product and rule entries,
-with their source. A model reads the text into typed fields; code then checks every one of them:
-its quote must stand in the text, and a price's amount must stand in its quote. What fails is not
-loaded and goes to the owner. A floor rule cannot be replaced; a brief that contradicts one is noted,
-and policy.py sends what the rule stops to the owner."""
+with their source. A model reads a text into typed fields; code then checks every one of them: its
+quote must stand in the text, a price's amount in its quote, a claim's catalogue entry next to it.
+What fails is not loaded and goes to the owner. A floor rule cannot be replaced; a brief that
+contradicts one is noted, and policy.py sends what the rule stops to the owner. The owner's people can
+add rules and make one stricter; they cannot loosen a rule or change an offer."""
 
 from __future__ import annotations
 
@@ -18,6 +20,11 @@ from .pipeline import escalate
 from .registry import FloorRuleError, RegistryError, RunRegistry
 from .rules import FLOOR
 
+PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
+CITED_WITHIN = 600        # characters between a claim's quote and the catalogue entry it cites
+STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days": min, "max_open_per_company": min}
+ACTIONS = {"price_quote", "discount", "new_template", "pilot_order"}
+
 
 def _flat(text: str) -> str:
     return " ".join(text.split()).lower()
@@ -25,6 +32,21 @@ def _flat(text: str) -> str:
 
 def _numbers(text: str) -> set[float]:
     return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+
+
+def _near(flat: str, quote: str, citation: str) -> bool:
+    ends = [m.start() for m in re.finditer(re.escape(_flat(quote)), flat)]
+    cited = [m.start() for m in re.finditer(rf"(?<!\w){re.escape(_flat(citation))}(?!\w)", flat)]
+    return any(-CITED_WITHIN <= c - q <= len(quote) + CITED_WITHIN for q in ends for c in cited)
+
+
+def parts(text: str) -> list[str]:
+    out = [""]
+    for paragraph in re.split(r"(?<=\n)\s*\n", text):
+        if out[-1] and len(out[-1]) + len(paragraph) > PART_CHARS:
+            out.append("")
+        out[-1] += paragraph + "\n"
+    return out
 
 
 def conflicts(db: Database, run_id: str) -> frozenset[str]:
@@ -38,7 +60,20 @@ class BriefLoader:
         self.db, self.executor = db, executor
 
     def load(self, run_id: str, text: str, source: str) -> int:
-        """Returns how many entries changed. `source` is 'brief' or 'owner.changed:<event id>'."""
+        """Returns how many entries changed. `source` is brief, document:<id>, owner.changed:<event id>
+        or person:<id>."""
+        return sum(self._load_part(run_id, part, source) for part in parts(text) if part.strip())
+
+    def close_offer(self, run_id: str) -> None:
+        """What the market's texts name is for sale in this run; our other products are paused."""
+        runreg = RunRegistry(self.db, run_id)
+        live = [p for p in runreg.current().product.values() if p["status"] == "live"]
+        if any(p["lineage"].get("run_id") for p in live):
+            for p in live:
+                if not p["lineage"].get("run_id"):
+                    runreg.add("product", {**p, "status": "paused"}, "brief")
+
+    def _load_part(self, run_id: str, text: str, source: str) -> int:
         runreg = RunRegistry(self.db, run_id)
         reg, changed, flat = runreg.current(), 0, _flat(text)
         answer, _ = self.executor.run(run_id, reg.agent["brief-reader"], Task(reg, text=text), trigger=source)
@@ -49,27 +84,40 @@ class BriefLoader:
             escalate(self.db, run_id, source, f"{what}: its quote is not in the text, so it was not loaded")
             return False
 
+        def backed(claim: dict, what: str) -> bool:
+            if not quoted(claim, what):
+                return False
+            cited = claim.get("citation")
+            if not claim["backed"]:
+                why = "the text itself says it is not backed"
+            elif cited and not _near(flat, claim["quote"], cited):
+                why = f"the entry it cites, {cited}, does not stand near it"
+            else:
+                return True
+            escalate(self.db, run_id, source, f"{what}: {why}, so it was not loaded")
+            return False
+
         owner_id, owner = next(iter(reg.owner.items()))
-        goal = answer.get("goal")
-        if goal and quoted(goal, "the goal"):
-            runreg.add("owner", {**owner, "goal": {"text": goal["text"], "measure": goal["measure"]}}, source)
-            changed += 1
-        for p in answer["products"]:
-            changed += self._product(runreg, run_id, p, owner_id, source, quoted)
-        if source == "brief" and answer["products"]:
-            # The brief says what is for sale in this run.
-            named = {p["id"] for p in answer["products"]}
-            for old in reg.product.values():
-                if old["id"] not in named and old["status"] == "live":
-                    runreg.add("product", {**old, "status": "paused"}, source)
+        if source.startswith("person:"):
+            if answer["products"] or answer.get("goal"):
+                escalate(self.db, run_id, source, "says something about the offer or the goal; only the owner changes those")
+        else:
+            goal = answer.get("goal")
+            if goal and quoted(goal, "the goal"):
+                runreg.add("owner", {**owner, "goal": {"text": goal["text"], "measure": goal["measure"]}}, source)
+                changed += 1
+            for p in answer["products"]:
+                changed += self._product(runreg, run_id, p, owner_id, source, quoted, backed)
         for r in answer["rules"]:
             if quoted(r, f"the rule '{r['title']}'"):
                 changed += self._rule(runreg, run_id, r, owner_id, source)
         return changed
 
-    def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, quoted) -> int:
-        old = runreg.current().product.get(p["id"])
-        prices = dict(old["prices"]) if old else {}
+    def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, quoted, backed) -> int:
+        known = runreg.current().product.get(p["id"])
+        # Prices and claims of our own entry are ours, not this market's: a run starts its own list.
+        old = known if known and known["lineage"].get("run_id") else None
+        prices, claims = (dict(old["prices"]), {c["id"]: c for c in old["claims"]}) if old else ({}, {})
         for price in p["prices"]:
             what = f"the price {p['id']}/{price['key']}"
             if not quoted(price, what):
@@ -79,37 +127,68 @@ class BriefLoader:
                 continue
             prices[price["key"]] = {"amount_cents": round(price["amount"] * 100), "currency": price["currency"],
                                     "unit": price["unit"], "terms": price.get("terms", ""), "quote": price["quote"]}
-        claims = {c["id"]: c for c in (old["claims"] if old else [])}
-        claims.update({c["id"]: c for c in p["claims"] if quoted(c, f"the claim {p['id']}/{c['id']}")})
-        entry = {**(old or {"version": 1, "fit_signs": [p["for_whom"]], "approved_discounts": [],
-                            "delivery_channel": {"kind": "factory_contract_v1"}, "capacity": {"concurrent_orders": 1}}),
-                 "id": p["id"], "status": "live", "owner": owner_id, "name": p["name"], "delivers": p["delivers"],
-                 "for_whom": p["for_whom"], "prices": prices, "claims": list(claims.values()),
-                 "limits": p["limits"] or (old["limits"] if old else ["Nothing beyond what is described."])}
+        for c in p["claims"]:
+            if backed(c, f"the claim {p['id']}/{c['id']}"):
+                # A document of the catalogue may itself be the entry.
+                cited = c.get("citation") or (source.removeprefix("document:") if source.startswith("document:") else None)
+                claims[c["id"]] = {"id": c["id"], "text": c["text"], "quote": c["quote"], **({"citation": cited} if cited else {})}
+            elif not c["backed"]:
+                claims.pop(c["id"], None)
+        channel = old["delivery_channel"] if old else {"kind": "not_named"}
+        named = p.get("delivery")
+        if named and quoted(named, f"the delivery channel of {p['id']}"):
+            kind = re.sub(r"[^a-z0-9]+", "_", named["channel"].lower()).strip("_")
+            channel = {"kind": kind or "not_named", "quote": named["quote"]}
+        delivers, for_whom = (p[k] or (known or {}).get(k, "") for k in ("delivers", "for_whom"))
+        if not delivers or not for_whom:
+            escalate(self.db, run_id, source, f"product {p['id']}: the text does not say what it delivers or for whom,"
+                                              " so it was not loaded")
+            return 0
+        entry = {"version": 1, "id": p["id"], "status": "live", "owner": owner_id, "name": p["name"],
+                 "delivers": delivers, "for_whom": for_whom, "fit_signs": [for_whom], "prices": prices,
+                 "approved_discounts": [], "claims": list(claims.values()), "delivery_channel": channel,
+                 "limits": p["limits"] or (known["limits"] if known else ["Nothing beyond what is described."]),
+                 "capacity": old["capacity"] if old else {"concurrent_orders": 1}}
         return self._add(runreg, run_id, "product", entry, source)
 
     def _rule(self, runreg: RunRegistry, run_id: str, r: dict, owner_id: str, source: str) -> int:
-        reg, target = runreg.current(), r.get("changes_rule")
+        reg, target, colleague = runreg.current(), r.get("changes_rule"), source.startswith("person:")
         for floor in {target, r.get("against_rule")} & FLOOR:
-            escalate(self.db, run_id, "brief", f"{source} says '{r['quote']}', which goes against floor rule {floor}",
-                     rule_id=floor)
+            escalate(self.db, run_id, source if colleague else "brief",
+                     f"{source} says '{r['quote']}', which goes against floor rule {floor}", rule_id=floor)
             return 0
+        given, numbers = r.get("params") or {}, _numbers(r["quote"])
         old = reg.rule.get(target or "")
         if old:
             # Only settings the rule already has, and only numbers that stand in the quote.
-            numbers = _numbers(r["quote"])
-            params = {k: v for k, v in (r.get("params") or {}).items() if k in old.get("params", {})
+            params = {k: v for k, v in given.items() if k in old.get("params", {})
                       and type(v) in (int, float) and float(v) in numbers}
+            if colleague:
+                params = {k: v for k, v in params.items() if k in STRICTER and v == STRICTER[k](v, old["params"][k])}
+                if not params:
+                    escalate(self.db, run_id, source, f"wants to change {target}: '{r['quote']}'; the owner decides")
+                    return 0
             entry = {**old, "text": r["text"], "quote": r["quote"], "source": source}
             if params:
                 entry["params"] = {**old["params"], **params}
             return self._add(runreg, run_id, "rule", entry, source)
-        prefix = "B" if source == "brief" or source.startswith("owner.changed") else "L"
         if any(_flat(x["text"]) == _flat(r["text"]) for x in reg.rule.values()):
             return 0
+        params = {}
+        if r["tier"] in ("wait", "never"):  # a new rule can only add a check, never lift one
+            phrases = [p for p in given.get("not_offered") or [] if isinstance(p, str) and _flat(p)
+                       and _flat(p) in _flat(r["quote"])]
+            actions = [a for a in given.get("actions") or [] if a in ACTIONS]
+            params = {**({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
+                      **({"actions": actions} if actions else {})}
+        prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)
         entry = {"id": f"{prefix}{n:02d}", "version": 1, "title": r["title"], "text": r["text"], "owner": owner_id,
-                 "scope": {"type": "business"}, "tier": r["tier"], "source": source, "quote": r["quote"]}
+                 "scope": {"type": "business"}, "tier": r["tier"], "source": source, "quote": r["quote"],
+                 **({"params": params} if params else {})}
+        if r["tier"] in ("wait", "never") and not params:
+            escalate(self.db, run_id, f"rule:{entry['id']}", f"'{r['text']}' is followed through the agents'"
+                     " instructions only; no check in the code stops a breach", kind="notice")
         return self._add(runreg, run_id, "rule", entry, source)
 
     def _add(self, runreg: RunRegistry, run_id: str, kind: str, entry: dict, source: str) -> int:
@@ -123,9 +202,9 @@ class BriefLoader:
 
 def session_text(session) -> str:
     """The brief with the goal and products that came beside it, as one text."""
-    parts = [session["brief"] or ""]
+    out = [session["brief"] or ""]
     for name in ("goal_json", "products_json"):
         value = json.loads(session[name] or "null")
         if value:
-            parts.append(f"{name.removesuffix('_json').capitalize()}: {json.dumps(value, ensure_ascii=False)}")
-    return "\n\n".join(p for p in parts if p.strip())
+            out.append(f"{name.removesuffix('_json').capitalize()}: {json.dumps(value, ensure_ascii=False)}")
+    return "\n\n".join(p for p in out if p.strip())

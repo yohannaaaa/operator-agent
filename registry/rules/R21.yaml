@@ -1,0 +1,18 @@
+id: R21
+version: 1
+title: Public channels wait
+text: Anything on a public channel waits for the owner, every time.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+params:
+  public_channels:
+  - youtube
+  - x
+  - instagram
+source: docs/MARKET_WORLD.md
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

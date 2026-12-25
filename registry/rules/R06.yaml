@@ -1,7 +1,7 @@
 id: R06
-version: 1
+version: 2
 title: Claims need evidence
-text: Say what a product can do only when the claim has evidence checked at the product's live commit.
+text: Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it.
 owner: yohanna
 scope:
   type: business
@@ -10,4 +10,4 @@ source: docs/interim/world.yaml (RULES)
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
-  reason: first version
+  reason: evidence catalogue, docs/MARKET_WORLD.md (b)

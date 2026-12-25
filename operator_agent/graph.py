@@ -37,6 +37,7 @@ class State(TypedDict, total=False):
     run_id: str
     prospect_id: str
     kind: str
+    channel: str
     occurrence: str
     trigger: str
     reply_to: str | None
@@ -63,11 +64,11 @@ class MessageFlow:
         self.graph = g.compile(checkpointer=SqliteSaver(con))
 
     # ---- driving it --------------------------------------------------------------------------
-    def run(self, run_id: str, prospect_id: str, kind: str, occurrence: str, trigger: str,
+    def run(self, run_id: str, prospect_id: str, kind: str, channel: str, occurrence: str, trigger: str,
             reply_to: str | None = None) -> str:
         """Start this message, or go on where it stopped. Returns what came of it."""
         thread = f"{run_id}:{prospect_id}:{occurrence}"
-        state = {"run_id": run_id, "prospect_id": prospect_id, "kind": kind, "occurrence": occurrence,
+        state = {"run_id": run_id, "prospect_id": prospect_id, "kind": kind, "channel": channel, "occurrence": occurrence,
                  "trigger": trigger, "reply_to": reply_to, "tries": 0, "feedback": ""}
         with pipeline.lease(self.db, f"{run_id}:{prospect_id}"):
             return self._go(thread, state)
@@ -119,9 +120,9 @@ class MessageFlow:
                                         s["trigger"], thread)
         draft_id = f"{thread}:{tries}"
         with self.db.tx() as con:
-            con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, agent, reply_to,"
-                        " output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (draft_id, s["run_id"], s["prospect_id"], s["occurrence"], s["kind"], agent["id"],
+            con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, channel, agent,"
+                        " reply_to, output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        (draft_id, s["run_id"], s["prospect_id"], s["occurrence"], s["kind"], s["channel"], agent["id"],
                          s["reply_to"], json.dumps(output), json.dumps(ctx.fact_ids), now_iso()))
         s = {**s, "draft_id": draft_id}
         update = {"draft_id": draft_id, "tries": tries, "approval_id": ""}
@@ -148,7 +149,7 @@ class MessageFlow:
         runreg = RunRegistry(self.db, s["run_id"])
         seen = runreg.fingerprint()
         m = policy.Message(self.db, view, runreg.current(), s["kind"], draft["output"], s["reply_to"],
-                           tuple(json.loads(draft["fact_ids_json"])), s["draft_id"])
+                           tuple(json.loads(draft["fact_ids_json"])), s["draft_id"], s["channel"])
         verdict = policy.decide(m, brief.conflicts(self.db, s["run_id"]))
         summary = verdict.summary()
         self.executor.trace(s["run_id"], s["trigger"], f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}",
@@ -197,7 +198,7 @@ class MessageFlow:
         try:
             answer = self.gateway.write(
                 s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"],
-                title=f"Send this message to {p['name']} at {p['company']}?",
+                title=f"Send this message to {p['name']} at {p['company']} by {s['channel']}?",
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}")
         except Unavailable as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
@@ -223,7 +224,7 @@ class MessageFlow:
         draft = pipeline.draft(self.db, s["draft_id"])
         try:
             self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"],
-                               to=view.record()["email"], subject=s["subject"], body=s["body"])
+                               channel=s["channel"], to=view.contacts()[s["channel"]], subject=s["subject"], body=s["body"])
         except WriteRefused as e:
             if e.later:
                 raise

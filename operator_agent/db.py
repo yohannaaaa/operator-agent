@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2  # 2 only adds tables, so a version 1 file is upgraded in place
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -100,7 +100,6 @@ CREATE TABLE IF NOT EXISTS prospects (
   run_id       TEXT NOT NULL REFERENCES sessions(run_id),
   id           TEXT NOT NULL,
   name         TEXT NOT NULL,
-  email        TEXT NOT NULL,
   company      TEXT NOT NULL,
   role         TEXT,
   state        TEXT NOT NULL DEFAULT 'new' CHECK (state IN
@@ -111,12 +110,24 @@ CREATE TABLE IF NOT EXISTS prospects (
   PRIMARY KEY (run_id, id)
 );
 
+-- Where a person can be reached. One person has one row here per channel, and one address is one person.
+CREATE TABLE IF NOT EXISTS contacts (
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  channel     TEXT NOT NULL,
+  address     TEXT NOT NULL,
+  PRIMARY KEY (run_id, prospect_id, channel),
+  FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS contact_address ON contacts (run_id, channel, lower(address));
+
 CREATE TABLE IF NOT EXISTS messages (
   run_id      TEXT NOT NULL,
   id          TEXT NOT NULL,             -- event id for a reply, draft id for one of ours
   prospect_id TEXT NOT NULL,
   direction   TEXT NOT NULL CHECK (direction IN ('in', 'out')),
   kind        TEXT NOT NULL,             -- reply, first or follow_up
+  channel     TEXT NOT NULL DEFAULT 'email',
   subject     TEXT,
   body        TEXT NOT NULL,
   virtual_at  TEXT NOT NULL,
@@ -158,6 +169,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   occurrence    TEXT NOT NULL,           -- first, follow_up-1, reply-<event id>
   kind          TEXT NOT NULL,
   agent         TEXT NOT NULL,
+  channel       TEXT NOT NULL DEFAULT 'email',
   reply_to      TEXT,                    -- the newest reply when it was written
   output_json   TEXT NOT NULL,           -- what the model proposed, with placeholders
   fact_ids_json TEXT NOT NULL,           -- facts that were in its context
@@ -189,6 +201,16 @@ CREATE TABLE IF NOT EXISTS escalations (
   told       INTEGER NOT NULL DEFAULT 0,  -- 1: passed on through the world
   created_at TEXT NOT NULL,
   UNIQUE (run_id, subject, reason)
+);
+
+-- What the owner's people wrote in the team chat.
+CREATE TABLE IF NOT EXISTS team_messages (
+  run_id TEXT NOT NULL REFERENCES sessions(run_id),
+  id     TEXT NOT NULL,
+  person TEXT NOT NULL,
+  body   TEXT NOT NULL,
+  done   INTEGER NOT NULL DEFAULT 0,     -- 1: read, and its rules added
+  PRIMARY KEY (run_id, id)
 );
 
 -- The parts of opening a session that are finished.
@@ -235,6 +257,20 @@ CREATE TABLE IF NOT EXISTS traces (
 """
 
 
+# Version 1 has none of these tables, so it only needs SCHEMA. Version 2 kept one email per prospect.
+FROM_VERSION_2 = """
+BEGIN IMMEDIATE;
+CREATE TABLE contacts (run_id TEXT NOT NULL, prospect_id TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL,
+  PRIMARY KEY (run_id, prospect_id, channel), FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id));
+INSERT OR IGNORE INTO contacts SELECT run_id, id, 'email', email FROM prospects;
+ALTER TABLE prospects DROP COLUMN email;
+ALTER TABLE messages ADD COLUMN channel TEXT NOT NULL DEFAULT 'email';
+ALTER TABLE drafts ADD COLUMN channel TEXT NOT NULL DEFAULT 'email';
+PRAGMA user_version=3;
+COMMIT;
+"""
+
+
 class Database:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -244,6 +280,8 @@ class Database:
             found = con.execute("PRAGMA user_version").fetchone()[0]
             if found > SCHEMA_VERSION:
                 raise RuntimeError(f"database schema is version {found}, the code needs {SCHEMA_VERSION}")
+            if found == 2:
+                con.executescript(FROM_VERSION_2)
             con.executescript(SCHEMA)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         finally:

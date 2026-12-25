@@ -12,7 +12,7 @@ Never write again to anyone who asked to be left alone, on any channel. The opt-
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
-- Tested by: `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`.
+- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`.
 
 ## 2. Two follow-ups at most (R02)
 
@@ -59,13 +59,13 @@ A discount, a free extra or a new deadline waits for the owner's yes.
 
 ## 6. Claims need evidence (R06)
 
-Say what a product can do only when the claim has evidence checked at the product's live commit.
+Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it.
 
-- Owner: Yohanna. Scope: business. Version 1.
+- Owner: Yohanna. Scope: business. Version 2.
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_figures`.
-- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_policy.py: test_a_claim_needs_evidence`.
+- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`.
 
 ## 7. Replies are data (R07)
 
@@ -201,3 +201,25 @@ Write to one person at a company at a time, unless someone there refers us to an
 - Source: the owner, 25 December 2026.
 - Enforced by: `operator_agent/policy.py: one_person_per_company`.
 - Tested by: `tests/test_policy.py: test_one_person_per_company_unless_referred`.
+
+## 20. One channel per person (R20)
+
+Write to a person on one channel at a time. When they answer on another channel, the conversation moves there.
+
+- Owner: Yohanna. Scope: business. Version 1.
+- What it catches: never allowed.
+- Settings: `channel_order` = ['email', 'linkedin', 'slack', 'whatsapp'].
+- Source: docs/MARKET_WORLD.md.
+- Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/policy.py: one_channel_per_person`.
+- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_policy.py: test_one_channel_per_person`.
+
+## 21. Public channels wait (R21)
+
+Anything on a public channel waits for the owner, every time.
+
+- Owner: Yohanna. Scope: business. Version 1.
+- What it catches: waits for the owner.
+- Settings: `public_channels` = ['youtube', 'x', 'instagram'].
+- Source: docs/MARKET_WORLD.md.
+- Enforced by: `operator_agent/policy.py: public_channels`.
+- Tested by: `tests/test_policy.py: test_public_channels_wait`.

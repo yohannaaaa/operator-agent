@@ -1,8 +1,9 @@
 """Whether a claim about a product may be sent.
 
-A claim from our own registry needs evidence/<product>/<claim>.json: written by
+A claim of our own product entry needs evidence/<product>/<claim>.json: written by
 scripts/make_evidence.py, passed, for this wording, at the commit the product entry calls live. A claim
-from a run's brief needs the sentence of the brief it came from (brief.py checked that it is there)."""
+of an entry that came from a run needs its sentence and the evidence catalogue entry it cites (brief.py
+checked that both are in the market's text)."""
 
 from __future__ import annotations
 
@@ -17,8 +18,8 @@ def problem(product: dict, claim_id: str, root: Path | None = None) -> str | Non
     claim = next((c for c in product["claims"] if c["id"] == claim_id), None)
     if claim is None:
         return f"{product['id']} makes no claim {claim_id}"
-    if claim.get("quote"):
-        return None if product["lineage"].get("source") else f"{claim_id}: a quote without a source"
+    if product["lineage"].get("run_id"):
+        return None if claim.get("quote") and claim.get("citation") else f"{claim_id}: it cites no evidence catalogue entry"
     path = (root or config.ROOT / "evidence") / product["id"] / f"{claim_id}.json"
     if not path.exists():
         return f"{claim_id}: no evidence file"

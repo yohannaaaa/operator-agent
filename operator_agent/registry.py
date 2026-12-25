@@ -105,6 +105,19 @@ class RunRegistry:
                 for entry in getattr(reg, kind).values():
                     self._insert(con, kind, entry, "repo")
 
+    def adopt_bindings(self) -> int:
+        """Take in bindings that were written or changed after this run opened. Only these: they say
+        how to reach the world's tools, never what may be done."""
+        reg, new = load(self.root), 0
+        with self.db.tx() as con:
+            now = self._read(con)
+            for kind in ("binding", "event"):
+                for entry in getattr(reg, kind).values():
+                    if entry["version"] > getattr(now, kind).get(entry["id"], {"version": 0})["version"]:
+                        self._insert(con, kind, entry, "repo")
+                        new += 1
+        return new
+
     def add(self, kind: str, entry: dict, source: str) -> dict:
         """Add a new version of an entry, or a new entry. Returns it with its version and lineage."""
         if kind == "rule" and entry["id"] in FLOOR:

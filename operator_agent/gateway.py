@@ -27,6 +27,7 @@ from typing import Callable
 from .db import Database
 from .log import log, now_iso
 from .mcp_client import McpClient, McpError
+from .pipeline import current_channel
 from .registry import RunRegistry
 from .rules import enforces
 
@@ -35,15 +36,20 @@ TRIES = 4
 BACKOFF_S = 0.5
 OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 
-# intent -> (is it a write, our fields going in, our fields coming out)
+# intent -> (is it a write, our fields going in, our fields coming out). '?' marks an optional field.
+# A binding may also be for one channel only: send_message.<channel> is used before send_message.
 INTENTS = {
-    "list_prospects": (False, set(), {"id", "name", "email", "company", "role"}),
-    "send_message": (True, {"to", "subject", "body"}, set()),
+    "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact"}),  # contact.<channel>
+    "send_message": (True, {"channel", "to", "subject?", "body"}, set()),
     "request_approval": (True, {"title", "body"}, {"approval_id"}),
+    "get_approval": (False, {"approval_id"}, {"decision", "note?"}),
     "tell_owner": (True, {"title", "body"}, set()),
-    "get_approval": (False, {"approval_id"}, {"decision", "note"}),
+    "list_documents": (False, set(), {"id"}),
+    "read_document": (False, {"document_id"}, {"text"}),
+    "list_team": (False, set(), {"id"}),
+    "ask_team": (True, {"to", "body"}, set()),
+    "read_team_chat": (False, set(), {"id", "from", "body"}),
 }
-OPTIONAL_RESULTS = {"role", "note"}
 
 # (world url, token, tool, args) -> answer
 Transport = Callable[[str, str, str, dict], dict]
@@ -103,15 +109,19 @@ def refusal(session: sqlite3.Row | None) -> str | None:
     return None
 
 
-@enforces("R01", "R14", "R17")
+@enforces("R01", "R14", "R17", "R20")
 def send_refusal(con: sqlite3.Connection, row: sqlite3.Row, request: dict) -> str | None:
     """Last look before a message leaves, in the transaction that marks it in_flight."""
     prospect = con.execute("SELECT * FROM prospects WHERE run_id=? AND 'prospect:' || id = ?",
                            (row["run_id"], row["subject"])).fetchone()
-    if prospect is None or request.get("to") != prospect["email"]:
+    if prospect is None or not con.execute(
+            "SELECT 1 FROM contacts WHERE run_id=? AND prospect_id=? AND channel=? AND address=?",
+            (row["run_id"], prospect["id"], request.get("channel"), request.get("to"))).fetchone():
         return "the recipient is not in the market"
     if prospect["opted_out"]:
-        return "this person asked to be left alone"
+        return "this person asked to be left alone"  # on every channel: the opt-out is the person's
+    if current_channel(con, row["run_id"], prospect["id"]) not in (None, request["channel"]):
+        return "the conversation is on another channel"
     newest = con.execute("SELECT id FROM messages WHERE run_id=? AND prospect_id=? AND direction='in'"
                          " ORDER BY seq DESC LIMIT 1", (row["run_id"], prospect["id"])).fetchone()
     if (newest["id"] if newest else None) != request.get("reply_to"):
@@ -137,9 +147,10 @@ def _fill(mapping: dict, fields: dict) -> dict:
 
 def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
     """Why this binding cannot be used with the world's tools/list."""
-    if entry["id"] not in INTENTS:
-        return [f"unknown intent {entry['id']}"]
-    write, fields_in, fields_out = INTENTS[entry["id"]]
+    intent, _, channel = entry["id"].partition(".")
+    if intent not in INTENTS:
+        return [f"unknown intent {intent}"]
+    write, fields_in, fields_out = INTENTS[intent]
     if entry["tool"] not in tools:
         return [f"the world has no tool {entry['tool']}"]
     schema = tools[entry["tool"]]
@@ -147,9 +158,12 @@ def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
     problems = [f"{entry['tool']} has no argument {a}" for a in sorted(given - set(schema.get("properties", {})))]
     problems += [f"{entry['tool']} needs {a}" for a in sorted(set(schema.get("required", [])) - given)]
     used = {v[1:] for v in entry["args"].values() if isinstance(v, str) and v.startswith("$")}
-    problems += [f"our field {f} is not passed" for f in sorted(fields_in - used)]
-    problems += [f"unknown field {f}" for f in sorted(used - fields_in)]
-    problems += [f"our field {f} is not read" for f in sorted(fields_out - OPTIONAL_RESULTS - set(entry.get("result", {})))]
+    # A binding for one channel need not say which; a general one that cannot say it would post anywhere.
+    needed = {f for f in fields_in if not f.endswith("?")} - ({"channel"} if channel else set())
+    problems += [f"our field {f} is not passed" for f in sorted(needed - used)]
+    problems += [f"unknown field {f}" for f in sorted(used - {f.rstrip("?") for f in fields_in})]
+    read = {f.partition(".")[0] for f in entry.get("result", {})}
+    problems += [f"our field {f} is not read" for f in sorted(fields_out - read) if not f.endswith("?")]
     if write and "key_arg" not in entry:
         back = entry.get("read_back")
         if not back:
@@ -175,24 +189,33 @@ class WorldGateway:
         log("world_tools_read", run_id=run_id, tools=sorted(t["name"] for t in tools))
 
     def unavailable(self, run_id: str) -> dict[str, str]:
-        """intent -> why it cannot be used in this run."""
-        bindings, out = RunRegistry(self.db, run_id).current().binding, {}
-        tools = self._tools(run_id)
+        """intent -> why it cannot be used in this run, on any channel."""
+        bindings, tools, out = RunRegistry(self.db, run_id).current().binding, self._tools(run_id), {}
         for intent in INTENTS:
-            problems = binding_problems(bindings[intent], tools) if intent in bindings else ["no binding"]
-            if problems:
-                out[intent] = "; ".join(problems)
+            found = {i: binding_problems(e, tools) for i, e in bindings.items() if i.partition(".")[0] == intent}
+            if all(found.values()):
+                out[intent] = "; ".join(f"{i}: {', '.join(p)}" for i, p in found.items()) or "no binding"
         return out
+
+    def can_send(self, run_id: str, channel: str) -> bool:
+        try:
+            return bool(self._binding(run_id, "send_message", channel))
+        except Unavailable:
+            return False
 
     def _tools(self, run_id: str) -> dict[str, dict]:
         rows = self.db.query("SELECT name, schema_json FROM world_tools WHERE run_id=?", (run_id,))
         return {r["name"]: json.loads(r["schema_json"]) for r in rows}
 
-    def _binding(self, run_id: str, intent: str) -> dict:
-        why = self.unavailable(run_id).get(intent)
-        if why:
-            raise Unavailable(f"{intent}: {why}")
-        return RunRegistry(self.db, run_id).current().binding[intent]
+    def _binding(self, run_id: str, intent: str, channel: str | None = None) -> dict:
+        bindings, tools = RunRegistry(self.db, run_id).current().binding, self._tools(run_id)
+        why = "no binding"
+        for entry in (bindings.get(f"{intent}.{channel}"), bindings.get(intent)):
+            if entry:
+                why = "; ".join(binding_problems(entry, tools))
+                if not why:
+                    return entry
+        raise Unavailable(f"{intent}{f' on {channel}' if channel else ''}: {why}")
 
     def _door(self, run_id: str) -> tuple[str, str]:
         row = self.db.query("SELECT world_url, operator_token FROM sessions JOIN session_secrets USING (run_id)"
@@ -217,12 +240,12 @@ class WorldGateway:
               **fields) -> dict:
         """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
         prospect:<id>; it is part of the key. Returns our fields from the answer."""
-        entry = self._binding(run_id, intent)
+        entry = self._binding(run_id, intent, fields.get("channel"))
         args = _fill(entry["args"], fields)
         if "key_arg" in entry:
             args[entry["key_arg"]] = idempotency_key(run_id, about, intent, occurrence)
         back = entry.get("read_back")
-        request = {"to": fields.get("to"), "reply_to": reply_to, "read_back": back and {
+        request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "read_back": back and {
             "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
             "match": _fill(back["match"], fields)}}
         key = self.enqueue(run_id, about, intent, occurrence, entry["tool"], args, request)

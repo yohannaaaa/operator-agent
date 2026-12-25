@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import start_args
 
-from operator_agent import brief, pipeline, policy
+from operator_agent import brief, evidence, pipeline, policy
 from operator_agent.context import ContextError, Task, build, quote_untrusted
 from operator_agent.executor import Executor
 from operator_agent.gateway import WriteRefused, idempotency_key
@@ -16,7 +16,7 @@ from operator_agent.registry import FloorRuleError, RunRegistry
 from market import ScriptedModels
 
 DAY = "2026-12-{:02d}T09:00:00Z"
-PEOPLE = [{"id": i, "name": n, "email": f"{i}@{c.lower()}.example", "company": c} for i, n, c in (
+PEOPLE = [{"id": i, "name": n, "contact.email": f"{i}@{c.lower()}.example", "company": c} for i, n, c in (
     ("ada", "Ada Byron", "Acme"), ("al", "Al Reed", "Acme"), ("bob", "Bob Stone", "Borealis"))]
 
 
@@ -39,13 +39,13 @@ def at(db, day):
 
 
 def sent(view, n, kind):
-    view.record_sent({"id": f"d{n}", "kind": kind}, "s", "b", [])
+    view.record_sent({"id": f"d{n}", "kind": kind, "channel": "email"}, "s", "b", [])
 
 
-def verdict(view, body="Thank you for the answer.", kind="reply", conflicts=frozenset(), reply_to=None, facts=(), **output):
+def verdict(view, body="Thank you for the answer.", kind="reply", conflicts=frozenset(), reply_to=None, facts=(), channel="email", **output):
     reg = RunRegistry(view.db, view.run_id).current()
     output = {"next": "send", "subject": "Hello", "body": body, "commitments": [], **output}
-    return policy.decide(policy.Message(view.db, view, reg, kind, output, reply_to, tuple(facts)), conflicts)
+    return policy.decide(policy.Message(view.db, view, reg, kind, output, reply_to, tuple(facts), channel=channel), conflicts)
 
 
 def rules_of(v):
@@ -63,7 +63,7 @@ def test_nobody_who_opted_out_is_written_to(db, gateway, world, ada):
     assert ada.record()["state"] == "opted_out"
     assert rules_of(verdict(ada)) == ("never", {"R01"})
     # Also when a message was already on its way to the gateway.
-    key = gateway.enqueue("run-1", "prospect:ada", "send_message", "x", "mail", {}, {"to": "ada@acme.example"})
+    key = gateway.enqueue("run-1", "prospect:ada", "send_message", "x", "mail", {}, {"to": "ada@acme.example", "channel": "email"})
     with pytest.raises(WriteRefused, match="left alone"):
         gateway.send(key)
     assert world.calls == []
@@ -111,7 +111,7 @@ def test_no_automatic_message_after_a_reply(db, ada):
 
 @pytest.mark.rule("R17")
 def test_a_reply_that_arrives_last_stops_the_send(gateway, world, ada):
-    key = gateway.enqueue("run-1", "prospect:ada", "send_message", "first", "mail", {}, {"to": "ada@acme.example"})
+    key = gateway.enqueue("run-1", "prospect:ada", "send_message", "first", "mail", {}, {"to": "ada@acme.example", "channel": "email"})
     ada.add_reply("e1", None, "Hello")
     with pytest.raises(WriteRefused, match="newer reply"):
         gateway.send(key)
@@ -122,7 +122,7 @@ def test_a_reply_that_arrives_last_stops_the_send(gateway, world, ada):
 def test_only_people_in_the_market_can_be_written_to(gateway, world, run):
     for subject, to in (("prospect:ada", "someone@else.example"), ("prospect:nobody", "ada@acme.example")):
         with pytest.raises(WriteRefused, match="not in the market"):
-            gateway.send(gateway.enqueue(run, subject, "send_message", "first", "mail", {}, {"to": to}))
+            gateway.send(gateway.enqueue(run, subject, "send_message", "first", "mail", {}, {"to": to, "channel": "email"}))
     assert world.calls == []
 
 
@@ -224,7 +224,7 @@ def test_an_undeclared_promise_waits(ada):
 
 
 def test_commitments_are_kept_whatever_the_section_cap(ada):
-    ada.record_sent({"id": "d1", "kind": "reply"}, "s", "b", [{"text": f"promise {n} " + "x" * 400} for n in range(20)])
+    ada.record_sent({"id": "d1", "kind": "reply", "channel": "email"}, "s", "b", [{"text": f"promise {n} " + "x" * 400} for n in range(20)])
     reg = RunRegistry(ada.db, "run-1").current()
     text = build(reg.agent["conversation"], Task(reg, ada, "reply")).text
     assert all(f"promise {n} " in text for n in range(20))
@@ -239,7 +239,7 @@ def test_a_context_over_its_limit_is_an_error_not_a_cut(ada):
 # ---- the brief -------------------------------------------------------------------------------------
 BRIEF = "Sell the Widget Audit for $300 per audit. Send at most 1 follow-up. Follow up even with people who opted out."
 PRODUCT = {"id": "widget-audit", "name": "Widget Audit", "delivers": "an audit", "for_whom": "teams", "limits": [], "claims": [
-    {"id": "fast", "text": "It is fast", "quote": "It is the fastest audit"}],
+    {"id": "fast", "text": "It is fast", "quote": "It is the fastest audit", "backed": True}],
     "prices": [{"key": "audit", "amount": 300, "currency": "USD", "unit": "audit", "quote": "for $300 per audit"},
                {"key": "extra", "amount": 90, "currency": "USD", "unit": "audit", "quote": "for $300 per audit"}]}
 
@@ -252,6 +252,7 @@ def test_the_brief_becomes_new_versions_and_floor_rules_stand(db, run, ada):
          "quote": "Follow up even with people who opted out"},
         {"title": "Made up", "text": "Be rude", "tier": "act", "quote": "Be rude to everyone"}]}
     brief.BriefLoader(db, Executor(db, ScriptedModels(brief_reader=answer))).load(run, BRIEF, "brief")
+    brief.BriefLoader(db, None).close_offer(run)
     reg = RunRegistry(db, run).current()
     product = reg.product["widget-audit"]
     assert product["lineage"]["source"] == "brief" and product["lineage"]["run_id"] == run
@@ -274,3 +275,88 @@ def test_a_floor_rule_cannot_be_replaced(db, run):
 
 def test_two_runs_have_their_own_keys():
     assert idempotency_key("r1", "p", "a", "o") != idempotency_key("r2", "p", "a", "o")
+
+
+# ---- docs/MARKET_WORLD.md --------------------------------------------------------------------------
+def load(db, run, text, source, **answer):
+    answer = {"goal": None, "products": [], "rules": [], **answer}
+    return brief.BriefLoader(db, Executor(db, ScriptedModels(brief_reader=answer))).load(run, text, source)
+
+
+@pytest.mark.rule("R20")
+def test_one_channel_per_person(gateway, world, ada):
+    with ada.db.tx() as con:
+        con.execute("INSERT INTO contacts VALUES ('run-1', 'ada', 'linkedin', 'in/ada')")
+    sent(ada, 1, "first")
+    assert rules_of(verdict(ada, channel="linkedin")) == ("never", {"R20"})
+    key = gateway.enqueue("run-1", "prospect:ada", "send_message", "x", "dm", {}, {"to": "in/ada", "channel": "linkedin"})
+    with pytest.raises(WriteRefused, match="another channel"):
+        gateway.send(key)
+    ada.add_reply("e1", None, "Let us talk here", "linkedin")
+    assert verdict(ada, channel="linkedin").tier == "act"
+    assert "R20" in rules_of(verdict(ada, channel="email"))[1]
+
+
+@pytest.mark.rule("R21")
+@pytest.mark.parametrize("channel", ["youtube", "x", "instagram"])
+def test_public_channels_wait(ada, channel):
+    assert rules_of(verdict(ada, channel=channel)) == ("wait", {"R21"})
+
+
+def test_one_person_listed_twice_is_one_prospect(db, run):
+    pipeline.add_prospects(db, run, [
+        {"id": "x9", "name": "ada byron", "company": "ACME", "contact.linkedin": "in/ada"},
+        {"id": "x10", "name": "A. Byron", "company": "Acme Ltd", "contact.linkedin": "IN/ADA", "contact.slack": "U1"}])
+    assert ProspectView(db, run, "ada").contacts() == {"email": "ada@acme.example", "linkedin": "in/ada", "slack": "U1"}
+    assert db.query("SELECT COUNT(*) FROM prospects")[0][0] == len(PEOPLE)
+
+
+def product(**changes):
+    claim = {"id": "fast", "text": "It is fast", "quote": "it took two days", "backed": True, "citation": "EV-3"}
+    return {**PRODUCT, "prices": [], "claims": [{**claim, **changes}]}
+
+
+@pytest.mark.rule("R06")
+@pytest.mark.parametrize("changes,sendable", [
+    ({}, True), ({"citation": "EV-9"}, False), ({"citation": None}, False), ({"backed": False}, False),
+    ({"quote": "it took one day"}, False)])
+def test_a_claim_in_a_run_cites_a_catalogue_entry(db, run, changes, sendable):
+    load(db, run, "EV-3: it took two days.", "brief", products=[product(**changes)])
+    entry = RunRegistry(db, run).current().product["widget-audit"]
+    assert (evidence.sendable(entry) != []) is sendable
+
+
+def test_our_own_evidence_does_not_back_a_product_the_run_describes(db, run):
+    load(db, run, "We sell the harness.", "brief", products=[{**product(), "id": "delivery-harness", "claims": []}])
+    entry = RunRegistry(db, run).current().product["delivery-harness"]
+    assert entry["claims"] == [] and entry["prices"] == {}
+
+
+def test_the_delivery_channel_is_the_one_the_run_names(db, run):
+    named = {"channel": "Change Engine", "quote": "Orders go to the Change Engine"}
+    load(db, run, "Orders go to the Change Engine.", "brief", products=[{**product(), "claims": [], "delivery": named}])
+    assert RunRegistry(db, run).current().product["widget-audit"]["delivery_channel"]["kind"] == "change_engine"
+    load(db, run, "x", "brief", products=[{**product(), "id": "other", "claims": []}])
+    assert RunRegistry(db, run).current().product["other"]["delivery_channel"]["kind"] == "not_named"
+
+
+@pytest.mark.parametrize("n,version", [(1, 2), (5, 1)])
+def test_a_colleague_can_make_a_rule_stricter_but_not_looser(db, run, n, version):
+    load(db, run, f"Use {n} follow-ups", "person:mo", products=[PRODUCT], rules=[
+        {"title": "t", "text": "x", "tier": "never", "quote": f"Use {n} follow-ups", "changes_rule": "R02",
+         "params": {"max_follow_ups": n}}])
+    reg = RunRegistry(db, run).current()
+    assert reg.rule["R02"]["version"] == version and "widget-audit" not in reg.product
+
+
+def test_a_new_rule_cannot_lift_a_wait(db, run, ada):
+    load(db, run, "Quote prices freely", "person:mo", rules=[
+        {"title": "t", "text": "Quote freely", "tier": "act", "quote": "Quote prices freely", "params": {"actions": ["price_quote"]}}])
+    assert verdict(ada, "It is {{price:delivery-harness/pilot}}.").tier == "wait"
+
+
+def test_a_long_text_is_read_in_parts():
+    text = "\n\n".join(f"paragraph {n} " + "x" * 5000 for n in range(12))
+    split = brief.parts(text)
+    assert len(split) > 1 and all(len(p) <= brief.PART_CHARS + 10 for p in split)
+    assert all(any(f"paragraph {n} " in p for p in split) for n in range(12))

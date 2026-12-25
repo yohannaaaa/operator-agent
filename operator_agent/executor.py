@@ -48,7 +48,9 @@ OUTPUTS = {
                 amount={"type": "number", "minimum": 0}, currency={"type": "string", "pattern": "^[A-Z]{3}$"},
                 unit=_TEXT, terms=_TEXT, quote=_TEXT)},
             claims={"type": "array", "items": _object(
-                ["id", "text", "quote"], id={"type": "string", "pattern": "^[a-z0-9_]+$"}, text=_TEXT, quote=_TEXT)})},
+                ["id", "text", "quote", "backed"], id={"type": "string", "pattern": "^[a-z0-9_]+$"}, text=_TEXT, quote=_TEXT,
+                backed={"type": "boolean"}, citation={"type": ["string", "null"]})},
+            delivery={"anyOf": [{"type": "null"}, _object(["channel", "quote"], channel=_TEXT, quote=_TEXT)]})},
         rules={"type": "array", "items": _object(
             ["title", "text", "tier", "quote"], title=_TEXT, text=_TEXT, tier={"enum": ["act", "tell", "wait", "never"]},
             quote=_TEXT, changes_rule={"type": ["string", "null"]}, params={"type": "object"},

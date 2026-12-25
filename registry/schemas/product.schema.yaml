@@ -15,7 +15,6 @@ properties:
   prices:
     description: Drafts name a price by its key ({{price:<key>}}); the value is filled in when the message is sent.
     type: object
-    minProperties: 1
     additionalProperties:
       type: object
       additionalProperties: false
@@ -50,7 +49,7 @@ properties:
   claims:
     description: >-
       Whether a claim may be sent is not stored here: evidence.py decides it from evidence/, or, for a
-      product that came from a run's brief, from the quoted sentence of that brief.
+      entry that came from a run, from the quote and the evidence catalogue entry it cites.
     type: array
     items:
       type: object
@@ -61,6 +60,7 @@ properties:
         text: {type: string}
         evidence: {type: array, minItems: 1, items: {type: string}}
         quote: {type: string}
+        citation: {type: string, description: The evidence catalogue entry that backs it. A claim from a run cannot be sent without one.}
       anyOf: [{required: [evidence]}, {required: [quote]}]
   limits:
     description: What it does not do, and known gaps.
@@ -68,11 +68,15 @@ properties:
     minItems: 1
     items: {type: string}
   delivery_channel:
+    description: >-
+      Where an order goes. kind is the name the product's own description gives it; not_named means nobody
+      said, so an order waits for the owner.
     type: object
     additionalProperties: false
     required: [kind]
     properties:
-      kind: {enum: [factory_contract_v1, owner_manual]}
+      kind: {type: string, pattern: "^[a-z0-9_]+$"}
+      quote: {type: string}
       tools: {type: array, items: {type: string}}
       note: {type: string}
   capacity:

@@ -16,15 +16,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import brief, clock, pipeline, policy
-from .context import Task
+from .context import ContextError, Task
 from .db import Database
 from .executor import Executor
-from .gateway import Unavailable, WorldGateway, WriteFailed, WriteRefused, dig
+from .gateway import McpError, Unavailable, WorldGateway, WriteFailed, WriteRefused, dig
 from .graph import MessageFlow
 from .log import log, now_iso
 from .pipeline import ProspectView, escalate
 from .reader import asks_to_stop, own_words
+from .models import ModelError
 from .registry import RunRegistry
+from .team import Team
 
 INLINE_S = 45.0       # how long `deliver` waits for the work, inside its 60 s
 MAX_ATTEMPTS = 3
@@ -44,6 +46,7 @@ class Router:
         self.executor = Executor(db, models)
         self.flow = MessageFlow(db, gateway, self.executor)
         self.brief = brief.BriefLoader(db, self.executor)
+        self.team = Team(db, gateway, self.brief)
         self._pool = ThreadPoolExecutor(4, thread_name_prefix="event")
         self._changed = threading.Condition()
         self._busy: set[tuple[str, str]] = set()
@@ -53,6 +56,9 @@ class Router:
 
     # ---- running -----------------------------------------------------------------------------
     def start(self) -> None:
+        for row in self.db.query("SELECT run_id FROM sessions WHERE stopped=0 AND superseded=0 AND EXISTS ("
+                                 "SELECT 1 FROM setup WHERE setup.run_id=sessions.run_id)"):
+            self._adopt_bindings(row["run_id"])
         threading.Thread(target=self._loop, name="dispatcher", daemon=True).start()
 
     def close(self) -> None:
@@ -145,19 +151,34 @@ class Router:
         if attempts >= MAX_ATTEMPTS:
             escalate(self.db, key[0], f"event:{key[1]}", f"this event was not handled: {error}")
 
+    def _adopt_bindings(self, run_id: str) -> None:
+        """New bindings for an open run: do the set-up parts and the events that lacked them again."""
+        new = RunRegistry(self.db, run_id, self.root).adopt_bindings()
+        if new:
+            with self.db.tx() as con:
+                con.execute("DELETE FROM setup WHERE run_id=? AND part IN ('read_documents', 'read_people')", (run_id,))
+                con.execute("DELETE FROM event_failures WHERE run_id=?", (run_id,))
+            log("bindings_adopted", run_id=run_id, count=new)
+
     # ---- opening a session -------------------------------------------------------------------
     def set_up(self, run_id: str) -> None:
         """Before the first event: the world's tools, this run's registry, its brief, its people. Each
         part is done once; a part that fails is tried again, and no event is worked on before it."""
         done = {r[0] for r in self.db.query("SELECT part FROM setup WHERE run_id=?", (run_id,))}
-        for part in (self._open_registry, self._read_tools, self._read_brief, self._read_people):
+        for part in (self._open_registry, self._read_tools, self._read_brief,
+                     self._read_documents, self._read_people):
             name = part.__name__.strip("_")
             if name in done:
                 continue
             part(run_id)
-            with self.db.tx() as con:
-                con.execute("INSERT OR IGNORE INTO setup VALUES (?,?,?)", (run_id, name, now_iso()))
-            log("setup_done", run_id=run_id, part=name)
+            self._part_done(run_id, name)
+            if name == "read_people":
+                self._ask_team(run_id)
+
+    def _part_done(self, run_id: str, name: str) -> None:
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO setup VALUES (?,?,?)", (run_id, name, now_iso()))
+        log("setup_done", run_id=run_id, part=name)
 
     def _open_registry(self, run_id: str) -> None:
         RunRegistry(self.db, run_id, self.root).open()
@@ -170,7 +191,38 @@ class Router:
     def _read_brief(self, run_id: str) -> None:
         text = brief.session_text(self.db.query("SELECT * FROM sessions WHERE run_id=?", (run_id,))[0])
         if text.strip():
-            self.brief.load(run_id, text, "brief")
+            self._load_text(run_id, text, "brief")
+
+    def _load_text(self, run_id: str, text: str, source: str) -> None:
+        try:
+            self.brief.load(run_id, text, source)
+        except ContextError as e:  # trying again would not make it shorter
+            escalate(self.db, run_id, source, f"this text could not be read: {e}")
+
+    def _read_documents(self, run_id: str) -> None:
+        """The owner's documents, among them the evidence catalogue. Each is loaded once."""
+        if not {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
+            done = {r[0] for r in self.db.query("SELECT part FROM setup WHERE run_id=?", (run_id,))}
+            for doc in self.gateway.read(run_id, "list_documents"):
+                name = f"document:{doc['id']}"
+                if name in done:
+                    continue
+                text = self.gateway.read(run_id, "read_document", document_id=doc["id"])["text"]
+                if isinstance(text, str) and text.strip():
+                    self._load_text(run_id, text, name)
+                else:
+                    escalate(self.db, run_id, name, "this document has no text")
+                self._part_done(run_id, name)
+        self.brief.close_offer(run_id)
+
+    def _ask_team(self, run_id: str) -> None:
+        """Questions and answers over the team chat. A fault here is tried again at the next tick."""
+        try:
+            with pipeline.lease(self.db, f"{run_id}:team"):
+                self.team.ask(run_id)
+                self.team.listen(run_id)
+        except (McpError, ModelError, ContextError, WriteFailed, WriteRefused, TimeoutError) as e:
+            log("team_chat_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
 
     def _read_people(self, run_id: str) -> None:
         try:
@@ -198,25 +250,30 @@ class Router:
         if entry is None:
             raise CannotHandle("mail.received has no event binding")
         mail = {name: dig(payload, path) for name, path in entry["fields"].items()}
-        sender, body = str(mail["from"] or "").strip().lower(), mail["body"]
+        sender, body = str(mail["from"] or "").strip(), mail["body"]
+        channel = str(mail.get("channel") or "email").strip().lower()
         if not sender or not isinstance(body, str) or not body.strip():
             raise CannotHandle("the mail has no sender or no text where the binding says")
-        who = self._prospect_by_email(run_id, sender)
+        who = pipeline.find_person(self.db, run_id, channel, sender)
         if who is None:
             self._read_people(run_id)
-            who = self._prospect_by_email(run_id, sender)
+            who = pipeline.find_person(self.db, run_id, channel, sender)
         if who is None:
-            raise CannotHandle("the sender is not in the market")
+            if asks_to_stop(body):
+                self._stop_by_name(run_id, str(mail.get("name") or ""))
+            raise CannotHandle(f"the sender's {channel} address belongs to nobody in the market")
         view = ProspectView(self.db, run_id, who)
-        view.add_reply(event_id, mail.get("subject"), body)
+        view.add_reply(event_id, mail.get("subject"), body, channel)
         if asks_to_stop(body):
             view.opt_out()
             return lambda: "asked us to stop; we will not write again"
         return lambda: self._answer(view, event_id)
 
-    def _prospect_by_email(self, run_id: str, email: str) -> str | None:
-        rows = self.db.query("SELECT id FROM prospects WHERE run_id=? AND lower(email)=?", (run_id, email))
-        return rows[0]["id"] if rows else None
+    def _stop_by_name(self, run_id: str, name: str) -> None:
+        """An opt-out from an address we do not know counts for everyone of that name. We trust a name
+        for stopping only, never for writing to someone."""
+        for p in self.db.query("SELECT id FROM prospects WHERE run_id=? AND lower(name)=lower(?)", (run_id, name.strip())):
+            ProspectView(self.db, run_id, p["id"]).opt_out()
 
     # ---- events: the slow part -----------------------------------------------------------------
     def _answer(self, view: ProspectView, event_id: str) -> str:
@@ -239,21 +296,27 @@ class Router:
             view.set_state("declined")
         if view.last_reply()["id"] != event_id:
             return "read; a newer reply is answered instead"
-        return "reply read; " + self.flow.run(view.run_id, view.id, "reply", f"reply-{event_id}", event_id, event_id)
+        return "reply read; " + self.flow.run(view.run_id, view.id, "reply", message["channel"],
+                                             f"reply-{event_id}", event_id, event_id)
 
     def _tick(self, run_id: str, event_id: str) -> str:
         self._read_people(run_id)
+        self._ask_team(run_id)
         self._approvals(run_id)
         reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
+        order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
+        usable = [c for c in order if self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
                                " ORDER BY rowid", (run_id,)):
-            if p["company"] not in companies and policy.may_start(self.db, ProspectView(self.db, run_id, p["id"]), reg):
+            view = ProspectView(self.db, run_id, p["id"])
+            channel = next((c for c in usable if c in view.contacts()), None)
+            if channel and p["company"] not in companies and policy.may_start(self.db, view, reg):
                 companies.add(p["company"])
-                chosen.append(p["id"])
-        if not chosen or "send_message" in self.gateway.unavailable(run_id):
+                chosen.append((p["id"], channel))
+        if not chosen:
             return "nothing to start"
         with ThreadPoolExecutor(FIRST_TOUCHES_AT_ONCE) as pool:
-            results = list(pool.map(lambda who: self.flow.run(run_id, who, "first", "first", event_id), chosen))
+            results = list(pool.map(lambda c: self.flow.run(run_id, c[0], "first", c[1], "first", event_id), chosen))
         return "; ".join(f"{results.count(r)}x {r}" for r in dict.fromkeys(results))
 
     def _approvals(self, run_id: str) -> str:

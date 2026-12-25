@@ -98,6 +98,11 @@ def _offer(t: Task):
             yield f"If they ask '{o['objection']}': {o['answer']}"
 
 
+def _product_names(t: Task):
+    for p in t.reg.product.values():
+        yield f"{p['id']}: {p['name']}"
+
+
 def _rules(t: Task):
     for r in sorted(t.reg.rule.values(), key=lambda r: r["id"]):
         if r["scope"]["type"] != "agent":
@@ -119,6 +124,7 @@ def _voice(t: Task):
 SOURCES = {
     "memory.prospect": _prospect, "memory.facts": _facts, "work.commitments": _commitments,
     "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer,
+    "registry.product_names": _product_names,
     "registry.rules": _rules, "registry.templates": _templates, "registry.owner_voice": _voice,
     "task.text": lambda t: iter([quote_untrusted(t.text)]),
     "task.feedback": lambda t: iter([t.feedback] if t.feedback else []),

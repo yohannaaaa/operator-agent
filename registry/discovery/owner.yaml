@@ -1,0 +1,13 @@
+id: owner
+version: 1
+audience: owner_people
+role: any
+questions:
+  - {id: pricing_exceptions, ask: "Is there any price, discount or free extra we may never offer, or only after someone agrees?", records: pricing_exceptions}
+  - {id: contact_limits, ask: "Are there people, companies or channels we must not write to, or limits on how often?", records: contact_limits}
+  - {id: regions, ask: "Are there regions or kinds of customer we do not sell to?", records: regions}
+  - {id: refunds, ask: "What may we say about refunds, cancelling and deadlines?", records: refunds}
+  - {id: claims, ask: "Is there anything about the products we must not say, or that is out of date?", records: claims}
+max_questions_per_message: 5
+on_conflict: escalate_to_owner
+lineage: {changed_by: yohanna, changed_at: "2026-12-25", reason: "docs/PLAN.md section 10 and docs/MARKET_WORLD.md (d)"}

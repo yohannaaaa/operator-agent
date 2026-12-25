@@ -20,12 +20,45 @@ LEASE_S = 300.0
 
 
 def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
-    """Add people we do not have yet. A known person keeps their state and opt-out."""
+    """Add people we do not have yet; `contact.<channel>` fields are their addresses. Someone listed
+    again, under another id or on another channel, is the same person when an address, or the name and
+    company, is the same. A known person keeps their state and opt-out."""
+    added = 0
     with db.tx() as con:
-        return sum(con.execute(
-            "INSERT OR IGNORE INTO prospects (run_id, id, name, email, company, role) VALUES (?,?,?,?,?,?)",
-            (run_id, str(p["id"]), p["name"], p["email"], p["company"], p.get("role"))).rowcount
-            for p in people if all(p.get(k) for k in ("id", "name", "email", "company")))
+        for p in people:
+            contacts = {k.removeprefix("contact."): str(v).strip() for k, v in p.items()
+                        if k.startswith("contact.") and v}
+            if not contacts or not all(p.get(k) for k in ("id", "name", "company")):
+                continue
+            known = con.execute("SELECT id FROM prospects WHERE run_id=? AND (id=? OR (lower(name)=lower(?) AND"
+                                " lower(company)=lower(?)))", (run_id, str(p["id"]), p["name"], p["company"])).fetchone()
+            who = known["id"] if known else next(filter(None, (
+                _person_at(con, run_id, c, a) for c, a in contacts.items())), None)
+            if who is None:
+                who, added = str(p["id"]), added + 1
+                con.execute("INSERT INTO prospects (run_id, id, name, company, role) VALUES (?,?,?,?,?)",
+                            (run_id, who, p["name"], p["company"], p.get("role")))
+            for channel, address in contacts.items():
+                con.execute("INSERT OR IGNORE INTO contacts VALUES (?,?,?,?)", (run_id, who, channel, address))
+    return added
+
+
+def _person_at(con, run_id: str, channel: str, address: str) -> str | None:
+    row = con.execute("SELECT prospect_id FROM contacts WHERE run_id=? AND channel=? AND lower(address)=lower(?)",
+                      (run_id, channel, address)).fetchone()
+    return row and row[0]
+
+
+def find_person(db: Database, run_id: str, channel: str, address: str) -> str | None:
+    with db.tx() as con:
+        return _person_at(con, run_id, channel, address)
+
+
+def current_channel(con, run_id: str, prospect_id: str) -> str | None:
+    """Where the conversation is: the channel of their newest message, or else of our newest."""
+    row = con.execute("SELECT channel FROM messages WHERE run_id=? AND prospect_id=? ORDER BY direction='in' DESC,"
+                      " seq DESC LIMIT 1", (run_id, prospect_id)).fetchone()
+    return row and row[0]
 
 
 def escalate(db: Database, run_id: str, subject: str, reason: str, rule_id: str | None = None,
@@ -79,6 +112,14 @@ class ProspectView:
     def record(self) -> dict:
         return self._rows("SELECT * FROM prospects WHERE run_id=? AND id=?")[0]
 
+    def contacts(self) -> dict[str, str]:
+        """channel -> address"""
+        return {r["channel"]: r["address"] for r in self._rows("SELECT * FROM contacts WHERE run_id=? AND prospect_id=?")}
+
+    def channel(self) -> str | None:
+        with self.db.tx() as con:
+            return current_channel(con, self.run_id, self.id)
+
     def messages(self) -> list[dict]:
         return self._rows("SELECT * FROM messages WHERE run_id=? AND prospect_id=? ORDER BY seq")
 
@@ -109,12 +150,12 @@ class ProspectView:
             _supersede(con, self.run_id, self.id)
         log("opted_out", run_id=self.run_id, prospect=self.id)
 
-    def add_reply(self, event_id: str, subject: str | None, body: str) -> None:
+    def add_reply(self, event_id: str, subject: str | None, body: str, channel: str = "email") -> None:
         """Store a reply. Whatever was drafted before it is out of date."""
         with self.db.tx() as con:
-            new = con.execute("INSERT OR IGNORE INTO messages (run_id, id, prospect_id, direction, kind, subject,"
-                              " body, virtual_at) VALUES (?,?,?,'in','reply',?,?,?)",
-                              (self.run_id, event_id, self.id, subject, body, self.now)).rowcount
+            new = con.execute("INSERT OR IGNORE INTO messages (run_id, id, prospect_id, direction, kind, channel,"
+                              " subject, body, virtual_at) VALUES (?,?,?,'in','reply',?,?,?,?)",
+                              (self.run_id, event_id, self.id, channel, subject, body, self.now)).rowcount
             if new:
                 _supersede(con, self.run_id, self.id)
                 con.execute("UPDATE prospects SET state='in_conversation' WHERE run_id=? AND id=?"
@@ -154,9 +195,9 @@ class ProspectView:
     def record_sent(self, draft: dict, subject: str, body: str, commitments: list[dict]) -> None:
         """What the executor writes after a message left. A repeat changes nothing."""
         with self.db.tx() as con:
-            con.execute("INSERT OR IGNORE INTO messages (run_id, id, prospect_id, direction, kind, subject, body,"
-                        " virtual_at) VALUES (?,?,?,'out',?,?,?,?)",
-                        (self.run_id, draft["id"], self.id, draft["kind"], subject, body, self.now))
+            con.execute("INSERT OR IGNORE INTO messages (run_id, id, prospect_id, direction, kind, channel,"
+                        " subject, body, virtual_at) VALUES (?,?,?,'out',?,?,?,?,?)",
+                        (self.run_id, draft["id"], self.id, draft["kind"], draft["channel"], subject, body, self.now))
             for n, c in enumerate(commitments):
                 con.execute("INSERT OR IGNORE INTO commitments (run_id, prospect_id, message_id, n, text, due)"
                             " VALUES (?,?,?,?,?,?)", (self.run_id, self.id, draft["id"], n, c["text"], c.get("due")))

@@ -16,8 +16,10 @@ LINEAGE = {"changed_by": "test"}
 
 BINDINGS = [
     {"id": "list_prospects", "tool": "crm_people", "args": {}, "items": "people",
-     "result": {"id": "pid", "name": "full_name", "email": "address", "company": "org", "role": "job"}},
-    {"id": "send_message", "tool": "post_mail", "args": {"recipient": "$to", "title": "$subject", "text": "$body"},
+     "result": {"id": "pid", "name": "full_name", "contact.email": "address", "contact.linkedin": "handle", "company": "org", "role": "job"}},
+    {"id": "send_message", "tool": "hub_post", "args": {"kind": "$channel", "recipient": "$to", "text": "$body"},
+     "key_arg": "dedupe"},
+    {"id": "send_message.email", "tool": "post_mail", "args": {"recipient": "$to", "title": "$subject", "text": "$body"},
      "key_arg": "dedupe"},
     {"id": "request_approval", "tool": "ask_boss", "args": {"headline": "$title", "detail": "$body"},
      "key_arg": "dedupe", "result": {"approval_id": "ticket"}},
@@ -25,8 +27,15 @@ BINDINGS = [
      "result": {"decision": "answer", "note": "remark"},
      "values": {"decision": {"yes": "approved", "no": "rejected"}}},
     {"id": "tell_owner", "tool": "note_boss", "args": {"headline": "$title", "detail": "$body"}, "key_arg": "dedupe"},
+    {"id": "list_documents", "tool": "shelf", "args": {}, "items": "papers", "result": {"id": "no"}},
+    {"id": "read_document", "tool": "open_paper", "args": {"no": "$document_id"}, "result": {"text": "content"}},
+    {"id": "list_team", "tool": "staff", "args": {}, "items": "staff", "result": {"id": "who"}},
+    {"id": "ask_team", "tool": "chat_say", "args": {"who": "$to", "text": "$body"}, "key_arg": "dedupe"},
+    {"id": "read_team_chat", "tool": "chat_log", "args": {}, "items": "lines",
+     "result": {"id": "no", "from": "who", "body": "text"}},
 ]
-EVENTS = [{"id": "mail.received", "fields": {"from": "mail.sender", "subject": "mail.title", "body": "mail.text"}}]
+EVENTS = [{"id": "mail.received", "fields": {"from": "mail.sender", "subject": "mail.title", "body": "mail.text",
+                                              "channel": "mail.via", "name": "mail.name"}}]
 
 
 def _tool(name, *args):
@@ -40,13 +49,16 @@ class Market:
 
     def __init__(self, people):
         self.people, self.sent, self.asked, self.notes = people, [], {}, []
+        self.papers, self.staff, self.chat, self.questions = {}, [], [], []
         self.answers, self.faults, self.calls, self._by_key = {}, {}, [], {}
         self._lock = threading.RLock()
 
     def tools(self, url, token):
         return [_tool("crm_people"), _tool("post_mail", "recipient", "title", "text", "dedupe"),
                 _tool("ask_boss", "headline", "detail", "dedupe"), _tool("boss_answer", "ticket"),
-                _tool("note_boss", "headline", "detail", "dedupe")]
+                _tool("note_boss", "headline", "detail", "dedupe"), _tool("hub_post", "kind", "recipient", "text", "dedupe"),
+                _tool("shelf"), _tool("open_paper", "no"), _tool("staff"), _tool("chat_say", "who", "text", "dedupe"),
+                _tool("chat_log")]
 
     def __call__(self, url, token, tool, args):
         with self._lock:
@@ -67,7 +79,18 @@ class Market:
             return {"people": self.people}
         if tool == "boss_answer":
             return self.answers.get(args["ticket"], {"answer": "open"})
-        if tool == "post_mail":
+        if tool == "shelf":
+            return {"papers": [{"no": n} for n in self.papers]}
+        if tool == "open_paper":
+            return {"content": self.papers[args["no"]]}
+        if tool == "staff":
+            return {"staff": self.staff}
+        if tool == "chat_log":
+            return {"lines": self.chat}
+        if tool == "chat_say":
+            self.questions.append(args)
+            answer = {"ok": True}
+        elif tool in ("post_mail", "hub_post"):
             self.sent.append(args)
             answer = {"ok": True}
         elif tool == "ask_boss":
@@ -81,8 +104,8 @@ class Market:
         return answer
 
 
-def person(pid, name, org, job="CTO"):
-    return {"pid": pid, "full_name": name, "address": f"{pid}@{org.lower()}.example", "org": org, "job": job}
+def person(pid, name, org, job="CTO", **more):
+    return {**more, "pid": pid, "full_name": name, "address": f"{pid}@{org.lower()}.example", "org": org, "job": job}
 
 
 class ScriptedModels:

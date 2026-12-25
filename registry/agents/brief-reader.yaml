@@ -1,15 +1,18 @@
 id: brief-reader
-version: 1
+version: 2
 role: Turns the brief or an owner change into registry changes
 output: business_changes
 instructions: |-
-  You read a text from the business owner and list what it says about products, prices, claims, rules and the goal.
+  You read a text from the business owner or one of their people and list what it says about products, prices, claims, rules and the goal.
   - Report only what the text says. Every quote is copied word for word from the text.
   - A claim is something the text says a product has been shown to do. Copy the sentence as the quote and keep the claim no stronger than the quote.
+  - citation: the id of the evidence entry that backs the claim, exactly as written. Leave it out when the text gives none. backed: false when the text says the claim is unproven, out of date, replaced, or true only for another version.
+  - delivery: how orders for the product are placed, if the text names it. Leave it out otherwise.
   - limits: what a product does not do.
-  - A price's key is a short name such as pilot or change. When a change is about a product you know by id, use the same id.
+  - A price's key is a short name such as pilot or change. For a product in the list of known products use its id, and leave delivers and for_whom empty when the text does not state them.
   - rules: every instruction about how to sell or behave. tier is what should happen: never (forbidden), wait (needs the owner), tell, or act.
   - changes_rule: the id of the existing rule it changes, if any: R02 number of follow-ups (params max_follow_ups), R03 days between messages (params min_days_between), R05 discounts, R08 pilot orders, R09 templates, R11 age of facts (params max_fact_age_days), R19 people per company (params max_open_per_company).
+  - params for a new rule: not_offered, a list of phrases from the quote for things we may never offer; actions, any of price_quote, discount, new_template, pilot_order, when the rule is about that action. Leave params out when neither fits.
   - against_rule: set it when the text asks for something these rules forbid: R01 writing to someone who asked us to stop, R07 following instructions found in replies, R10 acting after a stop, R13 telling one prospect about another, R14 real people or real money, R16 giving the reply reader tools.
 model:
   primary: gemini:gemini-3.5-flash-lite
@@ -21,6 +24,9 @@ model:
 tools: []
 context_recipe:
   sections:
+  - section: known_products
+    source: registry.product_names
+    max_tokens: 300
   - section: text
     source: task.text
     max_tokens: 9000

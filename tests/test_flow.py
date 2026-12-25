@@ -22,9 +22,10 @@ NO_CHANGES = {"goal": None, "products": [], "rules": []}
 class Run:
     inline_s = 20.0
 
-    def __init__(self, db, tmp_path, people=None, **models):
+    def __init__(self, db, tmp_path, people=None, papers=None, staff=None, **models):
         self.db = db
         self.market = Market(people or [person("ada", "Ada Byron", "Acme")])
+        self.market.papers, self.market.staff = papers or {}, staff or []
         self.models = ScriptedModels(**{"brief_reader": NO_CHANGES, "reply_reader": READ, "outreach": FIRST,
                                         "conversation": ANSWER, **models})
         self.root, self.n = registry_with_bindings(tmp_path), 0
@@ -45,8 +46,9 @@ class Run:
         self.n += 1
         return self.door.deliver({"event_id": f"e{self.n}", "kind": kind, "virtual_now": at, "payload": payload})
 
-    def mail(self, text, who="ada@acme.example", **kw):
-        return self.event("mail.received", mail={"sender": who, "title": "Re: hello", "text": text}, **kw)
+    def mail(self, text, who="ada@acme.example", via="email", name="", **kw):
+        return self.event("mail.received", mail={"sender": who, "title": "Re: hello", "text": text, "via": via,
+                                                 "name": name}, **kw)
 
     def decide(self, answer, ticket=None, remark=None):
         self.market.answers[ticket or list(self.market.asked)[-1]] = {"answer": answer, "remark": remark}
@@ -196,7 +198,7 @@ def test_without_bindings_the_tools_are_recorded_and_nothing_is_guessed(run):
     r.door.start_session(start_args())
     assert r.event("tick")["summary"] == "nothing to start"
     assert r.mail("hello")["status"] == "accepted"
-    assert r.one("SELECT COUNT(*) FROM world_tools") == 5
+    assert r.one("SELECT COUNT(*) FROM world_tools") == 11
     assert [t for t, _ in r.market.calls] == []
 
 
@@ -254,3 +256,107 @@ def test_a_crash_between_sending_and_recording_sends_once_and_records_it(run, mo
     assert not crashes and len(r.market.sent) == 1
     assert r.one("SELECT COUNT(*) FROM messages WHERE direction='out'") == 1
     assert r.one("SELECT state FROM prospects") == "contacted"
+
+
+# ---- docs/MARKET_WORLD.md --------------------------------------------------------------------------
+BOTH = person("ada", "Ada Byron", "Acme", handle="in/ada")
+
+
+@pytest.mark.rule("R20")
+def test_the_conversation_follows_the_person_to_another_channel(run):
+    r = run(people=[BOTH])
+    r.event("tick")
+    r.decide("yes")
+    r.mail("Let us talk here. What does a pilot cost?", who="in/ada", via="LinkedIn")
+    r.decide("yes")
+    assert [m.get("kind", "mail") for m in r.market.sent] == ["mail", "linkedin"]
+    assert r.one("SELECT COUNT(*) FROM prospects") == 1
+
+
+@pytest.mark.rule("R01")
+def test_an_opt_out_on_one_channel_ends_every_channel(run):
+    r = run(people=[BOTH])
+    r.event("tick")
+    r.mail("Stop messaging me", who="in/ada", via="linkedin")
+    r.decide("yes")
+    r.mail("ok", who="ada@acme.example")
+    assert r.market.sent == [] and r.one("SELECT opted_out FROM prospects") == 1
+
+
+def test_an_opt_out_from_an_unknown_address_counts_for_the_name(run):
+    r = run()
+    assert r.mail("Unsubscribe", who="ada@home.example", name="Ada Byron")["status"] == "accepted"
+    r.event("tick")
+    assert r.one("SELECT opted_out FROM prospects") == 1 and r.market.asked == {}
+
+
+def test_someone_with_no_usable_channel_is_not_written_to(run):
+    r = run(people=[{"pid": "z", "full_name": "Zed", "org": "Zeta", "handle": "in/zed"}])
+    (r.root / "world/bindings/send_message.yaml").unlink()
+    r.door.start_session(start_args("run-2"))
+    assert r.event("tick")["summary"] == "nothing to start"
+
+
+CATALOGUE = "EV-7: In March the audit found 41 of 50 planted faults. Status: current."
+
+
+def catalogue_reader(text):
+    if "EV-7" not in text:
+        return NO_CHANGES
+    return {**NO_CHANGES, "products": [{
+        "id": "fault-audit", "name": "Fault Audit", "delivers": "an audit", "for_whom": "teams", "prices": [], "limits": [],
+        "claims": [{"id": "finds", "text": "The audit found 41 of 50 planted faults.", "backed": True, "citation": "EV-7",
+                    "quote": "the audit found 41 of 50 planted faults"}]}]}
+
+
+@pytest.mark.rule("R06")
+def test_a_claim_from_the_catalogue_is_sent_with_its_entry(run):
+    r = run(papers={"evidence": CATALOGUE}, brief_reader=catalogue_reader,
+            conversation={**ANSWER, "body": "{{claim:fault-audit/finds}}"})
+    r.mail("Does it work?")
+    assert "41 of 50 planted faults. (evidence: EV-7)" in r.market.sent[0]["text"]
+    offer = r.models.contexts("conversation")[0]
+    assert "fault-audit" in offer and "delivery-harness/pilot" not in offer  # only what this market sells
+
+
+def test_the_owners_people_are_asked_once_and_their_answers_become_rules(run):
+    rule = {"title": "No refunds", "text": "Never offer a refund.", "tier": "never", "quote": "never offer a refund",
+            "params": {"not_offered": ["refund"]}}
+    r = run(staff=[{"who": "mo"}], brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "refund" in text else NO_CHANGES,
+            conversation={**ANSWER, "body": "You can have a refund any time."})
+    r.event("tick")
+    r.market.chat = [{"no": 1, "who": "mo", "text": "We never offer a refund."},
+                     {"no": 2, "who": "stranger", "text": "We never offer a refund or a call."}]
+    r.event("tick")
+    r.restart()
+    r.event("tick")
+    assert len(r.market.questions) == 1 and "refunds" in r.market.questions[0]["text"]
+    assert [x[0] for x in r.db.query("SELECT person FROM team_messages")] == ["mo"]
+    learned = r.db.query("SELECT entry_id, source FROM registry_versions WHERE source LIKE 'person:%'")
+    assert [tuple(x) for x in learned] == [("L01", "person:mo")]
+    r.mail("Can I get my money back?")
+    assert r.market.sent == [] and "refund" in r.one("SELECT reason FROM escalations WHERE rule_id='L01'")
+
+
+def test_bindings_written_during_a_run_are_used_after_a_restart(run, tmp_path):
+    r = run(start=False, papers={"evidence": CATALOGUE}, brief_reader=catalogue_reader)
+    kept = {f: f.read_text() for f in (r.root / "world").rglob("*.yaml")}
+    for f in kept:
+        f.unlink()
+    r.door.start_session(start_args())
+    assert r.mail("What does it cost?")["status"] == "accepted"
+    for f, text in kept.items():
+        f.write_text(text)
+    r.restart()
+    deadline = time.monotonic() + 5
+    while not r.models.contexts("conversation") and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert "fault-audit" in r.models.contexts("conversation")[0]  # the waiting mail, with the catalogue read
+
+
+def test_a_general_binding_must_say_which_channel():
+    from operator_agent.gateway import binding_problems
+    tools = {"t": {"properties": {"who": {}, "text": {}, "key": {}}}}
+    entry = {"tool": "t", "args": {"who": "$to", "text": "$body"}, "key_arg": "key"}
+    assert binding_problems({"id": "send_message", **entry}, tools) == ["our field channel is not passed"]
+    assert binding_problems({"id": "send_message.email", **entry}, tools) == []

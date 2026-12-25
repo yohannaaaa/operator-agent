@@ -1,0 +1,19 @@
+id: R20
+version: 1
+title: One channel per person
+text: Write to a person on one channel at a time. When they answer on another channel, the conversation moves there.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  channel_order:
+  - email
+  - linkedin
+  - slack
+  - whatsapp
+source: docs/MARKET_WORLD.md
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

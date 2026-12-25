@@ -4,11 +4,15 @@ TRP2 Week 3: an operator agent that sells its owner's products under the owner's
 The plan is in `docs/PLAN.md`. The rules are in [RULES.md](RULES.md).
 
 **Built so far (steps 1 and 2):** the operator contract over the relay, the SQLite store, and the way
-from one event to one message: brief loader, reply reader, outreach and conversation agents, policy
+from one event to one message, on any channel: loader for the brief, the evidence catalogue and the answers of the
+owner's people, reply reader, outreach and conversation agents, policy
 engine, owner approval, and the write gateway. It has run only against a made-up market in `tests/`.
 
-**Not built yet:** bindings to a real Sim Hours world (`registry/world/`), follow-ups, booked calls, pilot
+**Not built yet:** public posts, bindings to a real Sim Hours world (`registry/world/`), follow-ups, booked calls, pilot
 orders and `owner.changed`. An event that needs one of these is kept, reported and never called handled.
+
+What we know about the market worlds, and the design choices made for them: `docs/MARKET_WORLD.md`. A report of
+each step: `docs/reports/`.
 
 How one event travels: `front_door.py` stores it, `router.py` decides who works on it, `executor.py` runs an
 agent on the context that `context.py` builds, `graph.py` takes the draft through `policy.py` and the owner's
