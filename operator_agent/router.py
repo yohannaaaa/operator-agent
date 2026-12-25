@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,11 +33,16 @@ from .team import Team
 INLINE_S = 45.0       # how long `deliver` waits for the work, inside its 60 s
 MAX_ATTEMPTS = 3
 RETRY_S = 5.0
-FIRST_TOUCHES_AT_ONCE = 3
+AT_ONCE = 3           # people worked on side by side in one tick
+WORKERS = 16          # lanes at work at the same time
 
 
 class CannotHandle(Exception):
-    """Trying again will not help."""
+    """Trying again soon will not help; the next tick looks once more."""
+
+
+class CrmBehind(Exception):
+    """What we did is saved here and not yet in the world's CRM."""
 
 
 class Router:
@@ -48,9 +54,11 @@ class Router:
         self.flow = MessageFlow(db, gateway, self.executor)
         self.brief = brief.BriefLoader(db, self.executor)
         self.team = Team(db, gateway, self.brief)
-        self._pool = ThreadPoolExecutor(4, thread_name_prefix="event")
+        self._pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="event")
         self._changed = threading.Condition()
         self._busy: set[tuple[str, str]] = set()
+        self._lanes: dict[str, deque] = {}
+        self._lanes_lock = threading.Lock()
         self._not_before: dict[tuple[str, str], float] = {}
         self._summaries: dict[tuple[str, str], str] = {}
         self._asking: set[str] = set()          # runs whose owner's people are being asked
@@ -80,14 +88,12 @@ class Router:
         self.wake()
         with self._changed:
             while time.monotonic() < deadline and not self._closing:
-                if (run_id, event_id) in self._summaries:
-                    return self._summaries.pop((run_id, event_id))
                 row = self.db.query("SELECT i.state, s.stopped, COALESCE(f.attempts, 0) AS attempts FROM inbox i"
                                     " JOIN sessions s USING (run_id) LEFT JOIN event_failures f ON f.run_id=i.run_id"
                                     " AND f.event_id=i.dedupe_key WHERE i.source='deliver' AND i.run_id=?"
                                     " AND i.dedupe_key=?", (run_id, event_id))[0]
                 if row["state"] == "done":
-                    return "handled"
+                    return self._summaries.pop((run_id, event_id), "handled")
                 if row["stopped"] or row["attempts"] >= MAX_ATTEMPTS:
                     return None
                 self._changed.wait(min(1.0, max(0.01, deadline - time.monotonic())))
@@ -121,48 +127,94 @@ class Router:
             key = (run_id, row["dedupe_key"])
             if key in self._busy or time.monotonic() < self._not_before.get(key, 0):
                 continue
+            if row["kind"] == "owner.changed" and self._earlier_change(key):
+                continue  # in order, or an old price could be loaded over a new one
             try:
-                work = self._take_in(run_id, row["dedupe_key"], row["kind"], json.loads(row["payload_json"] or "{}"))
+                lane, work = self._take_in(run_id, row["dedupe_key"], row["kind"], json.loads(row["payload_json"] or "{}"))
             except Exception as e:
                 self._failed(key, e)
                 continue
             self._busy.add(key)
-            self._pool.submit(self._work, key, work)
+            self._enter(f"{run_id}:{lane}", key, work)
+
+    def _earlier_change(self, key: tuple[str, str]) -> bool:
+        return bool(self.db.query("SELECT 1 FROM inbox WHERE source='deliver' AND run_id=? AND kind='owner.changed'"
+                                  " AND state='queued' AND rowid < (SELECT rowid FROM inbox WHERE source='deliver'"
+                                  " AND run_id=? AND dedupe_key=?)", (key[0], *key)))
+
+    def _enter(self, lane: str, key: tuple[str, str], work) -> None:
+        """One lane per prospect, one thread per busy lane. Whoever is slow or failing holds one thread and
+        only their own later messages wait for it."""
+        with self._lanes_lock:
+            queue = self._lanes.setdefault(lane, deque())
+            queue.append((key, work))
+            if len(queue) == 1:
+                self._pool.submit(self._run_lane, lane)
+
+    def _run_lane(self, lane: str) -> None:
+        while True:
+            with self._lanes_lock:
+                key, work = self._lanes[lane][0]
+            self._work(key, work)
+            with self._lanes_lock:
+                self._lanes[lane].popleft()
+                if not self._lanes[lane]:
+                    del self._lanes[lane]
+                    return
 
     def _work(self, key: tuple[str, str], work) -> None:
+        """An event is done, and answered "handled", only when its outcome is saved: work() saves it, brings
+        the CRM up to date and raises when either is not so."""
         try:
             summary = work()
+            self._summaries[key] = summary[:300]
             with self.db.tx() as con:
                 con.execute("UPDATE inbox SET state='done' WHERE source='deliver' AND run_id=? AND dedupe_key=?", key)
+                failed = con.execute("DELETE FROM event_failures WHERE run_id=? AND event_id=?", key).rowcount
+                about = (key[0], f"event:{key[1]}")
+                con.execute("UPDATE escalations SET told=2 WHERE run_id=? AND subject=? AND told=0", about)
+                told = con.execute("SELECT 1 FROM escalations WHERE run_id=? AND subject=? AND told=1", about).fetchone()
+            if failed and told:
+                escalate(self.db, key[0], f"event:{key[1]}", "it has been handled after all", kind="notice")
             log("event_handled", run_id=key[0], event_id=key[1])
-            self._report(key[0])
-            with self._changed:
-                self._summaries[key] = summary[:300]
         except Exception as e:
             self._failed(key, e)
         finally:
             self._busy.discard(key)
             self.wake()
 
+    def _stopped(self, run_id: str) -> bool:
+        return bool(self.db.query("SELECT 1 FROM sessions WHERE run_id=? AND (stopped=1 OR superseded=1)", (run_id,)))
+
     def _failed(self, key: tuple[str, str], e: Exception) -> None:
-        if isinstance(e, WriteRefused) and self.db.query("SELECT 1 FROM sessions WHERE run_id=? AND (stopped=1"
-                                                         " OR superseded=1)", (key[0],)):
+        """Try again soon, MAX_ATTEMPTS times in all; then the task is parked: it stays queued, the owner's
+        list says so, and the next tick takes it up again (_unpark)."""
+        if isinstance(e, WriteRefused) and self._stopped(key[0]):
             return
         # Waiting for an owner change to load is not a fault of this event, so it uses up no attempt.
-        step = MAX_ATTEMPTS if isinstance(e, CannotHandle) else 0 if isinstance(e, WriteRefused) else 1
+        step = MAX_ATTEMPTS if isinstance(e, CannotHandle) else 0 if isinstance(e, WriteRefused) and e.later else 1
         error = f"{type(e).__name__}: {e}"[:300]
         with self.db.tx() as con:
             con.execute("INSERT INTO event_failures VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET"
                         " attempts=attempts+excluded.attempts, error=excluded.error", (*key, step, error))
             attempts = con.execute("SELECT attempts FROM event_failures WHERE run_id=? AND event_id=?", key).fetchone()[0]
         # A free tier counts requests by the minute, so a busy model gets more time.
-        busy = isinstance(e, ModelError)
-        self._not_before[key] = time.monotonic() + self.retry_s * max(attempts, 1) * (5 if busy else 1)
-        if busy:
-            escalate(self.db, key[0], f"event:{key[1]}", f"no free model answered; it is tried again: {e}"[:300])
+        self._not_before[key] = time.monotonic() + self.retry_s * max(attempts, 1) * (5 if isinstance(e, ModelError) else 1)
         log("event_failed", run_id=key[0], event_id=key[1], attempts=attempts, error=error)
-        if attempts >= MAX_ATTEMPTS:
-            escalate(self.db, key[0], f"event:{key[1]}", f"this event was not handled: {error}")
+        if attempts >= MAX_ATTEMPTS and not self.db.query("SELECT 1 FROM escalations WHERE run_id=? AND subject=?",
+                                                           (key[0], f"event:{key[1]}")):
+            escalate(self.db, key[0], f"event:{key[1]}", f"not handled yet; it is tried again at the next tick: {error}")
+
+    def _unpark(self, run_id: str, tick: str) -> None:
+        with self.db.tx() as con:
+            con.execute("UPDATE inbox SET state='done' WHERE source='deliver' AND run_id=? AND kind='tick' AND state='queued'"
+                        " AND rowid < (SELECT rowid FROM inbox WHERE source='deliver' AND run_id=? AND dedupe_key=?)",
+                        (run_id, run_id, tick))  # this tick does all that an older one left
+            parked = con.execute("DELETE FROM event_failures WHERE run_id=? AND event_id!=? AND attempts>=?",
+                                 (run_id, tick, MAX_ATTEMPTS)).rowcount
+        if parked:
+            log("unparked", run_id=run_id, tasks=parked)
+            self._not_before.clear()
 
     def _adopt_bindings(self, run_id: str) -> None:
         """New bindings for an open run: do the set-up parts and the events that lacked them again."""
@@ -257,8 +309,10 @@ class Router:
                 waiting = self._waiting_for_team.pop(run_id, None)
         try:
             if waiting:
-                log("first_messages", run_id=run_id, result=self._start_first(run_id, "team"))
-                self._report(run_id)
+                problems: list[str] = []
+                log("first_messages", run_id=run_id, result=self._start_first(run_id, "team", problems), problems=problems)
+                self._tell_owner(run_id)
+                self._keep_crm(run_id)
         except Exception as e:  # the next tick does it again
             log("first_messages_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
 
@@ -311,13 +365,13 @@ class Router:
                 ("SELECT virtual_now FROM inbox WHERE source='deliver' AND run_id=? AND dedupe_key=?", (run_id, event_id))))
             con.execute("UPDATE sessions SET virtual_now=? WHERE run_id=?", (clock.newest(now, seen), run_id))
         if kind == "tick":
-            return lambda: self._tick(run_id, event_id)
+            return "tick", lambda: self._tick(run_id, event_id)
         if kind == "approval.decided":
-            return lambda: f"{self._approvals(run_id)}; {self._start_first(run_id, event_id)}"
+            return "approvals", lambda: self._decided(run_id, event_id)
         if kind == "mail.received":
             return self._take_in_mail(run_id, event_id, payload)
         if kind == "owner.changed":
-            return lambda: self._owner_changed(run_id, event_id, payload)
+            return "owner", lambda: self._owner_changed(run_id, event_id, payload)
         raise CannotHandle(f"{kind} is not built yet")
 
     def _owner_changed(self, run_id: str, event_id: str, payload: dict) -> str:
@@ -329,10 +383,12 @@ class Router:
         text = text if isinstance(text, str) else "\n".join(f"{k}: {v}" for k, v in (text or {}).items())
         if not text.strip():
             raise CannotHandle("the owner's change has no text where the binding says")
-        changed = self.brief.load(run_id, text, f"owner.changed:{event_id}")
-        if not changed:
-            raise RuntimeError("nothing in the owner's change could be loaded")
-        return f"owner change loaded: {changed} entries"
+        source = f"owner.changed:{event_id}"
+        changed = self.brief.load(run_id, text, source)
+        refused = self.db.query("SELECT reason FROM escalations WHERE run_id=? AND subject=? AND kind='escalation'", (run_id, source))
+        if refused and not changed:  # we do not know what is in force now, so nothing is sent
+            raise RuntimeError(f"nothing in the owner's change could be loaded: {refused[0][0]}"[:300])
+        return f"owner change loaded: {changed} entries" if changed else "read; it changes nothing that we keep"
 
     def _take_in_mail(self, run_id: str, event_id: str, payload: dict):
         entry = RunRegistry(self.db, run_id).current().event.get("mail.received")
@@ -345,18 +401,27 @@ class Router:
             raise CannotHandle("the mail has no sender or no text where the binding says")
         who = self._sender(run_id, mail, channel)
         if who is None:
-            self._read_people(run_id)
-            who = self._sender(run_id, mail, channel)
-        if who is None:
-            if asks_to_stop(body):
+            stop = asks_to_stop(body)
+            if stop:
                 self._stop_by_name(run_id, str(mail.get("name") or ""))
-            raise CannotHandle(f"the sender ({channel}) is nobody in the market")
-        view = ProspectView(self.db, run_id, who)
-        view.add_reply(event_id, mail.get("subject"), body, channel)
-        if asks_to_stop(body):
+            return f"unknown:{sender}", lambda: self._answer_unknown(run_id, event_id, mail, channel, stop)
+        return f"prospect:{who}", self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)
+
+    def _store(self, view: ProspectView, event_id: str, mail: dict, channel: str):
+        """The quick part: the message and an opt-out are saved before anything slow. Returns the slow part."""
+        view.add_reply(event_id, mail.get("subject"), mail["body"], channel)
+        if asks_to_stop(mail["body"]):
             view.opt_out()
-            return lambda: "asked us to stop; we will not write again"
+            view.settle(event_id, "no_reply_needed", "they asked us to stop")
         return lambda: self._answer(view, event_id)
+
+    def _answer_unknown(self, run_id: str, event_id: str, mail: dict, channel: str, stop: bool) -> str:
+        """Somebody we do not know: they may have joined the market since we looked."""
+        self._read_people(run_id)
+        who = self._sender(run_id, mail, channel)
+        if who is None:
+            raise CannotHandle(f"the sender ({channel}) is nobody in the market")
+        return self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)()
 
     def _sender(self, run_id: str, mail: dict, channel: str) -> str | None:
         if mail.get("person"):
@@ -372,7 +437,20 @@ class Router:
 
     # ---- events: the slow part -----------------------------------------------------------------
     def _answer(self, view: ProspectView, event_id: str) -> str:
+        """Read and answer one message, save what came of it, and bring the CRM up to date about them."""
+        summary = self._read_and_answer(view, event_id)
+        if not view.settled(event_id):
+            raise RuntimeError(f"nothing came of this message yet: {summary}"[:300])
+        self._tell_owner(view.run_id, view.subject)
+        self._keep_crm(view.run_id, view.id)
+        return summary
+
+    def _read_and_answer(self, view: ProspectView, event_id: str) -> str:
         message = next(m for m in view.messages() if m["id"] == event_id)
+        stopped = "asked us to stop; we will not write again"
+        if view.record()["opted_out"]:
+            view.settle(event_id, "no_reply_needed", "they asked us to stop")
+            return stopped
         if message["reader_json"] is None:
             reg = RunRegistry(self.db, view.run_id).current()
             fields, _ = self.executor.run(view.run_id, reg.agent["reply-reader"],
@@ -385,29 +463,109 @@ class Router:
             view.set_reader_fields(event_id, fields)
         else:
             fields = json.loads(message["reader_json"])
-        if view.record()["opted_out"]:
-            return "asked us to stop; we will not write again"
+        if view.record()["opted_out"] or fields["opt_out"]:
+            view.opt_out()
+            view.settle(event_id, "no_reply_needed", "they asked us to stop")
+            return stopped
         if fields["intent"] == "decline":
             view.set_state("declined")
         if view.last_reply()["id"] != event_id:
+            view.settle(event_id, "superseded", "a newer message of theirs is answered instead")
             return "read; a newer reply is answered instead"
         return "reply read; " + self.flow.run(view.run_id, view.id, "reply", message["channel"],
                                              f"reply-{event_id}", event_id, event_id)
 
     def _tick(self, run_id: str, event_id: str) -> str:
-        self._read_people(run_id)
-        self._ask_team(run_id)
-        self._approvals(run_id)
-        return self._start_first(run_id, event_id)
+        """The heartbeat. It looks at everything that should have happened, not only at what is new. A part or
+        a person that fails holds up no other; the tick is then tried again and does only what is left."""
+        self._unpark(run_id, event_id)
+        problems: list[str] = []
+        done = [self._part(run_id, problems, what, part) for what, part in (
+            ("people", lambda: self._read_people(run_id)),
+            ("the owner's people", lambda: self._ask_team(run_id)),
+            ("approvals", lambda: self._approvals(run_id, problems)),
+            ("unanswered", lambda: self._reopen(run_id, problems)),
+            ("messages", lambda: self._start_first(run_id, event_id, problems)),
+            ("follow-ups", lambda: self._follow_up(run_id, event_id, problems)),
+            ("CRM", lambda: self._keep_crm(run_id)),
+            ("owner", lambda: self._tell_owner(run_id, digest=event_id)))]
+        if problems:
+            raise RuntimeError("; ".join(problems)[:300])
+        return "; ".join(d for d in done if d) or "nothing to do"
 
-    def _start_first(self, run_id: str, event_id: str) -> str:
-        """First messages to everyone who may have one. While no first template is approved, one message
-        goes to the owner; the others wait for that yes, so the owner is not asked the same thing for each."""
+    def _part(self, run_id: str, problems: list[str], what: str, part):
+        """Do one part. What goes wrong is noted, so that the next part still gets its turn."""
+        try:
+            return part()
+        except Exception as e:
+            if isinstance(e, WriteRefused) and self._stopped(run_id):
+                raise
+            log("part_failed", run_id=run_id, part=what, error=f"{type(e).__name__}: {e}"[:300])
+            problems.append(f"{what}: {type(e).__name__}: {e}"[:200])
+
+    def _each(self, run_id: str, problems: list[str], people: list, one) -> list[str]:
+        """The same work for several people side by side, each on their own."""
+        if not people:
+            return []
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            return [r for r in pool.map(lambda p: self._part(run_id, problems, f"prospect:{p[0]}", lambda: one(*p)), people) if r]
+
+    def _reopen(self, run_id: str, problems: list[str]) -> str:
+        """Whoever wrote last and has no answer, open task or reason is taken up again."""
+        lost = [(u["prospect_id"], u["message_id"]) for u in pipeline.unanswered(self.db, run_id)]
+        for person, message in lost:
+            log("reopened", run_id=run_id, prospect=person, event_id=message)
+        self._each(run_id, problems, lost, lambda person, message: self._answer(ProspectView(self.db, run_id, person), message))
+        return f"{len(lost)} reopened" if lost else ""
+
+    def _decided(self, run_id: str, event_id: str) -> str:
+        problems: list[str] = []
+        summary = f"{self._approvals(run_id, problems) or 'no decision yet'}; {self._start_first(run_id, event_id, problems)}"
+        self._tell_owner(run_id)
+        self._part(run_id, problems, "CRM", lambda: self._keep_crm(run_id))
+        if problems:
+            raise RuntimeError("; ".join(problems)[:300])
+        return summary
+
+    def _unfinished(self, run_id: str, event_id: str, problems: list[str]) -> list[str]:
+        """Automatic messages that an error or a crash left half-way go on where they stopped."""
+        rows = self.db.query(
+            "SELECT DISTINCT d.prospect_id, d.kind, d.channel, d.occurrence FROM drafts d JOIN prospects p ON p.run_id=d.run_id"
+            " AND p.id=d.prospect_id WHERE d.run_id=? AND d.kind!='reply' AND p.opted_out=0 AND NOT EXISTS (SELECT 1 FROM"
+            " drafts e WHERE e.run_id=d.run_id AND e.prospect_id=d.prospect_id AND e.occurrence=d.occurrence AND"
+            " e.state IN ('waiting', 'sent', 'superseded', 'handed_to_owner'))", (run_id,))
+        return [r for r in self._each(run_id, problems, [tuple(r) for r in rows], lambda person, kind, channel, occurrence:
+                                      self.flow.run(run_id, person, kind, channel, occurrence, event_id)) if r == "sent"]
+
+    def _follow_up(self, run_id: str, event_id: str, problems: list[str]) -> str:
+        """A follow-up to everyone who has been silent long enough, in virtual time and within the limits."""
+        reg, due = RunRegistry(self.db, run_id).current(), []
+        for p in self.db.query("SELECT id FROM prospects WHERE run_id=? AND state='contacted' AND opted_out=0 ORDER BY rowid", (run_id,)):
+            view = ProspectView(self.db, run_id, p["id"])
+            n = 1 + sum(m["kind"] == "follow_up" for m in view.messages())
+            if policy.may_follow_up(self.db, view, reg):
+                due.append((p["id"], view.channel(), f"follow_up-{n}"))
+        due = self._one_until_approved(run_id, reg, "follow_up", due)
+        results = self._each(run_id, problems, due, lambda person, channel, occurrence:
+                             self.flow.run(run_id, person, "follow_up", channel, occurrence, event_id))
+        return f"follow-ups: {_counted(results)}" if results else ""
+
+    def _one_until_approved(self, run_id: str, reg, kind: str, chosen: list) -> list:
+        """While no template of this kind is approved, one message goes to the owner; the others wait for that
+        yes, so the owner is not asked the same thing for each."""
+        if any(t["kind"] == kind and is_approved(t) for t in reg.template.values()):
+            return chosen
+        asked = self.db.query("SELECT 1 FROM drafts WHERE run_id=? AND kind=? AND state IN ('drafted', 'waiting')", (run_id, kind))
+        return [] if asked else chosen[:1]
+
+    def _start_first(self, run_id: str, event_id: str, problems: list[str]) -> str:
+        """First messages to everyone who may have one, and to whoever was left half-way."""
         with self._asking_lock:
             if run_id in self._asking:
                 self._waiting_for_team[run_id] = True
                 return "first messages wait for the answers of the owner's people"
         reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
+        results = self._unfinished(run_id, event_id, problems)
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
         usable = [c for c in order if self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
@@ -417,52 +575,73 @@ class Router:
             if channel and p["company"] not in companies and policy.may_start(self.db, view, reg):
                 companies.add(p["company"])
                 chosen.append((p["id"], channel))
-        if not any(t["kind"] == "first" and is_approved(t) for t in reg.template.values()):
-            asked = self.db.query("SELECT 1 FROM drafts WHERE run_id=? AND kind='first' AND state IN"
-                                  " ('drafted', 'waiting')", (run_id,))
-            chosen = [] if asked else chosen[:1]
-        if not chosen:
-            return "nothing to start"
-        with ThreadPoolExecutor(FIRST_TOUCHES_AT_ONCE) as pool:
-            results = list(pool.map(lambda c: self.flow.run(run_id, c[0], "first", c[1], "first", event_id), chosen))
-        return "; ".join(f"{results.count(r)}x {r}" for r in dict.fromkeys(results))
+        results += self._each(run_id, problems, self._one_until_approved(run_id, reg, "first", chosen), lambda person, channel:
+                              self.flow.run(run_id, person, "first", channel, "first", event_id))
+        return _counted(results) if results else "nothing to start"
 
-    def _approvals(self, run_id: str) -> str:
+    def _approvals(self, run_id: str, problems: list[str]) -> str:
         """Ask the world about every open approval. What an event says about a decision is not used."""
         counts = {"approved": 0, "rejected": 0}
-        for row in self.db.query("SELECT * FROM approvals WHERE run_id=? AND state='requested'"
-                                 " AND world_id IS NOT NULL", (run_id,)):
-            answer = self.gateway.read(run_id, "get_approval", approval_id=row["world_id"])
+
+        def look(_: str, row_id: str, world_id: str) -> None:
+            answer = self.gateway.read(run_id, "get_approval", approval_id=world_id)
             if answer["decision"] in counts:
-                counts[answer["decision"]] += 1
                 with self.db.tx() as con:
-                    con.execute("UPDATE approvals SET state=?, note=? WHERE id=?",
-                                (answer["decision"], answer.get("note"), row["id"]))
-                    self.team.keep_note(con, run_id, row["world_id"], answer.get("note"))
-        # Before anything goes on: a note may also say what needs the owner's yes at all.
+                    counts[answer["decision"]] += 1
+                    con.execute("UPDATE approvals SET state=?, note=? WHERE id=?", (answer["decision"], answer.get("note"), row_id))
+                    self.team.keep_note(con, run_id, world_id, answer.get("note"))
+
+        self._each(run_id, problems, [tuple(r) for r in self.db.query(
+            "SELECT d.prospect_id, a.id, a.world_id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=?"
+            " AND a.state='requested' AND a.world_id IS NOT NULL ORDER BY a.rowid", (run_id,))], look)
+        # Before anything goes on: a note may also say what needs the owner's yes at all, or forbid something.
         self.team.learn(run_id)
         # Also those a crash left decided but not acted on.
-        done = [self.flow.resume(row["id"]) for row in self.db.query(
-            "SELECT a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested'"
-            " AND d.state='waiting'", (run_id,))]
+        done = self._each(run_id, problems, [tuple(r) for r in self.db.query(
+            "SELECT d.prospect_id, a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested'"
+            " AND d.state='waiting' ORDER BY a.rowid", (run_id,))], lambda person, approval: self.flow.resume(approval))
+        if not done and not any(counts.values()):
+            return ""
         return f"{counts['approved']} approved, {counts['rejected']} rejected" + (f"; {'; '.join(done)}" if done else "")
 
-    def _report(self, run_id: str) -> None:
-        """Bring the CRM up to date and pass on what the owner has to know. It never fails an event: what
-        did not get through is sent after the next one, under the same key."""
-        try:
-            with pipeline.lease(self.db, f"{run_id}:report"):
-                crm.sync(self.db, self.gateway, run_id)
-                if "tell_owner" not in self.gateway.unavailable(run_id):
-                    self._tell_owner(run_id)
-        except (WriteRefused, WriteFailed, McpError, TimeoutError) as e:
-            log("report_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+    def _keep_crm(self, run_id: str, person: str | None = None) -> None:
+        """Raises when a write did not get through, so that nobody is told it did."""
+        behind = crm.sync(self.db, self.gateway, run_id, person)
+        if behind:
+            raise CrmBehind("; ".join(behind)[:250])
 
-    def _tell_owner(self, run_id: str) -> None:
-        # Which tools have no binding, and how rules are checked, is for our own list only.
-        for row in self.db.query("SELECT * FROM escalations WHERE run_id=? AND told=0 AND subject NOT LIKE 'tool:%'"
-                                 " AND subject NOT LIKE 'rule:%' ORDER BY id", (run_id,)):
-            self.gateway.write(run_id, row["subject"], "tell_owner", f"escalation-{row['id']}",
-                               title=f"{row['kind'].capitalize()}: {row['subject']}", body=row["reason"][:1500])
-            with self.db.tx() as con:
-                con.execute("UPDATE escalations SET told=1 WHERE id=?", (row["id"],))
+    def _tell_owner(self, run_id: str, about: str | None = None, digest: str | None = None) -> None:
+        """A matter of one prospect is a message of its own, at once. All else waits for the tick and is one
+        digest. It never fails an event: what did not get through is sent later."""
+        if "tell_owner" in self.gateway.unavailable(run_id):
+            return
+        with pipeline.lease(self.db, f"{run_id}:owner"):
+            rows = self.db.query("SELECT * FROM escalations WHERE run_id=? AND told=0 AND subject NOT LIKE 'tool:%'"
+                                 " AND subject NOT LIKE 'rule:%' ORDER BY id", (run_id,))  # those are for our own list
+            for row in rows:
+                if row["kind"] == "escalation" and row["subject"].startswith("prospect:") and about in (None, row["subject"]):
+                    self._tell(run_id, row["subject"], f"escalation-{row['id']}", self._who(run_id, row["subject"]), row["reason"][:1500], [row])
+            if digest:
+                rest, body = [], ""
+                for row in rows:
+                    line = f"- {self._who(run_id, row['subject'])}: {row['reason'][:220]}\n"
+                    if not (row["kind"] == "escalation" and row["subject"].startswith("prospect:")) and len(body + line) < 1600:
+                        rest, body = [*rest, row], body + line
+                if rest:
+                    self._tell(run_id, "owner", f"digest-{digest}", f"Digest: {len(rest)} to know", body, rest)
+
+    def _who(self, run_id: str, subject: str) -> str:
+        found = self.db.query("SELECT name, company FROM prospects WHERE run_id=? AND 'prospect:' || id=?", (run_id, subject))
+        return f"{found[0]['name']} at {found[0]['company']}" if found else subject
+
+    def _tell(self, run_id: str, about: str, occurrence: str, title: str, body: str, rows: list) -> None:
+        try:
+            self.gateway.write(run_id, about, "tell_owner", occurrence, title=title, body=body)
+        except (WriteRefused, WriteFailed) as e:
+            return log("owner_not_told", run_id=run_id, about=about, error=str(e)[:300])
+        with self.db.tx() as con:
+            con.executemany("UPDATE escalations SET told=1 WHERE id=?", [(r["id"],) for r in rows])
+
+
+def _counted(results: list[str]) -> str:
+    return "; ".join(f"{results.count(r)}x {r}" for r in dict.fromkeys(results))

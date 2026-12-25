@@ -6,6 +6,7 @@ import shutil
 import threading
 from pathlib import Path
 
+import jsonschema
 import yaml
 
 from operator_agent.mcp_client import McpError
@@ -122,6 +123,7 @@ class ScriptedModels:
         answer = answer(user) if callable(answer) else answer
         if isinstance(answer, Exception):
             raise answer
+        jsonschema.validate(answer, schema)  # a scripted answer that a model could not have given proves nothing
         return json.loads(json.dumps(answer)), Usage("test:scripted", len(user) // 4, 50, 0.01)
 
     def contexts(self, who):

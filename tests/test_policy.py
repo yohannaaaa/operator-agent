@@ -224,7 +224,7 @@ def test_an_undeclared_promise_waits(ada):
 
 
 def test_commitments_are_kept_whatever_the_section_cap(ada):
-    ada.record_sent({"id": "d1", "kind": "reply", "channel": "email"}, "s", "b", [{"text": f"promise {n} " + "x" * 400} for n in range(20)])
+    ada.record_sent({"id": "d1", "kind": "reply", "channel": "email", "reply_to": None}, "s", "b", [{"text": f"promise {n} " + "x" * 400} for n in range(20)])
     reg = RunRegistry(ada.db, "run-1").current()
     text = build(reg.agent["conversation"], Task(reg, ada, "reply")).text
     assert all(f"promise {n} " in text for n in range(20))

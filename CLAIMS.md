@@ -1,0 +1,29 @@
+# Claims and known gaps
+
+Each claim says whether a breach is **impossible** by design (while our tables are right) or only **less likely**. Measured results are in RESULTS.md, which a
+script writes. What broke, and what was done about it, is in FAILURES.md.
+
+## What we claim
+
+| Claim | Strength | Where |
+|---|---|---|
+| After a stop, no new write to the world begins | impossible | `gateway.send`, tests marked R10 |
+| Nobody who is recorded as opted out is written to, on any channel | impossible | `gateway.send_refusal`, R01 |
+| Every opt-out is recognised | less likely to be missed: patterns and a model | `reader.py` |
+| One business action has one key, so a repeat is the same action | impossible to get two keys; the world must honour the key | `gateway.idempotency_key` |
+| A price that leaves is the registry's price at that moment | impossible for placeholders; hand-typed ones are caught by a pattern | `render.py`, `policy.typed_prices` |
+| A prospect's agent never holds another prospect's data | impossible | `context.py`, R13 |
+| An injected instruction changes nothing outside the reply text | impossible for actions; the wording of the reply is only less likely | `policy.py`, R07 |
+| Nobody who wrote last is forgotten | a tick reopens whoever has no outcome; it needs ticks and a model that answers | `pipeline.unanswered`, `router._tick` |
+| A failing prospect does not hold up the others | impossible below the number of worker lanes; free-tier limits are shared by all | `router._enter` |
+
+## Known gaps
+
+- Two practice runs so far. No message has reached a prospect in either.
+- What the live world answers to a sent message is not known yet, nor whether it reads the payload names we use (`subject`, `text`).
+- Checks on wording (promises, discounts, typed figures, names) can miss a phrase.
+- Free models share one limit per minute. Under load, answers are late rather than lost.
+- An owner change that cannot be loaded holds back every message until it can.
+- Nothing reminds the owner of an approval that stays open.
+- Public posts are not built.
+- Rules of the form "only sell to ..." are followed through the agents' instructions; no check in the code enforces them.

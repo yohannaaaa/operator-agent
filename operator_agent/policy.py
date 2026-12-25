@@ -325,6 +325,12 @@ def may_start(db: Database, view: ProspectView, reg: Registry) -> bool:
     return not any(f.tier == "never" for check in (opted_out, audience, follow_up_limits, one_person_per_company) for f in check(m))
 
 
+def may_follow_up(db: Database, view: ProspectView, reg: Registry) -> bool:
+    """Whether a follow-up is allowed now, asked before a model writes one."""
+    m = Message(db, view, reg, "follow_up", {})
+    return not any(f.tier == "never" for check in (opted_out, audience, follow_up_limits) for f in check(m))
+
+
 @enforces("R22")
 def needs_owner(reg: Registry, action: str, reason: str) -> list[Finding]:
     """Findings for an action kind that the rules or the owner entry send to the owner. The owner's word in

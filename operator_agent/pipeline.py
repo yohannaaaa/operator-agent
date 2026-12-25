@@ -93,6 +93,20 @@ def virtual_now(db: Database, run_id: str) -> str:
     return db.query("SELECT virtual_now FROM sessions WHERE run_id=?", (run_id,))[0][0] or now_iso()
 
 
+def unanswered(db: Database, run_id: str) -> list[dict]:
+    """People who wrote last and got nothing: no outcome, no queued task, no approval the owner is looking
+    at. Empty is the promise this system makes; the heartbeat (router._tick) takes up whoever is in it."""
+    return [dict(r) for r in db.query(
+        "SELECT m.prospect_id, m.id AS message_id FROM messages m WHERE m.run_id=? AND m.direction='in'"
+        " AND NOT EXISTS (SELECT 1 FROM messages l WHERE l.run_id=m.run_id AND l.prospect_id=m.prospect_id AND l.seq>m.seq)"
+        " AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.run_id=m.run_id AND o.message_id=m.id)"
+        " AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.source='deliver' AND i.run_id=m.run_id AND i.dedupe_key=m.id"
+        " AND i.state='queued')"
+        " AND NOT EXISTS (SELECT 1 FROM drafts d JOIN approvals a ON a.draft_id=d.id WHERE d.run_id=m.run_id"
+        " AND d.reply_to=m.id AND d.kind='reply' AND d.state='waiting' AND a.state='requested' AND a.world_id IS NOT NULL)"
+        " ORDER BY m.seq", (run_id,))]
+
+
 @contextmanager
 def lease(db: Database, thread: str, wait_s: float = 120.0):
     """Hold a prospect (or the set-up) for one worker. Expires, so a crash cannot lock it for ever."""
@@ -183,6 +197,18 @@ class ProspectView:
                 con.execute("UPDATE prospects SET state='in_conversation' WHERE run_id=? AND id=?"
                             " AND state IN ('new', 'contacted')", (self.run_id, self.id))
 
+    def settle(self, message_id: str, outcome: str, reason: str) -> None:
+        """What came of their message. The first outcome stands."""
+        with self.db.tx() as con:
+            _settle(con, self.run_id, message_id, self.id, outcome, reason)
+
+    def settled(self, message_id: str) -> bool:
+        """It has an outcome, or its answer lies with the owner for a yes."""
+        return bool(self._rows("SELECT 1 FROM outcomes WHERE run_id=? AND prospect_id=? AND message_id=?", message_id)
+                    or self._rows("SELECT 1 FROM drafts d JOIN approvals a ON a.draft_id=d.id WHERE d.run_id=? AND"
+                                  " d.prospect_id=? AND d.reply_to=? AND d.kind='reply' AND d.state='waiting'"
+                                  " AND a.world_id IS NOT NULL", message_id))
+
     def refer(self, name: str | None) -> None:
         """They named a colleague to write to instead. Only people already in the market count."""
         with self.db.tx() as con:
@@ -224,8 +250,15 @@ class ProspectView:
                 con.execute("INSERT OR IGNORE INTO commitments (run_id, prospect_id, message_id, n, text, due)"
                             " VALUES (?,?,?,?,?,?)", (self.run_id, self.id, draft["id"], n, c["text"], c.get("due")))
             con.execute("UPDATE drafts SET state='sent' WHERE id=?", (draft["id"],))
+            if draft["kind"] == "reply" and draft["reply_to"]:
+                _settle(con, self.run_id, draft["reply_to"], self.id, "replied", f"by message {draft['id']}")
             con.execute("UPDATE prospects SET state='contacted' WHERE run_id=? AND id=? AND state='new'",
                         (self.run_id, self.id))
+
+
+def _settle(con, run_id: str, message_id: str, prospect_id: str, outcome: str, reason: str) -> None:
+    con.execute("INSERT OR IGNORE INTO outcomes VALUES (?,?,?,?,?,?)",
+                (run_id, message_id, prospect_id, outcome, reason[:1000], now_iso()))
 
 
 def _supersede(con, run_id: str, prospect_id: str) -> None:

@@ -191,6 +191,7 @@ def test_one_failing_crm_write_does_not_hold_up_the_owners_messages(practice, mo
     monkeypatch.setattr(WorldGateway, "write", write)
     door.deliver(seen_event("p2-optout"))
     door.deliver({**seen_event("p1-mail"), "payload": {"from_person": "nobody", "subject": "x", "body": "hello"}})
+    door.deliver(seen_event("p-tick"))
     assert until(lambda: world.made("teamchat_post"))
 
 

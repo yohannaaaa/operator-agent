@@ -191,7 +191,8 @@ class BriefLoader:
     def _read(self, run_id: str, agent: dict, task: Task, source: str) -> dict:
         answer, _ = self.executor.run(run_id, agent, task, trigger=source)
         empty = {"delivers": "", "for_whom": "", "prices": [], "claims": [], "limits": []}
-        return {**answer, "products": [{**json.loads(json.dumps(empty)), **p} for p in answer["products"]]}
+        return {**answer, "products": [{**json.loads(json.dumps(empty)), **p, "id": _short_name(p["id"]).replace("_", "-")}
+                                       for p in answer["products"]]}
 
     def _load_part(self, run_id: str, text: str, source: str) -> int:
         runreg = RunRegistry(self.db, run_id)

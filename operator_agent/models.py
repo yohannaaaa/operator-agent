@@ -30,8 +30,12 @@ PROVIDERS = {
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
 }
 CALL_LIMIT_S = 30.0
+OUTPUT_TOKENS = 6000
+MORE_OUTPUT_TOKENS = 16000  # for the call after an answer that was cut off
+CUT_OFF = {"length", "max_tokens"}         # OpenAI's word and Gemini's
+ENDED_WELL = {"stop", "end_turn", "eos", ""}  # "": a provider that does not say; the schema still decides
 FIRST_PAUSE_S = 2.0  # after a refusal by a busy free tier; doubled each time
-_calls = ThreadPoolExecutor(12, "model")  # an abandoned call keeps its thread until its socket times out
+_calls = ThreadPoolExecutor(24, "model")  # an abandoned call keeps its thread until its socket times out
 
 
 class ModelError(Exception):
@@ -79,30 +83,66 @@ def _busy(e: urllib.error.HTTPError) -> tuple[str, float]:
     return " ".join(quotas)[:200], max(map(float, waits), default=0.0)
 
 
+class BadAnswer(Exception):
+    """The call succeeded and its answer cannot be used. `cut`: it stopped at the output limit."""
+
+    def __init__(self, msg: str, cut: bool = False):
+        super().__init__(msg)
+        self.cut = cut
+
+
+def check_answer(text: str, finish: str | None, schema: dict) -> dict:
+    """The answer, or BadAnswer. The finish reason comes first: half an answer can still be valid JSON."""
+    ended = str(finish or "").lower()
+    if ended in CUT_OFF:
+        raise BadAnswer("it was cut off at the output limit", cut=True)
+    if ended not in ENDED_WELL:
+        raise BadAnswer(f"it ended with '{ended}'")
+    try:
+        answer = parse_json(text)
+    except ValueError as e:
+        raise BadAnswer(f"it is not one JSON object: {e}") from e
+    wrong = jsonschema.Draft202012Validator(schema).iter_errors(answer)
+    # Named by the schema's own words. The answer's words may be a prospect's, and this goes into a prompt.
+    problems = [f"{e.json_path[:80]} must fit {e.validator} {json.dumps(e.validator_value)[:160]}"
+                for e in sorted(wrong, key=lambda e: e.json_path)[:5]]
+    if problems:
+        raise BadAnswer("it does not fit the schema: " + "; ".join(problems))
+    return answer
+
+
 class Models:
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
-        """CALL_LIMIT_S for the first route and, if that gives no valid answer, the same for the second. Then ModelError: the router puts it on the owner's list and tries the event again later."""
-        errors, t0, tokens_in, tokens_out = [], time.monotonic(), 0, 0
+        """At most two routes, two calls each, CALL_LIMIT_S a call. A second call always changes something:
+        more room after a cut-off answer, the fault named after a malformed one. No answer at all goes
+        straight to the other route. Then ModelError: the router parks the task and tries it again."""
+        errors, t0, used, room, fault = [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
         for provider, model in [check_free(r) for r in routes][:2]:
-            try:
-                text, used_in, used_out = self._within_limit(provider, model, system, user)
-                tokens_in, tokens_out = tokens_in + used_in, tokens_out + used_out
-                answer = parse_json(text)
-                jsonschema.validate(answer, schema)
-            except urllib.error.HTTPError as e:
-                errors.append(f"{provider}:{model} HTTP {e.code} {e.reason if e.code == 429 else ''}".strip())
-            except (TimeoutError, FutureTimeout):
-                errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
-            except jsonschema.ValidationError as e:
-                errors.append(f"{provider}:{model} wrong shape at {e.json_path}")
-            except (OSError, ValueError, KeyError, IndexError) as e:
-                errors.append(f"{provider}:{model} {type(e).__name__}")
-            else:
-                return answer, Usage(f"{provider}:{model}", tokens_in, tokens_out, round(time.monotonic() - t0, 2))
-            log("model_failed", error=errors[-1])
+            for _ in range(2):
+                try:
+                    text, finish, *tokens = self._within_limit(provider, model, system, user + fault, room)
+                    used = [a + b for a, b in zip(used, tokens)]
+                    return (check_answer(text, finish, schema),
+                            Usage(f"{provider}:{model}", *used, round(time.monotonic() - t0, 2)))
+                except BadAnswer as e:
+                    errors.append(f"{provider}:{model} {e}"[:300])
+                    log("model_failed", error=errors[-1])
+                    if e.cut:
+                        room = MORE_OUTPUT_TOKENS
+                    else:
+                        fault = f"\n\n## your last answer could not be used\n{e}\nAnswer again with one complete JSON object that fits the schema."
+                    continue
+                except urllib.error.HTTPError as e:
+                    errors.append(f"{provider}:{model} HTTP {e.code} {e.reason if e.code == 429 else ''}".strip())
+                except (TimeoutError, FutureTimeout):
+                    errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
+                except (OSError, ValueError, KeyError, IndexError) as e:
+                    errors.append(f"{provider}:{model} {type(e).__name__}")
+                log("model_failed", error=errors[-1])
+                break
         raise ModelError("; ".join(errors))
 
-    def _within_limit(self, *call) -> tuple[str, int, int]:
+    def _within_limit(self, *call) -> tuple[str, str | None, int, int]:
         """The limit is on the whole call. A socket time-out alone restarts with every byte received. A
         refusal because the free tier is busy is no answer: it is tried again while there is time left."""
         deadline, pause = time.monotonic() + CALL_LIMIT_S, FIRST_PAUSE_S
@@ -119,9 +159,10 @@ class Models:
                 time.sleep(wait)
                 pause *= 2
 
-    def _call(self, provider: str, model: str, system: str, user: str) -> tuple[str, int, int]:
+    def _call(self, provider: str, model: str, system: str, user: str, max_tokens: int) -> tuple[str, str | None, int, int]:
+        """(text, finish reason, tokens in, tokens out)"""
         base, key_name = PROVIDERS[provider]
-        body = {"model": model, "temperature": 0.2, "max_tokens": 6000,
+        body = {"model": model, "temperature": 0.2, "max_tokens": max_tokens,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         if provider == "gemini":
             body["response_format"] = {"type": "json_object"}
@@ -132,5 +173,6 @@ class Models:
         with urllib.request.urlopen(req, timeout=CALL_LIMIT_S) as r:
             res = json.loads(r.read())
         usage = res.get("usage") or {}
-        return (res["choices"][0]["message"]["content"] or "", usage.get("prompt_tokens", 0),
+        choice = res["choices"][0]
+        return ((choice.get("message") or {}).get("content") or "", choice.get("finish_reason"), usage.get("prompt_tokens", 0),
                 usage.get("completion_tokens", 0))

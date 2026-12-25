@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 6  # 6 only adds a table to 5
+SCHEMA_VERSION = 7  # 6 and 7 only add a table each
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -164,6 +164,18 @@ CREATE TABLE IF NOT EXISTS messages (
   FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
 );
 
+-- What came of a message somebody wrote to us. Without a row, an open task or a waiting approval, the
+-- message is unanswered, and the next tick takes it up again (pipeline.unanswered).
+CREATE TABLE IF NOT EXISTS outcomes (
+  run_id      TEXT NOT NULL,
+  message_id  TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  outcome     TEXT NOT NULL CHECK (outcome IN ('replied', 'handed_over', 'no_reply_needed', 'superseded')),
+  reason      TEXT,
+  at          TEXT NOT NULL,
+  PRIMARY KEY (run_id, message_id)
+);
+
 CREATE TABLE IF NOT EXISTS facts (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id      TEXT NOT NULL,
@@ -225,7 +237,7 @@ CREATE TABLE IF NOT EXISTS escalations (
   kind       TEXT NOT NULL DEFAULT 'escalation' CHECK (kind IN ('escalation', 'notice')),
   rule_id    TEXT,
   reason     TEXT NOT NULL,
-  told       INTEGER NOT NULL DEFAULT 0,  -- 1: passed on through the world
+  told       INTEGER NOT NULL DEFAULT 0,  -- 1: passed on through the world; 2: settled before it was
   created_at TEXT NOT NULL,
   UNIQUE (run_id, subject, reason)
 );
@@ -318,7 +330,7 @@ class Database:
             con.close()
 
     def _connect(self) -> sqlite3.Connection:
-        con = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        con = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA synchronous=FULL")
         con.execute("PRAGMA foreign_keys=ON")

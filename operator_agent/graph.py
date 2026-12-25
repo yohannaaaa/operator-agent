@@ -22,7 +22,7 @@ from . import brief, pipeline, policy
 from .context import Task
 from .db import Database
 from .executor import Executor
-from .gateway import Misfit, Unavailable, WorldGateway, WriteRefused
+from .gateway import Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, refusal
 from .log import now_iso
 from .pipeline import ProspectView, escalate
 from .registry import RunRegistry
@@ -102,6 +102,16 @@ class MessageFlow:
     def _view(self, s: State) -> ProspectView:
         return ProspectView(self.db, s["run_id"], s["prospect_id"])
 
+    def _settle(self, s: State, outcome: str, reason: str) -> None:
+        if s["kind"] == "reply":
+            self._view(s).settle(s["reply_to"], outcome, reason)
+
+    def _out_of_date(self, s: State) -> None:
+        if self._view(s).record()["opted_out"]:
+            self._settle(s, "no_reply_needed", "they asked us to stop")
+        else:
+            self._settle(s, "superseded", "a newer message of theirs is answered instead")
+
     def _end(self, s: State, draft_state: str, outcome: str, verdict: dict | None = None) -> Command:
         pipeline.set_draft(self.db, s["draft_id"], draft_state, verdict)
         return Command(goto=END, update={"outcome": outcome})
@@ -114,6 +124,7 @@ class MessageFlow:
         view, reg = self._view(s), RunRegistry(self.db, s["run_id"]).current()
         last = view.last_reply()
         if view.record()["opted_out"] or (last["id"] if last else None) != s["reply_to"]:
+            self._out_of_date(s)
             return Command(goto=END, update={"outcome": "out of date before it was written"})
         agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
         thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
@@ -130,6 +141,7 @@ class MessageFlow:
         if output["next"] == "send":
             return Command(goto="decide", update=update)
         if output["next"] == "no_reply":
+            self._settle(s, "no_reply_needed", output.get("reason") or "the agent gave no reason")
             end = self._end(s, "blocked", "no answer is needed")
         else:
             end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
@@ -140,12 +152,14 @@ class MessageFlow:
         escalate(self.db, s["run_id"], view.subject, reason, rule)
         if s["kind"] == "reply":
             view.set_state("handed_to_owner")
+            self._settle(s, "handed_over", reason)
         return self._end(s, "handed_to_owner", f"handed to the owner: {reason}", verdict)
 
     @enforces("R01", "R13", "R18")
     def decide(self, s: State) -> Command:
         draft, view = pipeline.draft(self.db, s["draft_id"]), self._view(s)
         if draft["state"] == "superseded":
+            self._out_of_date(s)
             return Command(goto=END, update={"outcome": "a newer reply arrived"})
         runreg = RunRegistry(self.db, s["run_id"])
         seen = runreg.fingerprint()
@@ -166,6 +180,8 @@ class MessageFlow:
                 return self._again(s, "blocked", reasons, summary)
             if s["kind"] == "reply" and not view.record()["opted_out"]:
                 return self._hand_over(s, view, f"no answer passed the rules: {reasons}", verdict.rules[0], summary)
+            if s["kind"] == "reply":
+                self._out_of_date(s)  # only an opt-out leads here
             return self._end(s, "blocked", f"blocked: {reasons}", summary)
         if verdict.tier != "wait":
             pipeline.set_draft(self.db, s["draft_id"], "drafted", summary)
@@ -177,6 +193,9 @@ class MessageFlow:
         if approval and approval["state"] == "rejected":
             if approval["note"] and s["tries"] < MAX_TRIES:
                 return self._again(s, "rejected", f"the owner said: {approval['note']}", summary)
+            if s["kind"] == "reply":
+                view.set_state("handed_to_owner")
+                self._settle(s, "handed_over", "the owner said no to our answer, so the conversation is theirs")
             return self._end(s, "rejected", "the owner said no", summary)
         if (approval and approval["state"] == "approved" and approval["fingerprint"] == fingerprint
                 and set(verdict.rules) <= set(json.loads(approval["rules_json"]))):
@@ -213,7 +232,11 @@ class MessageFlow:
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
         except (Unavailable, Misfit) as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
-            escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", f"an approval could not be requested: {e}")
+            why = f"an approval could not be requested: {e}"
+            escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", why)
+            if s["kind"] == "reply":
+                self._view(s).set_state("handed_to_owner")
+            self._settle(s, "handed_over", why)
             return {}
         except WriteRefused:
             return {}
@@ -235,12 +258,21 @@ class MessageFlow:
         draft = pipeline.draft(self.db, s["draft_id"])
         try:
             self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"],
-                               channel=s["channel"], to=view.contacts()[s["channel"]], person=s["prospect_id"],
+                               channel=s["channel"], to=view.contacts().get(s["channel"]), person=s["prospect_id"],
                                subject=s["subject"], body=s["body"], evidence=s.get("evidence", []))
         except WriteRefused as e:
-            if e.later:
+            if e.later or refusal(self.db.query("SELECT * FROM sessions WHERE run_id=?", (s["run_id"],))[0]):
                 raise
-            return Command(goto=END, update={"outcome": f"not sent: {e}"})
+            if view.record()["opted_out"] or (view.last_reply() or {}).get("id") != s["reply_to"]:
+                self._out_of_date(s)
+                return Command(goto=END, update={"outcome": f"not sent: {e}"})
+            return self._hand_over(s, view, f"our message could not be sent: {e}")
+        except Unavailable as e:
+            return self._hand_over(s, view, f"we cannot write to them: {e}")
+        except WriteFailed as e:
+            if e.retryable or e.uncertain:
+                raise
+            return self._hand_over(s, view, f"the world refused our message: {e}")
         view.record_sent(draft, s["subject"], s["body"], commitments(draft["output"], reg))
         if s["kind"] != "reply":
             escalate(self.db, s["run_id"], view.subject, f"sent a {s['kind'].replace('_', '-')} message", kind="notice")

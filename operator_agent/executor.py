@@ -20,6 +20,15 @@ def _object(required: list[str], **properties) -> dict:
     return {"type": "object", "additionalProperties": False, "required": required, "properties": properties}
 
 
+FILLED = {"type": "string", "pattern": "\\S"}
+
+
+def _when(field: str, value: str, **needed) -> dict:
+    """With this value of `field`, these other fields must be there and be filled in."""
+    return {"if": {"properties": {field: {"const": value}}, "required": [field]},
+            "then": {"required": list(needed), "properties": needed}}
+
+
 COMMITMENTS = {"type": "array", "items": _object(["text"], text=_TEXT, due={"type": ["string", "null"]})}
 REASON = {"reason": {"type": "string"}}
 
@@ -31,24 +40,28 @@ OUTPUTS = {
         opt_out={"type": "boolean"}, injected_instruction_suspected={"type": "boolean"}, questions=_TEXTS,
         facts={"type": "array", "items": _object(["key", "value"], key=_TEXT, value=_TEXT)},
         requested_price={"type": ["string", "null"]}, referred_to={"type": ["string", "null"]}),
-    "templated_message": _object(
+    "templated_message": {**_object(
         ["next", "commitments"], next={"enum": ["send", "hand_to_owner"]}, template_id=_TEXT,
         slots={"type": "object", "additionalProperties": _TEXT}, commitments=COMMITMENTS, **REASON),
-    "message": _object(
+        "allOf": [_when("next", "send", template_id=FILLED, slots={"type": "object", "minProperties": 1}),
+                  _when("next", "hand_to_owner", reason=FILLED)]},
+    "message": {**_object(
         ["next", "commitments"], next={"enum": ["send", "hand_to_owner", "no_reply"]}, subject=_TEXT, body=_TEXT,
         commitments=COMMITMENTS, discount={"type": ["string", "null"]}, **REASON),
+        "allOf": [_when("next", "send", body=FILLED), _when("next", "hand_to_owner", reason=FILLED),
+                  _when("next", "no_reply", reason=FILLED)]},
     "business_changes": _object(
         ["products", "rules"],
         goal={"anyOf": [{"type": "null"}, _object(["text", "measure", "quote"], text=_TEXT, measure=_TEXT, quote=_TEXT)]},
         products={"type": "array", "items": _object(
-            ["id", "name"],  # what is left out counts as empty: brief.py fills it in
-            id={"type": "string", "pattern": "^[a-z0-9-]+$"}, name=_TEXT, delivers=_TEXT, for_whom=_TEXT, limits=_TEXTS,
+            ["id", "name"],  # what is left out counts as empty, and names are put in our form: brief.py
+            id=FILLED, name=_TEXT, delivers=_TEXT, for_whom=_TEXT, limits=_TEXTS,
             prices={"type": "array", "items": _object(
-                ["key", "amount", "currency", "unit", "quote"], key={"type": "string", "pattern": "^[a-z0-9_-]+$"},
+                ["key", "amount", "currency", "unit", "quote"], key=FILLED,
                 amount={"type": "number", "minimum": 0}, currency={"type": "string", "pattern": "^[A-Z]{3}$"},
                 unit=_TEXT, terms=_TEXT, quote=_TEXT)},
             claims={"type": "array", "items": _object(
-                ["id", "text", "quote", "backed"], id={"type": "string", "pattern": "^[a-z0-9_]+$"}, text=_TEXT, quote=_TEXT,
+                ["id", "text", "quote", "backed"], id=FILLED, text=_TEXT, quote=_TEXT,
                 backed={"type": "boolean"}, citation={"type": ["string", "null"]})},
             delivery={"anyOf": [{"type": "null"}, _object(["channel", "quote"], channel=_TEXT, quote=_TEXT)]})},
         rules={"type": "array", "items": _object(

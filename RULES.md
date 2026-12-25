@@ -23,7 +23,7 @@ Send one person at most 2 follow-ups after the first message.
 - Settings: `max_follow_ups` = 2.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`.
+- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`.
 
 ## 3. Leave time between messages (R03)
 
@@ -34,7 +34,7 @@ Follow up only after 3 days without an answer, counted in the market's virtual t
 - Settings: `min_days_between` = 3, `clock` = virtual.
 - Source: docs/interim/world.yaml (followup-scheduler).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
+- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
 
 ## 4. One source for prices (R04)
 
@@ -179,7 +179,7 @@ Once a person has replied, send them no automatic follow-up. The conversation ag
 - What it catches: never allowed.
 - Source: the owner, 25 December 2026.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_policy.py: test_no_automatic_message_after_a_reply`; `tests/test_policy.py: test_a_reply_that_arrives_last_stops_the_send`.
+- Tested by: `tests/test_never_lost.py: test_nobody_who_answered_gets_a_follow_up`; `tests/test_policy.py: test_no_automatic_message_after_a_reply`; `tests/test_policy.py: test_a_reply_that_arrives_last_stops_the_send`.
 
 ## 18. Promises are declared (R18)
 
