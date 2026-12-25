@@ -4,6 +4,7 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
+| Tutor's note, after part C | The CRM said `contacted` for someone who wrote to us while our answer still waited for the owner | Our internal state was sent as a stage | The stage is read from what is on record; nothing sent means no `contacted` |
 | Owner's review, after part C | Messages would have carried their text as `text`; the world's own mail says `body` | An assumption was not compared with the recorded events | `body`, a test against those events, and a trial of the first message |
 | Rehearsal, part C | The market's main product was missing | The brief reader skipped it, and our check asked for the wrong thing | Amounts and products in the text are compared with the answer; what is missing is asked for again |
 | Rehearsal, part C | A pilot order failed over how the price was named | Only one spelling was accepted | Both are understood |

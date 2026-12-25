@@ -195,6 +195,17 @@ def _fill(mapping, fields: dict):
     return mapping
 
 
+def _enum(mapping, schema: dict, ref: str) -> list | None:
+    """The enum in their schema at the argument that takes `ref`."""
+    if mapping == ref:
+        return next((s["enum"] for s in (schema, *schema.get("anyOf", [])) if "enum" in s), None)
+    if isinstance(mapping, dict):
+        for key, value in mapping.items():
+            if (found := _enum(value, schema.get("properties", {}).get(key, {}), ref)) is not None:
+                return found
+    return None
+
+
 def _used(mapping) -> set[str]:
     """Our fields that a binding's arguments use."""
     if isinstance(mapping, dict):
@@ -286,6 +297,21 @@ class WorldGateway:
         except Unavailable:
             return None
 
+    def allowed(self, run_id: str, intent: str, field: str) -> list | None:
+        """The values that the tool's own schema allows for one of our fields, or None when it names none."""
+        entry = self._binding(run_id, intent)
+        return _enum(entry["args"], self._tools(run_id)[entry["tool"]], f"${field}")
+
+    def their_value(self, run_id: str, intent: str, field: str, value, entry: dict | None = None):
+        """What the world is told for a value of ours: the value itself when the tool knows it, or else what the
+        binding maps it to. None: the tool knows neither, so it must not be sent."""
+        entry = entry or self._binding(run_id, intent)
+        known = _enum(entry["args"], self._tools(run_id)[entry["tool"]], f"${field}")
+        if known is not None and value in known:
+            return value
+        mapped = entry.get("values_in", {}).get(field, {}).get(value, value)
+        return mapped if known is None or mapped in known else None
+
     def _tools(self, run_id: str) -> dict[str, dict]:
         rows = self.db.query("SELECT name, schema_json FROM world_tools WHERE run_id=?", (run_id,))
         return {r["name"]: json.loads(r["schema_json"]) for r in rows}
@@ -336,8 +362,11 @@ class WorldGateway:
         """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
         prospect:<id>; it is part of the key. Returns our fields from the answer."""
         entry = self._binding(run_id, intent, fields.get("channel") or variant)
-        for field, names in entry.get("values_in", {}).items():
-            fields[field] = names.get(fields.get(field), fields.get(field))
+        for field in entry.get("values_in", {}):
+            if fields.get(field) is not None:
+                ours, fields[field] = fields[field], self.their_value(run_id, intent, field, fields[field], entry)
+                if fields[field] is None:
+                    raise Misfit(f"{entry['tool']} does not know the {field} {ours}")
         args = _fill(entry["args"], {**self._ours_for(run_id, fields.get("channel")), **fields})
         takes = self._tools(run_id)[entry["tool"]].get("properties", {})
         if "boost_cents" in takes:

@@ -40,6 +40,7 @@ The same parts, plus:
 
 Recorded in `tests/recorded/practice_world.json`; read with `scripts/world_read.py`.
 
+- **CRM stages** are an enum in `crm_upsert_lead.stage`. We read it from the live `tools/list` in every run (`crm.check_stages`).
 - **CRM fields:** company, size, stage, reason. No industry and no region. A rule about industry or region is therefore
   not enforced in code here; it goes to the model's instructions and the owner's list. A rule on company names is enforced.
 - **People** are in `view`, as "Name · Title, Company". The CRM lists companies (`lead_id`). `world_channel_list` has the

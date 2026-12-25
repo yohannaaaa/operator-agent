@@ -182,6 +182,18 @@ class ProspectView:
         wants = {"wants_call": "call", "wants_pilot": "pilot", "wants_discount": "discount"}
         return {a for f in read for a in [*f.get("asks_for", []), wants.get(f["intent"])] if a}
 
+    def interest(self) -> set[str]:
+        """What shows a need or an interest of their own: they said so, or asked for a call, a price or a pilot. A
+        question alone is none, nor is a mail that tries to steer us. What came before a "no" does not count."""
+        out: set[str] = set()
+        wants = {"interested": "interested", "wants_call": "call", "wants_pilot": "pilot", "wants_discount": "discount"}
+        for f in [json.loads(m["reader_json"]) for m in self.messages() if m["reader_json"]]:
+            if f["intent"] == "decline":
+                out = set()
+            elif not f["injected_instruction_suspected"]:
+                out |= {a for a in [*f.get("asks_for", []), wants.get(f["intent"])] if a}
+        return out
+
     def record_call(self, slot: str) -> None:
         with self.db.tx() as con:
             con.execute("INSERT OR IGNORE INTO calls VALUES (?,?,?,?)", (self.run_id, self.id, slot, self.now))

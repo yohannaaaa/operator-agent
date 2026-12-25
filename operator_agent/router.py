@@ -253,6 +253,7 @@ class Router:
         self.gateway.read_tools(run_id)
         for intent, why in self.gateway.unavailable(run_id).items():
             escalate(self.db, run_id, f"tool:{intent}", f"cannot be used in this run: {why}")
+        crm.check_stages(self.db, self.gateway, run_id)
 
     def _read_brief(self, run_id: str) -> None:
         text = brief.session_text(self.db.query("SELECT * FROM sessions WHERE run_id=?", (run_id,))[0])
@@ -486,6 +487,8 @@ class Router:
             return stopped
         if fields["intent"] == "decline":
             view.set_state("declined")
+        elif view.record()["state"] == "declined" and view.interest():
+            view.set_state("in_conversation")  # they came back
         if view.last_reply()["id"] != event_id:
             view.settle(event_id, "superseded", "a newer message of theirs is answered instead")
             return "read; a newer reply is answered instead"

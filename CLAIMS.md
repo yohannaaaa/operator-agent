@@ -35,4 +35,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - The answers of the live calendar, quote and order tools have not been seen.
 - Whether a person asked for a call or a pilot is a model's reading. An order nobody asked for waits for the owner; a call is not booked.
 - That a decline is recognised as one, for the hand-over, depends on its wording.
+- CRM stages follow our records, but `qualified` and `declined` rest on a model's reading of the message.
+- The CRM has one stage per company. With a price sent and a call booked it says `proposal_sent`; the call is in the calendar and in the reason.
+- That an outcome is present in the world is tested against a stand-in that keeps what it is told, not against the live one.
 - Rules of the form "only sell to ..." are followed through the agents' instructions; no check in the code enforces them.

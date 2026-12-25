@@ -45,7 +45,7 @@ properties:
     type: object
     additionalProperties: {type: object}
   values_in:
-    description: "Our field -> {our value: their value}."
+    description: "Our field -> {our value: their value}, for values that their tool does not know under our name."
     type: object
     additionalProperties: {type: object}
   lineage: {type: object}

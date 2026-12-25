@@ -1,15 +1,12 @@
 id: set_stage
-version: 1
+version: 2
 tool: crm_upsert_lead
 args:
   lead_id: $lead_id
   stage: $stage
   reason: $reason
 key_arg: idempotency_key
-values_in:
-  stage:
-    in_conversation: contacted
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
-  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)
+  reason: our stages (crm.STAGES) now have the names this CRM uses, so nothing is mapped; checked against tools/list in every run
