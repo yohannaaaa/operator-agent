@@ -1,0 +1,14 @@
+id: R18
+version: 1
+title: Promises are declared
+text: Every promise in a message is declared and recorded. A draft with a promise that is not declared
+  waits for the owner.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+source: the owner, 25 December 2026
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

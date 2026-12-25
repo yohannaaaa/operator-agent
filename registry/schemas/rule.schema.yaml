@@ -26,9 +26,6 @@ properties:
     description: The numbers the policy engine reads, so changing one is an entry change.
     type: object
   source: {type: string}
-  enforced_by:
-    description: The file that enforces it. Left out until that code exists.
-    type: string
   lineage:
     type: object
     additionalProperties: false

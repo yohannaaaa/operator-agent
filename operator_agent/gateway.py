@@ -18,6 +18,7 @@ from typing import Callable
 from .db import Database
 from .log import log, now_iso
 from .mcp_client import McpError
+from .rules import enforces
 
 
 # (world url, token, tool, args, idempotency key) -> result
@@ -46,6 +47,7 @@ def idempotency_key(run_id: str, subject: str, action: str, occurrence: str) -> 
     return hashlib.sha256(json.dumps([run_id, subject, action, occurrence]).encode()).hexdigest()
 
 
+@enforces("R10")
 def refusal(session: sqlite3.Row | None) -> str | None:
     """Why this session may not write to the world, or None."""
     if session is None:

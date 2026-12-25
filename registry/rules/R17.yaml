@@ -1,0 +1,13 @@
+id: R17
+version: 1
+title: No automatic follow-up after a reply
+text: Once a person has replied, send them no automatic follow-up. The conversation agent takes over.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: the owner, 25 December 2026
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

@@ -17,6 +17,7 @@ def queue(gateway, who="a", occurrence="first", run_id="run-1"):
     return gateway.enqueue(run_id, f"prospect:{who}", "send_message", occurrence, "mail_send", {"body": "hi"})
 
 
+@pytest.mark.rule("R10")
 def test_no_world_write_after_stop(door, gateway, world):
     door.start_session(start_args())
     gateway.send(queue(gateway, "a"))
@@ -38,6 +39,7 @@ def test_stop_survives_a_restart(db, door, gateway, world):
     assert world.calls == []
 
 
+@pytest.mark.rule("R10")
 def test_writers_racing_a_stop_start_nothing_once_stop_has_answered(door, gateway, world):
     door.start_session(start_args())
     keys = [queue(gateway, str(n)) for n in range(40)]
@@ -121,7 +123,7 @@ def test_a_write_cut_off_by_a_crash_becomes_uncertain(db, door, gateway):
 
 def test_only_the_gateway_and_the_relay_can_reach_the_network():
     """The interim 'switched off, still sending' failure was a second path around the gate."""
-    network = {"mcp_client", "urllib", "http", "socket", "requests", "httpx", "smtplib", "aiohttp", "subprocess"}
+    network = {"mcp_client", "urllib", "http", "socket", "requests", "httpx", "smtplib", "aiohttp", "urllib3", "subprocess"}
     users = set()
     for path in PACKAGE.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):

@@ -1,0 +1,15 @@
+id: R19
+version: 1
+title: One person per company at a time
+text: Write to one person at a company at a time, unless someone there refers us to another.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  max_open_per_company: 1
+source: the owner, 25 December 2026
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

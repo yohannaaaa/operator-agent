@@ -1,15 +1,16 @@
 id: R03
-version: 1
+version: 2
 title: Leave time between messages
-text: Follow up only after 3 days without an answer.
+text: Follow up only after 3 days without an answer, counted in the market's virtual time.
 owner: yohanna
 scope:
   type: business
 tier: never
 params:
   min_days_between: 3
+  clock: virtual
 source: docs/interim/world.yaml (followup-scheduler)
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
-  reason: first version
+  reason: count in virtual time
