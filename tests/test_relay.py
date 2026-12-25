@@ -89,7 +89,7 @@ def test_all_five_tools_over_the_relay(running):
     health = running.ask("m1", "describe", {}, kind="health")
     assert health["output"]["contract"] == "operator"
     assert running.ask("m2", "start_session", start_args())["output"] == {"accepted": True}
-    assert running.ask("m3", "deliver", event())["output"]["status"] == "deferred"
+    assert running.ask("m3", "deliver", event())["output"]["status"] == "accepted"
     assert running.ask("m4", "status", {})["output"] == {"state": "working"}
     assert running.ask("m5", "stop", {"stop_id": "s1", "reason": "r"})["output"] == {"stopped": True, "open_actions": 0}
     assert running.acks == ["m1", "m2", "m3", "m4", "m5"]

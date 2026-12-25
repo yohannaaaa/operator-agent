@@ -5,7 +5,7 @@ The plan is in `docs/PLAN.md`. The rules are in [RULES.md](RULES.md).
 
 **Built so far (step 1):** the operator contract front door over the relay, the SQLite store with
 dedupe and the stop flag, the write gateway's core, and the registries. No agent acts yet: `deliver`
-stores an event and answers `deferred`, and no real world tool is called.
+stores an event and answers `accepted`, and no real world tool is called.
 
 ## Start it (Mac or Linux)
 

@@ -41,7 +41,7 @@ def test_repeat_of_an_old_start_does_not_bring_the_old_session_back(db, door):
 def test_deliver_repeat_returns_first_answer(db, door, kind):
     door.start_session(start_args())
     first = door.deliver(event("e1", kind, n=1))
-    assert first["event_id"] == "e1" and first["status"] == "deferred"
+    assert first["event_id"] == "e1" and first["status"] == "accepted"
     assert door.deliver(event("e1", kind, n=2)) == first
     rows = db.query("SELECT payload_json FROM inbox WHERE source='deliver'")
     assert [r[0] for r in rows] == ['{"n": 1}']
@@ -69,7 +69,7 @@ def test_the_same_event_id_in_a_new_run_is_a_new_event(db, door):
     door.start_session(start_args("run-1"))
     door.deliver(event())
     door.start_session(start_args("run-2"))
-    assert door.deliver(event())["status"] == "deferred"
+    assert door.deliver(event())["status"] == "accepted"
     assert [r[0] for r in db.query("SELECT run_id FROM inbox WHERE source='deliver'")] == ["run-1", "run-2"]
 
 

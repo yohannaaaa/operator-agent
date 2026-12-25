@@ -105,7 +105,8 @@ class FrontDoor:
             elif kind not in EVENT_KINDS:
                 summary = "unknown event kind"
             else:
-                status, state, summary = "deferred", "queued", "stored; the agents act on it from the inbox"
+                # Step 2: work inline and answer "handled" when it fits in about 45 s of the 60 s budget.
+                status, state, summary = "accepted", "queued", "stored and queued"
             answer = {"event_id": event_id, "status": status, "summary": summary}
             _record(con, "deliver", run_id, event_id, answer, state=state, kind=kind,
                     virtual_now=args.get("virtual_now"), payload=args.get("payload"))
