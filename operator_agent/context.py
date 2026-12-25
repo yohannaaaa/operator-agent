@@ -86,6 +86,8 @@ def _reply_fields(t: Task):
 
 
 def _offer(t: Task):
+    if not any(p["status"] == "live" for p in t.reg.product.values()):
+        yield "Nothing is on offer right now. Offer nothing, name no product and no price."
     for p in t.reg.product.values():
         if p["status"] != "live":
             continue

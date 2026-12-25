@@ -33,6 +33,7 @@ from .team import Team
 INLINE_S = 45.0       # how long `deliver` waits for the work, inside its 60 s
 MAX_ATTEMPTS = 3
 RETRY_S = 5.0
+NOTHING_ON_OFFER = "nothing is on offer, so nobody is written to first"
 AT_ONCE = 3           # people worked on side by side in one tick
 WORKERS = 16          # lanes at work at the same time
 
@@ -388,6 +389,7 @@ class Router:
         refused = self.db.query("SELECT reason FROM escalations WHERE run_id=? AND subject=? AND kind='escalation'", (run_id, source))
         if refused and not changed:  # we do not know what is in force now, so nothing is sent
             raise RuntimeError(f"nothing in the owner's change could be loaded: {refused[0][0]}"[:300])
+        self.brief.close_offer(run_id)
         return f"owner change loaded: {changed} entries" if changed else "read; it changes nothing that we keep"
 
     def _take_in_mail(self, run_id: str, event_id: str, payload: dict):
@@ -540,6 +542,8 @@ class Router:
     def _follow_up(self, run_id: str, event_id: str, problems: list[str]) -> str:
         """A follow-up to everyone who has been silent long enough, in virtual time and within the limits."""
         reg, due = RunRegistry(self.db, run_id).current(), []
+        if not policy.on_offer(reg):
+            return ""
         for p in self.db.query("SELECT id FROM prospects WHERE run_id=? AND state='contacted' AND opted_out=0 ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])
             n = 1 + sum(m["kind"] == "follow_up" for m in view.messages())
@@ -565,6 +569,8 @@ class Router:
                 self._waiting_for_team[run_id] = True
                 return "first messages wait for the answers of the owner's people"
         reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
+        if not policy.on_offer(reg):
+            return NOTHING_ON_OFFER
         results = self._unfinished(run_id, event_id, problems)
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
         usable = [c for c in order if self.gateway.can_send(run_id, c)]

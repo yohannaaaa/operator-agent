@@ -30,7 +30,7 @@ from .render import citations, commitments, is_approved, template_text
 from .rules import enforces
 
 AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
-MAX_TRIES = 2
+MAX_TRIES = 3
 
 
 class State(TypedDict, total=False):
@@ -138,11 +138,17 @@ class MessageFlow:
                          s["reply_to"], json.dumps(output), json.dumps(ctx.fact_ids), now_iso()))
         s = {**s, "draft_id": draft_id}
         update = {"draft_id": draft_id, "tries": tries, "approval_id": ""}
-        if output["next"] == "send":
+        if output["next"] in ("send", "send_and_hand_to_owner"):
             return Command(goto="decide", update=update)
         if output["next"] == "no_reply":
             self._settle(s, "no_reply_needed", output.get("reason") or "the agent gave no reason")
             end = self._end(s, "blocked", "no answer is needed")
+        elif s["kind"] == "reply" and tries == 1:
+            # The person would hear nothing. One more try at the truthful answer that goes with a hand-over.
+            again = self._again(s, "blocked", "you chose hand_to_owner, so the person would get no answer at all. Say truthfully what we do not do or"
+                                " cannot say yet, and that the owner takes it from here, with send_and_hand_to_owner. Choose hand_to_owner again only"
+                                " when no truthful sentence can be sent")
+            return Command(goto="draft", update={**update, **again.update})
         else:
             end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
         return Command(goto=END, update={**update, **end.update})
@@ -274,6 +280,10 @@ class MessageFlow:
                 raise
             return self._hand_over(s, view, f"the world refused our message: {e}")
         view.record_sent(draft, s["subject"], s["body"], commitments(draft["output"], reg))
+        if draft["output"]["next"] == "send_and_hand_to_owner":
+            escalate(self.db, s["run_id"], view.subject, draft["output"]["reason"])
+            view.set_state("handed_to_owner")
+            return Command(goto=END, update={"outcome": f"answered, and handed to the owner: {draft['output']['reason']}"})
         if s["kind"] != "reply":
             escalate(self.db, s["run_id"], view.subject, f"sent a {s['kind'].replace('_', '-')} message", kind="notice")
         return Command(goto=END, update={"outcome": "sent"})

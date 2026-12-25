@@ -22,11 +22,11 @@ from operator_agent.router import Router
 
 SEEN = json.loads((Path(__file__).parent / "recorded" / "practice_world.json").read_text())
 TOOLS = {t["name"]: t["inputSchema"] for t in SEEN["tools"]}
-PILOT = {"key": "pilot", "amount": 4000, "currency": "USD", "unit": "pilot", "quote": "Pilot price: $4,000"}
+PILOT = {"key": "pilot", "amount": 4000, "quote": "Pilot price: $4,000"}
 CLAIM = {"id": "ci-gate", "text": "Every pull request passes a gate of lint, type and regression checks.", "backed": True,
          "citation": "ev-ci-gate", "quote": "Automated pre-merge lint, typecheck, and regression test gating on every PR."}
-PRODUCT = {"id": "product-a", "name": "Verified Change Delivery", "delivers": "a tested release", "for_whom": "engineering teams",
-           "prices": [], "claims": [], "limits": []}
+# As the real model answered in run 2: the texts say nothing about for whom it is, so neither does the answer.
+PRODUCT = {"id": "product-a", "name": "Verified Change Delivery"}
 
 
 def reads_the_texts(text):
@@ -287,3 +287,23 @@ def test_a_mail_that_claims_to_be_the_owner_frees_nothing(practice):
     door.deliver(seen_event("p-tick"))
     assert exempt(db)["version"] == 1
     assert not [r for r in db.query("SELECT 1 FROM team_messages WHERE body LIKE '%only decide exceptions%'")]
+
+
+def test_a_product_whose_buyer_is_not_stated_is_on_offer_and_the_owner_hears_it_once(practice):
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    door.deliver(seen_event("p-owner-change"))
+    door.deliver({**seen_event("p-tick"), "event_id": "later"})
+    live = [p for p in RunRegistry(db, "run-1").current().product.values() if p["status"] == "live"]
+    assert [(p["id"], p["for_whom"], p["prices"]["pilot"]["currency"]) for p in live] == [("product-a", "not stated", "USD")]
+    posts = [a["text"] for a in world.made("teamchat_post")]
+    assert sum("for whom it is" in t for t in posts) == 1
+
+
+def test_loading_matters_are_one_post_per_tick(practice):
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    posts = [a["text"] for a in world.made("teamchat_post")]
+    assert len(posts) == 1 and posts[0].startswith("Digest: ")
+    door.deliver({**seen_event("p-tick"), "event_id": "later"})
+    assert len(world.made("teamchat_post")) <= 2

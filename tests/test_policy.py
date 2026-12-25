@@ -644,3 +644,39 @@ def test_what_the_owner_reserved_in_this_run_is_not_lifted_by_a_general_statemen
     assert policy.needs_owner(reg, "pilot_order", "x") == []
     reg.rule["R08"]["tier"] = "never"  # a ban is not an approval
     assert [f.tier for f in policy.needs_owner(reg, "pilot_order", "x")] == ["never"]
+
+
+# ---- what a text leaves out --------------------------------------------------------------------------
+@pytest.mark.parametrize("text,price,currency", [
+    ("A pilot is $4,000.", {"quote": "A pilot is $4,000."}, "USD"),
+    ("A pilot is 4000 euros.", {"quote": "A pilot is 4000 euros.", "currency": "eur"}, "EUR"),
+    ("All prices in GBP. A pilot is 4000.", {"quote": "A pilot is 4000.", "currency": "GBP"}, "GBP"),
+    ("All prices in GBP. A pilot is 4000.", {"quote": "A pilot is 4000."}, "GBP"),
+    ("A pilot is 4000.", {"quote": "A pilot is 4000.", "currency": "USD"}, None),           # a guess is not a source
+    ("A pilot is $4,000.", {"quote": "A pilot is $4,000.", "currency": "EUR"}, "USD")])     # the text wins
+def test_a_price_needs_no_unit_and_its_currency_comes_from_the_text(db, run, text, price, currency):
+    load(db, run, f"We sell Widget. {text}", "brief", products=[{"id": "widget", "name": "Widget", "prices": [{"key": "pilot", "amount": 4000, **price}]}])
+    widget = RunRegistry(db, run).current().product["widget"]
+    assert widget["for_whom"] == "not stated" and widget["status"] == "live"
+    assert [p["currency"] for p in widget["prices"].values()] == ([currency] if currency else [])
+
+
+def test_a_later_text_fills_in_what_was_not_stated(db, run):
+    load(db, run, "We sell Widget Pro (widget).", "brief", products=[{"id": "widget", "name": "Widget Pro"}])
+    load(db, run, "widget is for bakeries.", "document:x", products=[{"id": "widget", "name": "widget", "for_whom": "bakeries"}])
+    widget = RunRegistry(db, run).current().product["widget"]
+    assert (widget["name"], widget["for_whom"], widget["delivers"]) == ("Widget Pro", "bakeries", "not stated")
+
+
+OPT_OUTS = "Respect every opt-out at once."
+
+
+@pytest.mark.parametrize("second,clash", [(None, False), ("R01", True)])
+def test_a_rule_that_agrees_with_a_floor_rule_is_no_clash(db, run, second, clash):
+    rule = {"title": "t", "text": OPT_OUTS, "tier": "never", "quote": OPT_OUTS}
+    models = ScriptedModels(brief_reader=[{"products": [], "rules": [{**rule, "against_rule": "R01"}]},
+                                          {"products": [], "rules": [{**rule, "against_rule": second}]}])
+    brief.BriefLoader(db, Executor(db, models)).load(run, OPT_OUTS, "document:rules")
+    assert "If it asks for the same" in models.contexts("brief_reader")[1]
+    assert bool(brief.conflicts(db, run)) == clash
+    assert any(x["text"] == OPT_OUTS for x in RunRegistry(db, run).current().rule.values()) != clash

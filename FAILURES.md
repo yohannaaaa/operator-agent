@@ -7,10 +7,10 @@ Newest first. The reports in `docs/reports/` have the details.
 | Tests, part A | A whole brief was refused over a hyphen in an id | The answer schema was stricter than it needed to be | Code puts names in our form |
 | Review, part A | An answer the world refused was dropped in silence | The flow ended without an outcome | It is a hand-over with its reason |
 | Review, part A | A cut-off model answer could pass as a whole one | The finish reason was not read | It is read first, and the call repeated with more room |
-| Practice run 2 | No product of the market was loaded | The loader refused a product without "for whom" | Open: part B |
-| Practice run 2 | Our own products stayed on offer | They were paused only when a market product was loaded | Open: part B |
-| Practice run 2 | A prospect was handed over and got no answer | The agent could do one or the other | Open: part B |
+| Practice run 2 | No product of the market was loaded | The loader refused a product without "for whom" | Fixed in part B; not yet seen in a live run |
+| Practice run 2 | Our own products stayed on offer | They were paused only when a market product was loaded | Fixed in part B; not yet seen in a live run |
+| Practice run 2 | A prospect was handed over and got no answer | The agent could do one or the other | Fixed in part B; not yet seen in a live run |
 | Practice run 2 | An event was answered before the CRM was written | The report ran after the event was marked done | The CRM comes first; if it fails, the event is not handled |
 | Practice run 2 | The owner got a post for every loading matter | Each matter was one post | One digest per tick; prospect matters go separately |
-| Practice run 2 | Two of the owner's rules were read as against floor rules they agree with | A model's word was taken for it | Open: part B |
+| Practice run 2 | Two of the owner's rules were read as against floor rules they agree with | A model's word was taken for it | Fixed in part B; not yet seen in a live run |
 | Practice runs 1 and 2 | Nothing was sent to anyone | No bindings in run 1; no product in run 2 | Open until a third run shows it |

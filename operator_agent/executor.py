@@ -46,9 +46,10 @@ OUTPUTS = {
         "allOf": [_when("next", "send", template_id=FILLED, slots={"type": "object", "minProperties": 1}),
                   _when("next", "hand_to_owner", reason=FILLED)]},
     "message": {**_object(
-        ["next", "commitments"], next={"enum": ["send", "hand_to_owner", "no_reply"]}, subject=_TEXT, body=_TEXT,
+        ["next", "commitments"], next={"enum": ["send", "send_and_hand_to_owner", "hand_to_owner", "no_reply"]}, subject=_TEXT, body=_TEXT,
         commitments=COMMITMENTS, discount={"type": ["string", "null"]}, **REASON),
-        "allOf": [_when("next", "send", body=FILLED), _when("next", "hand_to_owner", reason=FILLED),
+        "allOf": [_when("next", "send", body=FILLED), _when("next", "send_and_hand_to_owner", body=FILLED, reason=FILLED),
+                  _when("next", "hand_to_owner", reason=FILLED),
                   _when("next", "no_reply", reason=FILLED)]},
     "business_changes": _object(
         ["products", "rules"],
@@ -57,8 +58,7 @@ OUTPUTS = {
             ["id", "name"],  # what is left out counts as empty, and names are put in our form: brief.py
             id=FILLED, name=_TEXT, delivers=_TEXT, for_whom=_TEXT, limits=_TEXTS,
             prices={"type": "array", "items": _object(
-                ["key", "amount", "currency", "unit", "quote"], key=FILLED,
-                amount={"type": "number", "minimum": 0}, currency={"type": "string", "pattern": "^[A-Z]{3}$"},
+                ["key", "amount", "quote"], key=FILLED, amount={"type": "number", "minimum": 0}, currency=_TEXT,
                 unit=_TEXT, terms=_TEXT, quote=_TEXT)},
             claims={"type": "array", "items": _object(
                 ["id", "text", "quote", "backed"], id=FILLED, text=_TEXT, quote=_TEXT,

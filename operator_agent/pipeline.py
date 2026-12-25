@@ -251,7 +251,9 @@ class ProspectView:
                             " VALUES (?,?,?,?,?,?)", (self.run_id, self.id, draft["id"], n, c["text"], c.get("due")))
             con.execute("UPDATE drafts SET state='sent' WHERE id=?", (draft["id"],))
             if draft["kind"] == "reply" and draft["reply_to"]:
-                _settle(con, self.run_id, draft["reply_to"], self.id, "replied", f"by message {draft['id']}")
+                over = draft.get("output", {}).get("next") == "send_and_hand_to_owner"
+                _settle(con, self.run_id, draft["reply_to"], self.id, "handed_over" if over else "replied",
+                        f"answered by message {draft['id']}" + (f", and handed over: {draft['output']['reason']}" if over else ""))
             con.execute("UPDATE prospects SET state='contacted' WHERE run_id=? AND id=? AND state='new'",
                         (self.run_id, self.id))
 

@@ -317,6 +317,10 @@ CHECKS = [opted_out, audience, follow_up_limits, one_person_per_company, one_cha
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises]
 
 
+def on_offer(reg: Registry) -> bool:
+    return any(p["status"] == "live" for p in reg.product.values())
+
+
 def may_start(db: Database, view: ProspectView, reg: Registry) -> bool:
     """Whether a first message is allowed at all, asked before a model writes one."""
     if db.query("SELECT 1 FROM drafts WHERE run_id=? AND prospect_id=?", (view.run_id, view.id)):

@@ -24,8 +24,10 @@ from .executor import Executor
 from .pipeline import escalate
 from .policy import TIERS
 from .registry import FloorRuleError, RegistryError, RunRegistry
+from .render import SYMBOLS
 from .rules import FLOOR, enforces
 
+NOT_STATED = "not stated"  # what an entry says where the market's texts say nothing
 PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
 CITED_WITHIN = 600        # characters between a claim's quote and the catalogue entry it cites
 STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days": min, "max_open_per_company": min}
@@ -129,6 +131,28 @@ def _audience(given: dict, quote: str) -> list[dict]:
     return out
 
 
+def _floor(rule: dict) -> str | None:
+    """The floor rule that a model says this one changes or goes against."""
+    return next(iter({rule.get("changes_rule"), rule.get("against_rule")} & FLOOR), None)
+
+
+def _currency(price: dict, flat: str, others: dict) -> str | None:
+    """As the text gives it: by its code or sign in the quote, else the one currency of the product's other prices or
+    of the whole text. Never a guess of the model's alone."""
+    def named(text: str) -> set[str]:
+        signs = {code for code, sign in SYMBOLS.items() if sign in text}
+        signs |= {code for word, code in (("euro", "EUR"), ("dollar", "USD"), ("pounds?(?: sterling)?", "GBP")) if re.search(rf"\b{word}s?\b", text, re.I)}
+        return signs | {c for c in ("EUR", "USD", "GBP", "CHF", "SEK", "NOK", "DKK", "CAD", "AUD") if re.search(rf"\b{c}\b", text, re.I)}
+
+    given = (price.get("currency") or "").strip().upper()
+    for found in (named(price["quote"]), {p["currency"] for p in others.values()}, named(flat)):
+        if given in found:
+            return given
+        if len(found) == 1:
+            return next(iter(found))
+    return given if re.fullmatch(r"[A-Z]{3}", given) and re.search(rf"\b{given}\b", flat, re.I) else None
+
+
 def parts(text: str) -> list[str]:
     out = [""]
     for paragraph in re.split(r"(?<=\n)\s*\n", text):
@@ -180,13 +204,21 @@ class BriefLoader:
         return sum(self._load_part(run_id, part, source) for part in parts(text) if part.strip())
 
     def close_offer(self, run_id: str) -> None:
-        """What the market's texts name is for sale in this run; our other products are paused."""
+        """Only what the market's texts name is for sale in this run. When they name nothing we could load,
+        nothing is. What the texts leave out about a product is on the owner's list, once."""
         runreg = RunRegistry(self.db, run_id)
         live = [p for p in runreg.current().product.values() if p["status"] == "live"]
-        if any(p["lineage"].get("run_id") for p in live):
-            for p in live:
-                if not p["lineage"].get("run_id"):
-                    runreg.add("product", {**p, "status": "paused"}, "brief")
+        for p in live:
+            if not p["lineage"].get("run_id"):
+                runreg.add("product", {**p, "status": "paused"}, "brief")
+        ours = [p for p in live if p["lineage"].get("run_id")]
+        if not ours:
+            escalate(self.db, run_id, "offer", "no product of this market could be loaded, so nothing is offered to anyone")
+        gaps = [f"{p['id']}: {', '.join(missing)}" for p in ours if (missing := [
+            what for what, there in (("what it delivers", p["delivers"] != NOT_STATED), ("for whom it is", p["for_whom"] != NOT_STATED),
+                                     ("its price", p["prices"])) if not there])]
+        if gaps:
+            escalate(self.db, run_id, "offer", f"your texts do not state, for {'; '.join(gaps)}. We say so when asked.", kind="notice")
 
     def _read(self, run_id: str, agent: dict, task: Task, source: str) -> dict:
         answer, _ = self.executor.run(run_id, agent, task, trigger=source)
@@ -200,13 +232,21 @@ class BriefLoader:
         agent = reg.agent["brief-reader"]
         answer = self._read(run_id, agent, Task(reg, text=text), source)
         wrong, missed = _misquoted(answer, flat), _unlisted(answer, text)
-        if wrong or missed:  # one more try, so nothing is lost over a slip
-            feedback = (f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n" if wrong else "")
+        clashes = [(r, floor) for r in answer["rules"] if (floor := _floor(r))]
+        if wrong or missed or clashes:  # one more try, so nothing is lost over a slip
+            feedback = "".join(f"You said this goes against {floor}: {json.dumps(r['quote'])[:200]}\n{floor} says: {reg.rule[floor]['text']}\n"
+                               "Does following the sentence break the rule? If it asks for the same, or for something stricter, leave against_rule and changes_rule out.\n"
+                               for r, floor in clashes)
+            feedback += (f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n" if wrong else "")
             if missed:
                 feedback += (f"Your last answer left out these numbered entries: {', '.join(missed[:40])}. List each one that is about"
                              " what a product has been shown to do as a claim of that product, with its citation, and with"
                              " backed false when it is withdrawn, out of date or unproven.")
             again = self._read(run_id, agent, Task(reg, text=text, feedback=feedback), source)
+            for r, _ in clashes:  # a clash counts when it is seen twice; the floor holds in the code either way
+                if any(_flat(x["quote"]) and (_flat(x["quote"]) in _flat(r["quote"]) or _flat(r["quote"]) in _flat(x["quote"]))
+                       and not _floor(x) for x in again["rules"]):
+                    r.update(against_rule=None, changes_rule=None)
             answer = _merged(answer, again, flat)
             missed = _unlisted(answer, text)
             if missed:
@@ -267,8 +307,12 @@ class BriefLoader:
             if float(price["amount"]) not in _numbers(price["quote"]):
                 escalate(self.db, run_id, source, f"{what}: the amount is not in its quote, so it was not loaded")
                 continue
-            prices[price["key"]] = {"amount_cents": round(price["amount"] * 100), "currency": price["currency"],
-                                    "unit": price["unit"], "terms": price.get("terms", ""), "quote": price["quote"]}
+            currency = _currency(price, flat, prices)
+            if not currency:
+                escalate(self.db, run_id, source, f"{what}: the text does not say in which currency, so it was not loaded")
+                continue
+            prices[price["key"]] = {"amount_cents": round(price["amount"] * 100), "currency": currency,
+                                    "unit": price.get("unit") or price["key"].replace("_", " "), "terms": price.get("terms", ""), "quote": price["quote"]}
         for c in p["claims"]:
             if backed(c, f"the claim {p['id']}/{c['id']}"):
                 # A document of the catalogue may itself be the entry.
@@ -281,11 +325,10 @@ class BriefLoader:
         if named and quoted(named, f"the delivery channel of {p['id']}"):
             kind = re.sub(r"[^a-z0-9]+", "_", named["channel"].lower()).strip("_")
             channel = {"kind": kind or "not_named", "quote": named["quote"]}
-        delivers, for_whom = (p[k] or (known or {}).get(k, "") for k in ("delivers", "for_whom"))
-        if not delivers or not for_whom:
-            escalate(self.db, run_id, source, f"product {p['id']}: the text does not say what it delivers or for whom,"
-                                              " so it was not loaded")
-            return 0
+        # What a text leaves out never costs the product or its price. close_offer tells the owner.
+        delivers, for_whom = (p[k].strip() or (known or {}).get(k) or NOT_STATED for k in ("delivers", "for_whom"))
+        if old and _short_name(p["name"]) == _short_name(p["id"]):
+            p["name"] = old["name"]  # this text only used the id
         entry = {"version": 1, "id": p["id"], "status": "live", "owner": owner_id, "name": p["name"],
                  "delivers": delivers, "for_whom": for_whom, "fit_signs": [for_whom], "prices": prices,
                  "approved_discounts": [], "claims": list(claims.values()), "delivery_channel": channel,
@@ -295,7 +338,7 @@ class BriefLoader:
 
     def _rule(self, runreg: RunRegistry, run_id: str, r: dict, owner_id: str, source: str, flat: str) -> int:
         reg, target, colleague = runreg.current(), r.get("changes_rule"), _colleague(source)
-        for floor in {target, r.get("against_rule")} & FLOOR:
+        if floor := _floor(r):
             escalate(self.db, run_id, source if colleague else "brief",
                      f"{source} says '{r['quote']}', which goes against floor rule {floor}", rule_id=floor)
             return 0

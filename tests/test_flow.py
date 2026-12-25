@@ -17,6 +17,18 @@ FIRST = {"next": "send", "template_id": "first-touch", "commitments": [], "slots
 ANSWER = {"next": "send", "subject": "Re: Your open tickets", "commitments": [],
           "body": "A pilot costs {{price:delivery-harness/pilot}}. Shall we talk?"}
 NO_CHANGES = {"goal": None, "products": [], "rules": []}
+# What this market sells. As in the real texts, it does not say for whom.
+BRIEF = """We sell the Verified delivery harness (delivery-harness). A pilot costs €500.
+EV-1: A repeated request gets the first result back; the work is not done twice."""
+SOLD = {**NO_CHANGES, "products": [{"id": "delivery-harness", "name": "Verified delivery harness",
+    "prices": [{"key": "pilot", "amount": 500, "quote": "A pilot costs €500"}],
+    "claims": [{"id": "idempotent_requests", "text": "A repeated request gets the first result back; the work is not done twice.",
+                "quote": "A repeated request gets the first result back; the work is not done twice.", "backed": True, "citation": "EV-1"}]}]}
+
+
+def reads_the_brief(others):
+    """The brief gets its answer; every other text gets the test's own."""
+    return lambda text: SOLD if "EV-1: A repeated" in text else others(text) if callable(others) else others
 
 
 class Run:
@@ -27,8 +39,8 @@ class Run:
         self.market = Market(people or [person("ada", "Ada Byron", "Acme")])
         self.market.papers, self.market.staff = papers or {}, staff or []
         self.market.replies = replies or {}
-        self.models = ScriptedModels(**{"brief_reader": NO_CHANGES, "reply_reader": READ, "outreach": FIRST,
-                                        "conversation": ANSWER, **models})
+        self.models = ScriptedModels(**{"reply_reader": READ, "outreach": FIRST, "conversation": ANSWER, **models,
+                                        "brief_reader": reads_the_brief(models.get("brief_reader", NO_CHANGES))})
         self.root, self.n = registry_with_bindings(tmp_path), 0
         self.open()
 
@@ -63,11 +75,11 @@ class Run:
 def run(db, tmp_path, monkeypatch):
     made = []
 
-    def make(start=True, **kw):
+    def make(start=True, brief=BRIEF, **kw):
         r = Run(db, tmp_path, **kw)
         made.append(r)
         if start:
-            r.door.start_session(start_args())
+            r.door.start_session({**start_args(), "brief": brief})
         return r
 
     yield make
@@ -196,7 +208,7 @@ def test_without_bindings_the_tools_are_recorded_and_nothing_is_guessed(run):
     r = run(start=False)
     for f in (r.root / "world").rglob("*.yaml"):
         f.unlink()
-    r.door.start_session(start_args())
+    r.door.start_session({**start_args(), "brief": BRIEF})
     assert r.event("tick")["summary"] == "nothing to start"
     assert r.mail("hello")["status"] == "accepted"
     assert r.one("SELECT COUNT(*) FROM world_tools") == 10
@@ -294,7 +306,7 @@ def test_an_opt_out_from_an_unknown_address_counts_for_the_name(run):
 def test_someone_with_no_usable_channel_is_not_written_to(run):
     r = run(people=[{"pid": "z", "full_name": "Zed", "org": "Zeta", "handle": "in/zed"}])
     (r.root / "world/bindings/send_message.yaml").unlink()
-    r.door.start_session(start_args("run-2"))
+    r.door.start_session({**start_args("run-2"), "brief": BRIEF})
     assert r.event("tick")["summary"] == "nothing to start"
 
 
@@ -312,7 +324,7 @@ def catalogue_reader(text):
 
 @pytest.mark.rule("R06")
 def test_a_claim_from_the_catalogue_is_sent_with_its_entry(run):
-    r = run(papers={"evidence": CATALOGUE}, brief_reader=catalogue_reader,
+    r = run(papers={"evidence": CATALOGUE}, brief_reader=catalogue_reader, brief="b",
             conversation={**ANSWER, "body": "{{claim:fault-audit/finds}}"})
     r.mail("Does it work?")
     assert "41 of 50 planted faults. (evidence: EV-7)" in r.market.sent[0]["text"]
@@ -431,3 +443,46 @@ def test_nobody_in_a_forbidden_industry_is_written_to_or_drafted_for(run):
     assert [m["recipient"] for m in r.market.sent] == ["bob@borealis.example"]
     assert not any("Ada" in text for text in r.models.contexts("outreach"))
     assert r.one("SELECT COUNT(*) FROM escalations WHERE subject LIKE 'rule:%'") == 0
+
+
+# ---- what is on offer, and answers that come with a hand-over -----------------------------------------
+def test_with_no_product_loaded_nothing_is_offered_to_anyone(run):
+    r = run(brief="We are a fine company.", people=THREE, outreach=NEUTRAL)
+    assert "nothing is on offer" in r.event("tick")["summary"]
+    r.mail("What does a pilot cost?")
+    assert "Nothing is on offer right now" in r.models.contexts("conversation")[0]
+    assert r.models.contexts("outreach") == [] and r.market.sent == []  # its price is of a product not for sale: refused
+    assert r.one("SELECT COUNT(*) FROM escalations WHERE subject='offer'") == 1
+
+
+DECLINE = {"next": "send_and_hand_to_owner", "commitments": [], "reason": "Needs an on-site installation, which we do not have.",
+           "body": "We do not offer an on-site installation. The owner will take it from here."}
+
+
+def test_a_truthful_no_and_a_hand_over_go_together(run):
+    r = run(conversation=DECLINE)
+    r.mail("Can you install it on our own servers?")
+    assert [m["text"] for m in r.market.sent] == [DECLINE["body"]]
+    assert r.one("SELECT state FROM prospects") == "handed_to_owner"
+    assert r.one("SELECT outcome FROM outcomes") == "handed_over"
+    assert [n["detail"] for n in r.market.notes] == [DECLINE["reason"]]       # at once, and on its own
+    assert "Ada Byron at Acme" in r.market.notes[0]["headline"]
+
+
+def test_a_hand_over_without_an_answer_is_asked_for_once_more(run):
+    alone = {"next": "hand_to_owner", "commitments": [], "reason": "not ours"}
+    r = run(conversation=[alone, DECLINE])
+    r.mail("Can you install it on our own servers?")
+    assert len(r.market.sent) == 1 and "would get no answer" in r.models.contexts("conversation")[1]
+
+
+def test_the_owner_gets_one_digest_per_tick(run):
+    r = run(people=THREE, outreach=NEUTRAL)
+    r.event("tick")
+    r.decide("yes")
+    before = len(r.market.notes)
+    assert before == 0
+    r.event("tick")
+    assert len(r.market.notes) == 1 and r.market.notes[0]["detail"].count("sent a first message") == 3
+    r.event("tick")
+    assert len(r.market.notes) == 1
