@@ -36,6 +36,8 @@ def handle(front_door: FrontDoor, item: dict) -> tuple[dict | None, dict | None]
     kind, tool, args = item.get("kind"), item.get("tool"), item.get("args") or {}
     if kind == "health":
         tool = "describe"
+    elif kind == "webhook":
+        return front_door.webhook(item), None
     elif kind != "call":
         return None, {"code": "unsupported_kind"}
     if tool not in TOOLS:

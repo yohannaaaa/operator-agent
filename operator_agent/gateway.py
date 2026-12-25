@@ -19,10 +19,14 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import sqlite3
+import string
 import threading
 import time
 from typing import Callable
+
+import jsonschema
 
 from .db import Database
 from .log import log, now_iso
@@ -39,17 +43,21 @@ OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 # intent -> (is it a write, our fields going in, our fields coming out). '?' marks an optional field.
 # A binding may also be for one channel only: send_message.<channel> is used before send_message.
 INTENTS = {
-    "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact", "attribute?"}),  # contact.<channel>, attribute.<field>
-    "list_companies": (False, set(), {"name", "attribute"}),
-    "send_message": (True, {"channel", "to", "subject?", "body"}, set()),
-    "request_approval": (True, {"title", "body"}, {"approval_id"}),
+    "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact?", "attribute?"}),
+    "list_companies": (False, set(), {"name", "lead_id?", "attribute?"}),
+    "list_contacts": (False, set(), {"person", "channel", "address"}),
+    "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
+    "list_approval_channels": (False, set(), {"id", "channel"}),  # where the owner decides
+    "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
+    "request_approval": (True, {"title", "body", "approval_channel?"}, {"approval_id"}),
     "get_approval": (False, {"approval_id"}, {"decision", "note?"}),
-    "tell_owner": (True, {"title", "body"}, set()),
+    "tell_owner": (True, {"title", "body", "approval_channel?"}, set()),
+    "set_stage": (True, {"lead_id", "stage", "reason"}, set()),
+    "record_opt_out": (True, {"person", "reason"}, set()),
     "list_documents": (False, set(), {"id"}),
     "read_document": (False, {"document_id"}, {"text"}),
     "list_team": (False, set(), {"id"}),
-    "ask_team": (True, {"to", "body"}, set()),
-    "read_team_chat": (False, set(), {"id", "from", "body"}),
+    "ask_person": (False, {"person", "question"}, {"answer"}),
 }
 
 # (world url, token, tool, args) -> answer
@@ -62,6 +70,10 @@ class WriteRefused(Exception):
     def __init__(self, msg: str, later: bool = False):
         super().__init__(msg)
         self.later = later
+
+
+class Misfit(WriteRefused):
+    """The arguments break the tool's own schema, so the call was not made."""
 
 
 class Unavailable(Exception):
@@ -87,7 +99,9 @@ class McpTransport:
             self._local.client, self._local.where = McpClient(url, token, timeout=WORLD_TIMEOUT_S), (url, token)
         return self._local.client
 
-    def __call__(self, url: str, token: str, tool: str, args: dict) -> dict:
+    def __call__(self, url: str, token: str, tool: str, args: dict, timeout_s: float | None = None) -> dict:
+        if timeout_s:  # a slow tool gets a connection of its own
+            return McpClient(url, token, timeout=timeout_s).call(tool, args)
         return self.client(url, token).call(tool, args)
 
     def tools(self, url: str, token: str) -> list[dict]:
@@ -140,10 +154,28 @@ def dig(data, path: str):
     return data
 
 
-def _fill(mapping: dict, fields: dict) -> dict:
-    """{'their_name': '$our_field' or a constant} -> their arguments. Fields that are None are left out."""
-    out = {k: fields.get(v[1:]) if isinstance(v, str) and v.startswith("$") else v for k, v in mapping.items()}
-    return {k: v for k, v in out.items() if v is not None}
+def _fill(mapping, fields: dict):
+    """Their arguments: '$our_field', '=text with {our_field}' or a constant, at any depth. A field that is
+    None is left out."""
+    if isinstance(mapping, dict):
+        out = {k: _fill(v, fields) for k, v in mapping.items()}
+        return {k: v for k, v in out.items() if v is not None}
+    if isinstance(mapping, str) and mapping.startswith("$"):
+        return fields.get(mapping[1:])
+    if isinstance(mapping, str) and mapping.startswith("="):
+        return mapping[1:].format(**fields)
+    return mapping
+
+
+def _used(mapping) -> set[str]:
+    """Our fields that a binding's arguments use."""
+    if isinstance(mapping, dict):
+        return set().union(*map(_used, mapping.values()))
+    if isinstance(mapping, str) and mapping.startswith("$"):
+        return {mapping[1:]}
+    if isinstance(mapping, str) and mapping.startswith("="):
+        return {name for _, name, _, _ in string.Formatter().parse(mapping[1:]) if name}
+    return set()
 
 
 def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
@@ -158,11 +190,15 @@ def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
     given = set(entry["args"]) | ({entry["key_arg"]} if "key_arg" in entry else set())
     problems = [f"{entry['tool']} has no argument {a}" for a in sorted(given - set(schema.get("properties", {})))]
     problems += [f"{entry['tool']} needs {a}" for a in sorted(set(schema.get("required", [])) - given)]
-    used = {v[1:] for v in entry["args"].values() if isinstance(v, str) and v.startswith("$")}
+    used = _used(entry["args"])
     # A binding for one channel need not say which; a general one that cannot say it would post anywhere.
     needed = {f for f in fields_in if not f.endswith("?")} - ({"channel"} if channel else set())
+    if "from_channel" in used:  # our own channel's id says which channel it is
+        needed -= {"channel"}
     problems += [f"our field {f} is not passed" for f in sorted(needed - used)]
     problems += [f"unknown field {f}" for f in sorted(used - {f.rstrip("?") for f in fields_in})]
+    if intent == "send_message" and not {"to", "person"} & used:
+        problems.append("it does not say to whom")
     read = {f.partition(".")[0] for f in entry.get("result", {})}
     problems += [f"our field {f} is not read" for f in sorted(fields_out - read) if not f.endswith("?")]
     if write and "key_arg" not in entry:
@@ -200,7 +236,8 @@ class WorldGateway:
 
     def can_send(self, run_id: str, channel: str) -> bool:
         try:
-            return bool(self._binding(run_id, "send_message", channel))
+            entry = self._binding(run_id, "send_message", channel)
+            return "from_channel" not in _used(entry["args"]) or bool(self._ours_for(run_id, channel)["from_channel"])
         except Unavailable:
             return False
 
@@ -218,6 +255,13 @@ class WorldGateway:
                     return entry
         raise Unavailable(f"{intent}{f' on {channel}' if channel else ''}: {why}")
 
+    def _ours_for(self, run_id: str, channel: str | None) -> dict:
+        """Our own channels in this world, for the bindings that need them."""
+        found = {r["use"] + "." + r["channel"]: r["id"] for r in
+                 self.db.query("SELECT * FROM our_channels WHERE run_id=? ORDER BY rowid DESC", (run_id,))}
+        return {"from_channel": found.get(f"send.{channel}"),
+                "approval_channel": next((v for k, v in found.items() if k.startswith("approvals.")), None)}
+
     def _door(self, run_id: str) -> tuple[str, str]:
         row = self.db.query("SELECT world_url, operator_token FROM sessions JOIN session_secrets USING (run_id)"
                             " WHERE run_id=?", (run_id,))[0]
@@ -227,14 +271,18 @@ class WorldGateway:
     def read(self, run_id: str, intent: str, **fields):
         """One read. A dict of our fields, or a list of them when the binding names `items`."""
         entry = self._binding(run_id, intent)
+        why = refusal(self.db.query("SELECT * FROM sessions WHERE run_id=?", (run_id,))[0])
+        if why:
+            raise WriteRefused(why)
         url, token = self._door(run_id)
-        answer = self._retry(lambda: self._transport(url, token, entry["tool"], _fill(entry["args"], fields)))
+        slow = {"timeout_s": entry["timeout_s"]} if "timeout_s" in entry else {}
+        answer = self._retry(lambda: self._transport(url, token, entry["tool"], _fill(entry["args"], fields), **slow))
         if "items" not in entry:
             return _ours(entry, answer)
         items = dig(answer, entry["items"])
         if not isinstance(items, list):
             raise McpError(f"{entry['tool']}: no list at '{entry['items']}'")
-        return [_ours(entry, item) for item in items]
+        return [_ours(entry, found) for item in items if (found := _pick(entry, item)) is not None]
 
     # ---- writes ------------------------------------------------------------------------------
     def write(self, run_id: str, about: str, intent: str, occurrence: str, reply_to: str | None = None,
@@ -242,9 +290,14 @@ class WorldGateway:
         """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
         prospect:<id>; it is part of the key. Returns our fields from the answer."""
         entry = self._binding(run_id, intent, fields.get("channel"))
-        args = _fill(entry["args"], fields)
+        for field, names in entry.get("values_in", {}).items():
+            fields[field] = names.get(fields.get(field), fields.get(field))
+        args = _fill(entry["args"], {**self._ours_for(run_id, fields.get("channel")), **fields})
         if "key_arg" in entry:
             args[entry["key_arg"]] = idempotency_key(run_id, about, intent, occurrence)
+        misfit = [e.message[:200] for e in jsonschema.Draft202012Validator(self._tools(run_id)[entry["tool"]]).iter_errors(args)]
+        if misfit:  # too long, say. Never cut: the owner would approve, or a person get, half a text.
+            raise Misfit(f"{entry['tool']} would not take this: {misfit[0]}")
         back = entry.get("read_back")
         request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "read_back": back and {
             "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
@@ -348,6 +401,19 @@ class WorldGateway:
                 if not e.retryable or attempt == TRIES - 1:
                     raise
                 self._pause(attempt)
+
+
+def _pick(entry: dict, item: dict) -> dict | None:
+    """The item with the parts that `patterns` find in its texts, or None when it is not one we want."""
+    for path, pattern in entry.get("where", {}).items():
+        if not any(re.search(pattern, str(dig(item, p) or ""), re.I) for p in path.split("|")):
+            return None
+    for path, pattern in entry.get("patterns", {}).items():
+        found = re.search(pattern, str(dig(item, path) or ""))
+        if not found:
+            return None
+        item = {**item, **found.groupdict()}
+    return item
 
 
 def _ours(entry: dict, item: dict) -> dict:

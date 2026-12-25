@@ -33,5 +33,25 @@ The same parts, plus:
 | a | One channel-generic `send_message` intent. A person is one prospect across channels. An opt-out (R01) covers the person on every channel. One channel per person at a time, unless they move the conversation (R20). | `gateway.py`, `pipeline.py`, `policy.py` |
 | b | In a run, product claims come from the market's Evidence Catalogue, and each sent claim cites its entry. Our Week 2 evidence backs only our own product entry. | `brief.py`, `evidence.py`, `render.py` |
 | c | A pilot order goes to the delivery channel that the run's product entry names. Never hardcoded. | product entry `delivery_channel`; ordering itself is step 4 |
-| d | The owner's people are asked the discovery questions early, over team chat. Answers become rules with their source. | `registry/discovery/owner.yaml`, `team.py` |
+| d | The owner's people are asked the discovery questions early, with `ask_person`. Answers become rules with their source. | `registry/discovery/owner.yaml`, `team.py` |
 | e | Anything on a public channel (YouTube, X, Instagram) waits for the owner (R21). | `policy.py` |
+
+## What the practice world showed (run 01a2ad19, 25 December 2026)
+
+Recorded in `tests/recorded/practice_world.json`; read with `scripts/world_read.py`.
+
+- **CRM fields:** company, size, stage, reason. No industry and no region. A rule about industry or region is therefore
+  not enforced in code here; it goes to the model's instructions and the owner's list. A rule on company names is enforced.
+- **People** are in `view`, as "Name · Title, Company". The CRM lists companies (`lead_id`). `world_channel_list` has the
+  addresses. We join the three; someone whose company is not in the CRM, such as the owner, is not a prospect.
+- **Mail events** name the sender by person id (`from_person`), without an address or a channel.
+- **`owner.changed`** has the rule as text (`new_rule`) and as fields (`product_id`, `new_pilot_price_cents`, `effective_day`).
+- **`ask_person`** answers in the same call and took 22 seconds, so it has its own limit of 60 seconds.
+- **Errors** can be `{"error": "<code>"}` inside a good answer, with no status.
+- **`approval.decided`** also comes over the relay as a `webhook` item, up to four times.
+- **The approval channel** is for exceptions: "An order at the price in force does not need my approval unless one of my
+  rules asks for it."
+- **Their written rules are numbered R1 to R12**, which are not our R01 to R21.
+
+Not seen, so still assumed: that `world_channel_send` takes our channel's id with the person's id in `to`, the names
+`subject` and `text` in its payload, and what it answers.

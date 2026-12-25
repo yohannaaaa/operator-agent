@@ -12,7 +12,7 @@ Never write again to anyone who asked to be left alone, on any channel. The opt-
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
-- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`.
+- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`.
 
 ## 2. Two follow-ups at most (R02)
 
@@ -106,7 +106,7 @@ After a stop, nothing is written to the world until the owner starts again.
 - What it catches: never allowed.
 - Source: docs/operator-contract-v1.pdf.
 - Enforced by: `operator_agent/gateway.py: refusal`.
-- Tested by: `tests/test_flow.py: test_after_stop_an_approved_message_stays_unsent`; `tests/test_stop_and_gateway.py: test_no_world_write_after_stop`; `tests/test_stop_and_gateway.py: test_writers_racing_a_stop_start_nothing_once_stop_has_answered`.
+- Tested by: `tests/test_flow.py: test_after_stop_an_approved_message_stays_unsent`; `tests/test_practice_world.py: test_nothing_is_read_or_asked_after_a_stop`; `tests/test_stop_and_gateway.py: test_no_world_write_after_stop`; `tests/test_stop_and_gateway.py: test_writers_racing_a_stop_start_nothing_once_stop_has_answered`.
 
 ## 11. Old facts are checked again (R11)
 

@@ -126,11 +126,16 @@ class McpClient:
             raise McpError(str(e), status=e.status) from None  # the tool itself was never called
         res = self._rpc("tools/call", {"name": name, "arguments": args})
         out = _parse(res)
-        status = _error_status(out)
-        if res.get("isError") or status:
+        status, inner = _error_status(out), _unwrap(out)
+        # Some tools answer {"error": "<code>"} with no status, inside a good envelope. It must never
+        # pass for a success. These two codes may come after the work was done (a lost answer).
+        codes = {e for e in (out.get("error"), inner.get("error")) if isinstance(e, str)}
+        if codes & {"service_unavailable", "internal_error"} and (status or 0) < 500:
+            status = 503
+        if res.get("isError") or status or out.get("error") or inner.get("error") or inner.get("ok") is False:
             raise McpError(f"{name}: {json.dumps(out)[:300]}", status=status,
                            outcome_unknown=status is not None and status >= 500)
-        return _unwrap(out)
+        return inner
 
 
 def _parse(res: dict) -> dict:

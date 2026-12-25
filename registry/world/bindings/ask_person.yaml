@@ -1,0 +1,13 @@
+id: ask_person
+version: 1
+tool: ask_person
+args:
+  persona_id: $person
+  question: $question
+timeout_s: 60
+result:
+  answer: reply
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

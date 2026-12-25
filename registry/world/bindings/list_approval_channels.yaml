@@ -1,0 +1,17 @@
+id: list_approval_channels
+version: 1
+tool: world_channel_list
+args: {}
+items: channels
+where:
+  owner: ^person:.*owner
+  mode: ^group$
+patterns:
+  kind: ^comms/(?P<channel>[a-z]+)
+result:
+  id: handle
+  channel: channel
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

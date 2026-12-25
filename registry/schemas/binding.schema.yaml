@@ -11,7 +11,7 @@ properties:
   version: {type: integer, minimum: 1}
   tool: {type: string}
   args:
-    description: "Their argument name -> '$our_field', or a constant."
+    description: "Their argument name -> '$our_field', '=text with {our_field}', a constant, or an object of these."
     type: object
   key_arg:
     description: Their argument that takes our idempotency key.
@@ -27,12 +27,25 @@ properties:
       items: {type: string, description: Path to the list in the answer.}
       match: {type: object, description: "Path in an item -> '$our_field'."}
   items: {type: string, description: "For a list: path to it in the answer."}
+  where:
+    description: "For a list: path (or a|b) -> pattern. Only items that match are used."
+    type: object
+    additionalProperties: {type: string}
+  patterns:
+    description: "For a list: path -> pattern with named groups, which become paths of the item."
+    type: object
+    additionalProperties: {type: string}
+  timeout_s: {type: number, exclusiveMinimum: 0, maximum: 60, description: Only for reads that are slow by nature.}
   result:
     description: "Our field -> path in the answer (or in each item)."
     type: object
     additionalProperties: {type: string}
   values:
     description: "Our field -> {their value: our value}."
+    type: object
+    additionalProperties: {type: object}
+  values_in:
+    description: "Our field -> {our value: their value}."
     type: object
     additionalProperties: {type: object}
   lineage: {type: object}

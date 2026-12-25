@@ -1,0 +1,13 @@
+id: list_team
+version: 1
+tool: view
+args: {}
+items: personas
+where:
+  id|role: owner
+result:
+  id: id
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

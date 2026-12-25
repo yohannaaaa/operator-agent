@@ -71,6 +71,12 @@ def commitments(draft: dict, reg: Registry) -> list[dict]:
     return [*draft.get("commitments", []), *({"text": p} for p in template.get("promises", []))]
 
 
+def citations(text: str, reg: Registry) -> list[str]:
+    """The evidence catalogue entries behind the claims in a text."""
+    claims = {(p["id"], c["id"]): c.get("citation") for p in reg.product.values() for c in p["claims"]}
+    return sorted({claims[ref] for ref in refs(text, "claim") if claims.get(ref)})
+
+
 def render(text: str, reg: Registry) -> str:
     def value(match: re.Match) -> str:
         kind, product_id, key = match.groups()

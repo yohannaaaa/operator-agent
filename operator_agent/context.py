@@ -103,8 +103,10 @@ def _offer(t: Task):
 
 
 def _product_names(t: Task):
-    for p in t.reg.product.values():
-        yield f"{p['id']}: {p['name']}"
+    """What this market sells, once its texts have said so; before that, our own products."""
+    ours = [p for p in t.reg.product.values() if not p["lineage"].get("run_id")]
+    for p in [p for p in t.reg.product.values() if p["lineage"].get("run_id") and p["status"] == "live"] or ours:
+        yield f"{p['id']}: {p['name']}" + (f" (prices: {', '.join(p['prices'])})" if p["prices"] else "")
 
 
 def _rules(t: Task):

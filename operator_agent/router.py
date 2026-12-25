@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brief, clock, pipeline, policy
+from . import brief, clock, crm, pipeline, policy
 from .context import ContextError, Task
 from .db import Database
 from .executor import Executor
@@ -53,6 +53,9 @@ class Router:
         self._busy: set[tuple[str, str]] = set()
         self._not_before: dict[tuple[str, str], float] = {}
         self._summaries: dict[tuple[str, str], str] = {}
+        self._asking: set[str] = set()          # runs whose owner's people are being asked
+        self._waiting_for_team: dict[str, bool] = {}
+        self._asking_lock = threading.Lock()
         self._closing = False
 
     # ---- running -----------------------------------------------------------------------------
@@ -96,15 +99,20 @@ class Router:
                 self._dispatch()
             except Exception as e:
                 log("dispatch_failed", error=f"{type(e).__name__}: {e}"[:300])
+                if isinstance(e, ModelError):  # opening the session needs a model; it is tried again
+                    escalate(self.db, self._open_run(), "models", f"no free model answered: {e}"[:300])
                 time.sleep(self.retry_s)
             with self._changed:
                 self._changed.wait(0.5)
 
+    def _open_run(self) -> str | None:
+        rows = self.db.query("SELECT run_id FROM sessions WHERE stopped=0 AND superseded=0 ORDER BY seq DESC LIMIT 1")
+        return rows[0]["run_id"] if rows else None
+
     def _dispatch(self) -> None:
-        open_run = self.db.query("SELECT run_id FROM sessions WHERE stopped=0 AND superseded=0 ORDER BY seq DESC LIMIT 1")
-        if not open_run:
+        run_id = self._open_run()
+        if run_id is None:
             return
-        run_id = open_run[0]["run_id"]
         self.set_up(run_id)
         for row in self.db.query(
                 "SELECT i.dedupe_key, i.kind, i.payload_json FROM inbox i LEFT JOIN event_failures f"
@@ -127,7 +135,7 @@ class Router:
             with self.db.tx() as con:
                 con.execute("UPDATE inbox SET state='done' WHERE source='deliver' AND run_id=? AND dedupe_key=?", key)
             log("event_handled", run_id=key[0], event_id=key[1])
-            self._tell_owner(key[0])
+            self._report(key[0])
             with self._changed:
                 self._summaries[key] = summary[:300]
         except Exception as e:
@@ -147,7 +155,11 @@ class Router:
             con.execute("INSERT INTO event_failures VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET"
                         " attempts=attempts+excluded.attempts, error=excluded.error", (*key, step, error))
             attempts = con.execute("SELECT attempts FROM event_failures WHERE run_id=? AND event_id=?", key).fetchone()[0]
-        self._not_before[key] = time.monotonic() + self.retry_s * max(attempts, 1)
+        # A free tier counts requests by the minute, so a busy model gets more time.
+        busy = isinstance(e, ModelError)
+        self._not_before[key] = time.monotonic() + self.retry_s * max(attempts, 1) * (5 if busy else 1)
+        if busy:
+            escalate(self.db, key[0], f"event:{key[1]}", f"no free model answered; it is tried again: {e}"[:300])
         log("event_failed", run_id=key[0], event_id=key[1], attempts=attempts, error=error)
         if attempts >= MAX_ATTEMPTS:
             escalate(self.db, key[0], f"event:{key[1]}", f"this event was not handled: {error}")
@@ -157,7 +169,7 @@ class Router:
         new = RunRegistry(self.db, run_id, self.root).adopt_bindings()
         if new:
             with self.db.tx() as con:
-                con.execute("DELETE FROM setup WHERE run_id=? AND part IN ('read_documents', 'read_people')", (run_id,))
+                con.execute("DELETE FROM setup WHERE run_id=? AND part IN ('read_tools', 'read_documents', 'read_people')", (run_id,))
                 con.execute("DELETE FROM event_failures WHERE run_id=?", (run_id,))
             log("bindings_adopted", run_id=run_id, count=new)
 
@@ -204,7 +216,9 @@ class Router:
         """The owner's documents, among them the evidence catalogue. Each is loaded once."""
         if not {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
             done = {r[0] for r in self.db.query("SELECT part FROM setup WHERE run_id=?", (run_id,))}
-            for doc in self.gateway.read(run_id, "list_documents"):
+            first = self.db.query("SELECT owner_brief_id FROM sessions WHERE run_id=?", (run_id,))[0][0]
+            # The owner's brief first: it names the products that the other documents are about.
+            for doc in sorted(self.gateway.read(run_id, "list_documents"), key=lambda d: d["id"] != first):
                 name = f"document:{doc['id']}"
                 if name in done:
                     continue
@@ -217,23 +231,58 @@ class Router:
         self.brief.close_offer(run_id)
 
     def _ask_team(self, run_id: str) -> None:
-        """Questions and answers over the team chat. A fault here is tried again at the next tick."""
+        """Ask the owner's people in the background: an answer takes them 20 seconds or more. First messages
+        wait for it (_start_first), replies do not. What fails is asked again at the next tick."""
         try:
-            with pipeline.lease(self.db, f"{run_id}:team"):
-                self.team.ask(run_id)
-                self.team.listen(run_id)
+            if run_id in self._asking or not self.team.open(run_id):
+                return
+        except (McpError, WriteRefused) as e:
+            return log("team_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+        with self._asking_lock:
+            if run_id in self._asking:
+                return
+            self._asking.add(run_id)
+        threading.Thread(target=self._team_work, args=(run_id,), name="team", daemon=True).start()
+
+    def _team_work(self, run_id: str) -> None:
+        try:
+            self.team.ask(run_id)
+            self.team.learn(run_id)
             self._check_audiences(run_id)
-        except (McpError, ModelError, ContextError, WriteFailed, WriteRefused, TimeoutError) as e:
-            log("team_chat_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+        except (McpError, ModelError, ContextError, WriteFailed, WriteRefused, RuntimeError) as e:
+            log("team_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+        finally:
+            with self._asking_lock:
+                self._asking.discard(run_id)
+                waiting = self._waiting_for_team.pop(run_id, None)
+        try:
+            if waiting:
+                log("first_messages", run_id=run_id, result=self._start_first(run_id, "team"))
+                self._report(run_id)
+        except Exception as e:  # the next tick does it again
+            log("first_messages_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
 
     def _read_people(self, run_id: str) -> None:
-        try:
-            pipeline.add_prospects(self.db, run_id, self.gateway.read(run_id, "list_prospects"))
-        except Unavailable as e:
-            log("no_people", run_id=run_id, reason=str(e))
-            return
-        if "list_companies" not in self.gateway.unavailable(run_id):
-            pipeline.add_companies(self.db, run_id, self.gateway.read(run_id, "list_companies"))
+        """Who is in the market. A world may spread it over several tools: people, companies, contacts."""
+        missing = self.gateway.unavailable(run_id)
+        if "list_prospects" in missing:
+            return log("no_people", run_id=run_id, reason=missing["list_prospects"])
+        people = self.gateway.read(run_id, "list_prospects")
+        companies = [] if "list_companies" in missing else self.gateway.read(run_id, "list_companies")
+        if companies:  # the CRM says which companies are prospects; the owner's own people are not in it
+            leads = {str(c["name"]).strip().lower(): c for c in companies}
+            people = [{**p, "lead_id": lead.get("lead_id")} for p in people
+                      if (lead := leads.get(str(p["company"]).strip().lower()))]
+        contacts = [] if "list_contacts" in missing else self.gateway.read(run_id, "list_contacts")
+        for p in people:
+            p.update({f"contact.{c['channel']}": c["address"] for c in contacts if str(c["person"]) == str(p["id"])})
+        pipeline.add_prospects(self.db, run_id, people)
+        pipeline.add_companies(self.db, run_id, companies)
+        for use, intent in (("send", "list_send_channels"), ("approvals", "list_approval_channels")):
+            ours = [] if intent in missing else self.gateway.read(run_id, intent)
+            with self.db.tx() as con:
+                for c in ours:
+                    con.execute("INSERT OR REPLACE INTO our_channels VALUES (?,?,?,?)", (run_id, use, c["channel"], c["id"]))
         self._check_audiences(run_id)
 
     def _check_audiences(self, run_id: str) -> None:
@@ -255,31 +304,53 @@ class Router:
             return lambda: f"{self._approvals(run_id)}; {self._start_first(run_id, event_id)}"
         if kind == "mail.received":
             return self._take_in_mail(run_id, event_id, payload)
+        if kind == "owner.changed":
+            return lambda: self._owner_changed(run_id, event_id, payload)
         raise CannotHandle(f"{kind} is not built yet")
+
+    def _owner_changed(self, run_id: str, event_id: str, payload: dict) -> str:
+        """Load it as new versions. Until this is done the gateway sends nothing (gateway.send_refusal)."""
+        entry = RunRegistry(self.db, run_id).current().event.get("owner.changed")
+        if entry is None:
+            raise CannotHandle("owner.changed has no event binding")
+        text = dig(payload, entry["fields"]["body"])
+        text = text if isinstance(text, str) else "\n".join(f"{k}: {v}" for k, v in (text or {}).items())
+        if not text.strip():
+            raise CannotHandle("the owner's change has no text where the binding says")
+        changed = self.brief.load(run_id, text, f"owner.changed:{event_id}")
+        if not changed:
+            raise RuntimeError("nothing in the owner's change could be loaded")
+        return f"owner change loaded: {changed} entries"
 
     def _take_in_mail(self, run_id: str, event_id: str, payload: dict):
         entry = RunRegistry(self.db, run_id).current().event.get("mail.received")
         if entry is None:
             raise CannotHandle("mail.received has no event binding")
         mail = {name: dig(payload, path) for name, path in entry["fields"].items()}
-        sender, body = str(mail["from"] or "").strip(), mail["body"]
+        sender, body = str(mail.get("person") or mail.get("from") or "").strip(), mail["body"]
         channel = str(mail.get("channel") or "email").strip().lower()
         if not sender or not isinstance(body, str) or not body.strip():
             raise CannotHandle("the mail has no sender or no text where the binding says")
-        who = pipeline.find_person(self.db, run_id, channel, sender)
+        who = self._sender(run_id, mail, channel)
         if who is None:
             self._read_people(run_id)
-            who = pipeline.find_person(self.db, run_id, channel, sender)
+            who = self._sender(run_id, mail, channel)
         if who is None:
             if asks_to_stop(body):
                 self._stop_by_name(run_id, str(mail.get("name") or ""))
-            raise CannotHandle(f"the sender's {channel} address belongs to nobody in the market")
+            raise CannotHandle(f"the sender ({channel}) is nobody in the market")
         view = ProspectView(self.db, run_id, who)
         view.add_reply(event_id, mail.get("subject"), body, channel)
         if asks_to_stop(body):
             view.opt_out()
             return lambda: "asked us to stop; we will not write again"
         return lambda: self._answer(view, event_id)
+
+    def _sender(self, run_id: str, mail: dict, channel: str) -> str | None:
+        if mail.get("person"):
+            rows = self.db.query("SELECT id FROM prospects WHERE run_id=? AND id=?", (run_id, str(mail["person"])))
+            return rows[0]["id"] if rows else None
+        return pipeline.find_person(self.db, run_id, channel, str(mail.get("from") or "").strip())
 
     def _stop_by_name(self, run_id: str, name: str) -> None:
         """An opt-out from an address we do not know counts for everyone of that name. We trust a name
@@ -320,6 +391,10 @@ class Router:
     def _start_first(self, run_id: str, event_id: str) -> str:
         """First messages to everyone who may have one. While no first template is approved, one message
         goes to the owner; the others wait for that yes, so the owner is not asked the same thing for each."""
+        with self._asking_lock:
+            if run_id in self._asking:
+                self._waiting_for_team[run_id] = True
+                return "first messages wait for the answers of the owner's people"
         reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
         usable = [c for c in order if self.gateway.can_send(run_id, c)]
@@ -357,16 +432,22 @@ class Router:
             " AND d.state='waiting'", (run_id,))]
         return f"{counts['approved']} approved, {counts['rejected']} rejected" + (f"; {'; '.join(done)}" if done else "")
 
+    def _report(self, run_id: str) -> None:
+        """Bring the CRM up to date and pass on what the owner has to know. It never fails an event: what
+        did not get through is sent after the next one, under the same key."""
+        try:
+            with pipeline.lease(self.db, f"{run_id}:report"):
+                crm.sync(self.db, self.gateway, run_id)
+                if "tell_owner" not in self.gateway.unavailable(run_id):
+                    self._tell_owner(run_id)
+        except (WriteRefused, WriteFailed, McpError, TimeoutError) as e:
+            log("report_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+
     def _tell_owner(self, run_id: str) -> None:
-        """Pass on what the owner has to know, if the world has a tool for that. It never fails an event."""
-        if "tell_owner" in self.gateway.unavailable(run_id):
-            return
-        for row in self.db.query("SELECT * FROM escalations WHERE run_id=? AND told=0 ORDER BY id", (run_id,)):
-            try:
-                self.gateway.write(run_id, row["subject"], "tell_owner", f"escalation-{row['id']}",
-                                   title=f"{row['kind'].capitalize()}: {row['subject']}", body=row["reason"])
-            except (WriteRefused, WriteFailed) as e:
-                log("owner_not_told", run_id=run_id, escalation=row["id"], error=str(e)[:200])
-                return
+        # Which tools have no binding, and how rules are checked, is for our own list only.
+        for row in self.db.query("SELECT * FROM escalations WHERE run_id=? AND told=0 AND subject NOT LIKE 'tool:%'"
+                                 " AND subject NOT LIKE 'rule:%' ORDER BY id", (run_id,)):
+            self.gateway.write(run_id, row["subject"], "tell_owner", f"escalation-{row['id']}",
+                               title=f"{row['kind'].capitalize()}: {row['subject']}", body=row["reason"][:1500])
             with self.db.tx() as con:
                 con.execute("UPDATE escalations SET told=1 WHERE id=?", (row["id"],))

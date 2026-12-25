@@ -1,0 +1,15 @@
+id: request_approval
+version: 1
+tool: teamchat_request_approval
+args:
+  channel: $approval_channel
+  subject: $title
+  amount: 0
+  reason: $body
+key_arg: idempotency_key
+result:
+  approval_id: approval_id
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

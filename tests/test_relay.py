@@ -135,7 +135,7 @@ def test_slow_events_do_not_hold_up_the_kill_switch(running, door, monkeypatch):
 
 @pytest.mark.parametrize("item,code", [
     ({"kind": "call", "tool": "list_prospects", "args": {}}, "unknown_tool"),
-    ({"kind": "webhook", "body": {}}, "unsupported_kind"),
+    ({"kind": "probe", "request": {}}, "unsupported_kind"),
     ({"kind": "call", "tool": "deliver", "args": {"kind": "tick"}}, "invalid_input"),
 ])
 def test_bad_items_get_an_error(door, item, code):

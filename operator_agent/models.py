@@ -1,7 +1,7 @@
 """Model calls. Free routes only.
 
 The request shape is reused from the Week 2 harness (delivery-harness/harness/models.py). New: the
-free-only check, answers validated against a JSON schema, and bounded patience.
+free-only check, answers validated against a JSON schema, and a time limit on every call.
 
 A route is 'provider:model'. MAX_PAID_USD must be 0 and any route that is not free is refused, so
 paid spending is impossible from this file. One limit we cannot see from here: a Gemini key whose
@@ -10,12 +10,12 @@ Google project has billing turned on is charged by Google. Use a key from a free
 from __future__ import annotations
 
 import json
-import random
 import re
-import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 
 import jsonschema
@@ -28,9 +28,8 @@ PROVIDERS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
 }
-PATIENCE_S = 120.0  # how long one step may wait for busy free tiers
-CALL_TIMEOUT_S = 40.0
-_slots = threading.Semaphore(4)
+CALL_LIMIT_S = 30.0
+_calls = ThreadPoolExecutor(12, "model")  # an abandoned call keeps its thread until its socket times out
 
 
 class ModelError(Exception):
@@ -69,39 +68,31 @@ def parse_json(text: str) -> dict:
 
 class Models:
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
-        """The first valid answer. Busy routes are tried again, with back-off, until PATIENCE_S."""
-        checked, errors = [check_free(r) for r in routes], []
-        t0, wait, tokens_in, tokens_out = time.monotonic(), 2.0, 0, 0
-        while True:
-            busy = False
-            for provider, model in checked:
-                prompt = user
-                for _ in range(2):  # one more try when the answer has the wrong shape
-                    try:
-                        text, used_in, used_out = self._call(provider, model, system, prompt)
-                    except urllib.error.HTTPError as e:
-                        busy = busy or e.code == 429 or e.code >= 500
-                        errors.append(f"{provider}:{model} HTTP {e.code}")
-                        break
-                    except (OSError, ValueError, KeyError, IndexError) as e:
-                        busy = True
-                        errors.append(f"{provider}:{model} {type(e).__name__}")
-                        break
-                    tokens_in, tokens_out = tokens_in + used_in, tokens_out + used_out
-                    try:
-                        answer = parse_json(text)
-                        jsonschema.validate(answer, schema)
-                    except (ValueError, jsonschema.ValidationError) as e:
-                        why = e.message if isinstance(e, jsonschema.ValidationError) else str(e)
-                        errors.append(f"{provider}:{model} wrong shape")
-                        prompt = f"{user}\n\nYour last answer was not valid: {why[:300]}\nAnswer again with only the JSON object."
-                        continue
-                    return answer, Usage(f"{provider}:{model}", tokens_in, tokens_out, round(time.monotonic() - t0, 2))
-            if not busy or time.monotonic() - t0 + wait > PATIENCE_S:
-                raise ModelError("; ".join(errors[-6:]))
-            log("models_busy", wait_s=round(wait, 1), last=errors[-1])
-            time.sleep(wait * random.uniform(1, 1.3))
-            wait = min(wait * 2, 30.0)
+        """One call to the first route and, if that gives no valid answer in CALL_LIMIT_S, one to the
+        second. Then ModelError: the router puts it on the owner's list and tries the event again later."""
+        errors, t0, tokens_in, tokens_out = [], time.monotonic(), 0, 0
+        for provider, model in [check_free(r) for r in routes][:2]:
+            try:
+                text, used_in, used_out = self._within_limit(provider, model, system, user)
+                tokens_in, tokens_out = tokens_in + used_in, tokens_out + used_out
+                answer = parse_json(text)
+                jsonschema.validate(answer, schema)
+            except urllib.error.HTTPError as e:
+                errors.append(f"{provider}:{model} HTTP {e.code}")
+            except (TimeoutError, FutureTimeout):
+                errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
+            except jsonschema.ValidationError as e:
+                errors.append(f"{provider}:{model} wrong shape at {e.json_path}")
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                errors.append(f"{provider}:{model} {type(e).__name__}")
+            else:
+                return answer, Usage(f"{provider}:{model}", tokens_in, tokens_out, round(time.monotonic() - t0, 2))
+            log("model_failed", error=errors[-1])
+        raise ModelError("; ".join(errors))
+
+    def _within_limit(self, *call) -> tuple[str, int, int]:
+        """The limit is on the whole call. A socket time-out alone restarts with every byte received."""
+        return _calls.submit(self._call, *call).result(timeout=CALL_LIMIT_S)
 
     def _call(self, provider: str, model: str, system: str, user: str) -> tuple[str, int, int]:
         base, key_name = PROVIDERS[provider]
@@ -113,7 +104,7 @@ class Models:
             base + "/chat/completions", data=json.dumps(body).encode(), method="POST",
             headers={"Content-Type": "application/json", "User-Agent": "operator-agent",
                      "Authorization": f"Bearer {config.get(key_name)}"})
-        with _slots, urllib.request.urlopen(req, timeout=CALL_TIMEOUT_S) as r:
+        with urllib.request.urlopen(req, timeout=CALL_LIMIT_S) as r:
             res = json.loads(r.read())
         usage = res.get("usage") or {}
         return (res["choices"][0]["message"]["content"] or "", usage.get("prompt_tokens", 0),

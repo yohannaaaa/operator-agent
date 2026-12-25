@@ -1,0 +1,13 @@
+id: tell_owner
+version: 1
+tool: teamchat_post
+args:
+  channel: $approval_channel
+  text: '={title}
+
+    {body}'
+key_arg: idempotency_key
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

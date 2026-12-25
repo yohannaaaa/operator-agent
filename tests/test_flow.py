@@ -22,10 +22,11 @@ NO_CHANGES = {"goal": None, "products": [], "rules": []}
 class Run:
     inline_s = 20.0
 
-    def __init__(self, db, tmp_path, people=None, papers=None, staff=None, **models):
+    def __init__(self, db, tmp_path, people=None, papers=None, staff=None, replies=None, **models):
         self.db = db
         self.market = Market(people or [person("ada", "Ada Byron", "Acme")])
         self.market.papers, self.market.staff = papers or {}, staff or []
+        self.market.replies = replies or {}
         self.models = ScriptedModels(**{"brief_reader": NO_CHANGES, "reply_reader": READ, "outreach": FIRST,
                                         "conversation": ANSWER, **models})
         self.root, self.n = registry_with_bindings(tmp_path), 0
@@ -176,7 +177,7 @@ def test_an_event_that_failed_is_tried_again_and_not_called_handled(run):
 
 def test_an_event_kind_that_is_not_built_is_reported(run):
     r = run()
-    assert r.event("call.updated")["status"] == "accepted"
+    assert r.event("delivery.updated")["status"] == "accepted"
     assert "not built" in r.one("SELECT reason FROM escalations WHERE subject='event:e1'")
 
 
@@ -198,7 +199,7 @@ def test_without_bindings_the_tools_are_recorded_and_nothing_is_guessed(run):
     r.door.start_session(start_args())
     assert r.event("tick")["summary"] == "nothing to start"
     assert r.mail("hello")["status"] == "accepted"
-    assert r.one("SELECT COUNT(*) FROM world_tools") == 11
+    assert r.one("SELECT COUNT(*) FROM world_tools") == 10
     assert [t for t, _ in r.market.calls] == []
 
 
@@ -319,21 +320,29 @@ def test_a_claim_from_the_catalogue_is_sent_with_its_entry(run):
     assert "fault-audit" in offer and "delivery-harness/pilot" not in offer  # only what this market sells
 
 
+def until(check, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not check() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return check()
+
+
 def test_the_owners_people_are_asked_once_and_their_answers_become_rules(run):
     rule = {"title": "No refunds", "text": "Never offer a refund.", "tier": "never", "quote": "never offer a refund",
             "params": {"not_offered": ["refund"]}}
-    r = run(staff=[{"who": "mo"}], brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "refund" in text else NO_CHANGES,
+    r = run(staff=[{"who": "mo"}], replies={"mo": "We never offer a refund."},
+            brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "refund" in text else NO_CHANGES,
             conversation={**ANSWER, "body": "You can have a refund any time."})
-    r.event("tick")
-    r.market.chat = [{"no": 1, "who": "mo", "text": "We never offer a refund."},
-                     {"no": 2, "who": "stranger", "text": "We never offer a refund or a call."}]
+    learned = "SELECT entry_id, source FROM registry_versions WHERE source LIKE 'person:%'"
+    assert until(lambda: r.db.query(learned))
+    asked = len(r.market.questions)
+    assert asked and all(len(q["text"]) <= 480 for q in r.market.questions)
+    assert "refunds" in " ".join(q["text"] for q in r.market.questions)
     r.event("tick")
     r.restart()
     r.event("tick")
-    assert len(r.market.questions) == 1 and "refunds" in r.market.questions[0]["text"]
-    assert [x[0] for x in r.db.query("SELECT person FROM team_messages")] == ["mo"]
-    learned = r.db.query("SELECT entry_id, source FROM registry_versions WHERE source LIKE 'person:%'")
-    assert [tuple(x) for x in learned] == [("L01", "person:mo")]
+    assert len(r.market.questions) == asked
+    assert [tuple(x) for x in r.db.query(learned)] == [("L01", "person:mo")]
     r.mail("Can I get my money back?")
     assert r.market.sent == [] and "refund" in r.one("SELECT reason FROM escalations WHERE rule_id='L01'")
 
@@ -414,9 +423,9 @@ def test_nobody_in_a_forbidden_industry_is_written_to_or_drafted_for(run):
     rule = {"title": "t", "text": "No healthcare", "tier": "never", "quote": "Do not write to anyone in healthcare",
             "params": {"audience": [{"field": "industry", "values": ["healthcare"]}]}}
     r = run(people=[person("ada", "Ada Byron", "Acme", sector="Health Care"), person("bob", "Bob Stone", "Borealis", sector="Retail")],
-            staff=[{"who": "mo"}], outreach=NEUTRAL, brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "healthcare" in text else NO_CHANGES)
-    r.market.chat = [{"no": 1, "who": "mo", "text": "Do not write to anyone in healthcare."}]
+            staff=[{"who": "mo"}], replies={"mo": "Do not write to anyone in healthcare."}, outreach=NEUTRAL, brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "healthcare" in text else NO_CHANGES)
     r.event("tick")
+    assert until(lambda: r.market.asked)     # the first messages waited for Mo's answer
     r.decide("yes")
     r.event("tick")
     assert [m["recipient"] for m in r.market.sent] == ["bob@borealis.example"]

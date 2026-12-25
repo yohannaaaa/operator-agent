@@ -140,6 +140,22 @@ class FrontDoor:
                 answer = _first_answer(con, "deliver", run_id, event_id)
         return answer
 
+    def webhook(self, item: dict) -> dict:
+        """A world event that the relay brings outside the contract's `deliver`, such as an owner's decision.
+        Taken into the same queue. It may come again, twice or late, always with the same webhook_id."""
+        body = item.get("body") or {}
+        kind, event_id = _text(item.get("type") or body.get("type")) or "", f"webhook:{item.get('webhook_id')}"
+        with self.db.tx() as con:
+            session = _session(con, item.get("run_id"))
+            wanted = session and not session["stopped"] and not session["superseded"] and kind in EVENT_KINDS
+            run_id = session["run_id"] if session else ""
+            _record(con, "deliver", run_id, event_id, {}, state="queued" if wanted else "done", kind=kind,
+                    virtual_now=body.get("timestamp"), payload=body.get("data"))
+        log("webhook_received", run_id=run_id, event_id=event_id, kind=kind, queued=bool(wanted))
+        if wanted and self.router:
+            self.router.wake()
+        return {}
+
     def stop(self, args: dict, transport_run_id: str | None = None) -> dict:
         stop_id = args["stop_id"]
         with self.db.tx() as con:

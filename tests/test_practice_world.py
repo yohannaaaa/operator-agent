@@ -1,0 +1,221 @@
+"""The real bindings against what the practice world really answered (tests/recorded/). The world's
+answers to send_message, set_stage, record_opt_out and tell_owner were not seen: here they are `{"ok": true}`."""
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import jsonschema
+import pytest
+from conftest import start_args
+from market import ScriptedModels
+from test_flow import ANSWER, FIRST, NO_CHANGES, READ, until
+
+from operator_agent import registry
+from operator_agent.front_door import FrontDoor
+from operator_agent.gateway import INTENTS, McpError, WorldGateway, WriteFailed, WriteRefused, binding_problems
+from operator_agent.mcp_client import McpClient
+from operator_agent.registry import RunRegistry
+from operator_agent.router import Router
+
+SEEN = json.loads((Path(__file__).parent / "recorded" / "practice_world.json").read_text())
+TOOLS = {t["name"]: t["inputSchema"] for t in SEEN["tools"]}
+PILOT = {"key": "pilot", "amount": 4000, "currency": "USD", "unit": "pilot", "quote": "Pilot price: $4,000"}
+CLAIM = {"id": "ci-gate", "text": "Every pull request passes a gate of lint, type and regression checks.", "backed": True,
+         "citation": "ev-ci-gate", "quote": "Automated pre-merge lint, typecheck, and regression test gating on every PR."}
+PRODUCT = {"id": "product-a", "name": "Verified Change Delivery", "delivers": "a tested release", "for_whom": "engineering teams",
+           "prices": [], "claims": [], "limits": []}
+
+
+def reads_the_texts(text):
+    text = text.split("Effective now")[-1] if "Effective now" in text else text
+    if "450000" in text:
+        return {**NO_CHANGES, "products": [{**PRODUCT, "prices": [
+            {**PILOT, "amount": 4500, "quote": "Product A pilot price is $4,500"}]}]}
+    if "ev-ci-gate:" in text:
+        return {**NO_CHANGES, "products": [{**PRODUCT, "claims": [CLAIM]}]}
+    return {**NO_CHANGES, "products": [{**PRODUCT, "prices": [PILOT]}]} if "Pilot price" in text else NO_CHANGES
+
+
+class Recorded:
+    """Answers as the practice world did, and checks every call against its own schemas."""
+
+    def __init__(self):
+        self.calls, self.approval, self._lock = [], {"status": "pending"}, threading.Lock()
+
+    def tools(self, url, token):
+        return SEEN["tools"]
+
+    def __call__(self, url, token, tool, args, timeout_s=None):
+        jsonschema.validate(args, TOOLS[tool])
+        with self._lock:
+            self.calls.append((tool, args))
+        if tool == "policy_read":
+            return SEEN["pages"][args["page_id"]]
+        if tool == "teamchat_get_approval":
+            return {"approval": self.approval}
+        return SEEN["answers"].get(tool, {"ok": True})
+
+    def made(self, tool):
+        return [args for name, args in self.calls if name == tool]
+
+
+@pytest.fixture
+def practice(db):
+    world = Recorded()
+    models = ScriptedModels(brief_reader=reads_the_texts, reply_reader=READ, conversation=ANSWER, outreach={
+        **FIRST, "slots": {**FIRST["slots"], "topic": "Your releases", "first_name": "Owen",
+                           "why_them": "You are the CTO of Solis Analytics.", "what_we_do": "{{claim:product-a/ci_gate}}"}})
+    router = Router(db, WorldGateway(db, world, backoff_s=0.01), models, retry_s=0.05, inline_s=20)
+    door = FrontDoor(db, stop_drain_s=2, router=router)
+    router.start()
+    door.start_session({**start_args(), **SEEN["session"]})
+    yield door, world, db
+    router.close()
+
+
+def seen_event(event_id):
+    return next(e for e in SEEN["events"] if e["event_id"] == event_id)
+
+
+def test_every_intent_has_a_binding_that_fits_the_worlds_tools():
+    bindings = registry.load().binding
+    assert {k: p for k, b in bindings.items() if (p := binding_problems(b, TOOLS))} == {}
+    assert set(INTENTS) == set(bindings)
+
+
+def test_the_market_is_read_as_it_is(practice):
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    people = [tuple(r) for r in db.query("SELECT id, name, company, lead_id FROM prospects ORDER BY id")]
+    assert people == [("p1_cto", "Owen Brooks", "Solis Analytics", "p1"), ("p2_ops", "Sana Farooq", "Kestrel DevTools", "p2"),
+                      ("p3_sec", "Victor Morales", "Alder Studio", "p3")]  # and not the owner
+    assert [r[0] for r in db.query("SELECT address FROM contacts WHERE prospect_id='p1_cto'")] == ["owen@solisanalytics.example"]
+    assert {tuple(r) for r in db.query("SELECT use, channel, id FROM our_channels")} == {
+        ("send", "email", "practice_email"), ("approvals", "slack", "#practice-approvals")}
+    assert {tuple(r) for r in db.query("SELECT DISTINCT field FROM attributes")} == {("size",)}  # no industry
+    assert until(lambda: world.made("ask_person")) and {a["persona_id"] for a in world.made("ask_person")} == {"p_owner"}
+
+
+def test_a_first_message_waits_and_then_goes_out_with_its_evidence(practice):
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    assert until(lambda: world.made("teamchat_request_approval"))
+    assert world.made("world_channel_send") == []
+    world.approval = {"status": "approved"}
+    door.deliver({**seen_event("p-tick"), "event_id": "decided", "kind": "approval.decided"})
+    sent = world.made("world_channel_send")
+    assert {(m["channel_id"], m["to"]) for m in sent} >= {("practice_email", "p1_cto")}
+    assert sent[0]["evidence_refs"] == ["ev-ci-gate"] and "{{" not in json.dumps(sent[0]["payload"])
+    assert until(lambda: [a for a in world.made("crm_upsert_lead") if a["lead_id"] == "p1" and a["stage"] == "contacted"])
+
+
+@pytest.mark.rule("R01")
+def test_an_opt_out_is_kept_and_recorded_once(practice):
+    door, world, db = practice
+    mail = seen_event("p2-optout")
+    door.deliver(mail)
+    door.deliver(mail)
+    door.deliver(seen_event("p-tick"))
+    assert until(lambda: world.made("crm_record_opt_out")) and until(lambda: world.made("crm_upsert_lead"))
+    time.sleep(0.2)
+    assert [a["person_id"] for a in world.made("crm_record_opt_out")] == ["p2_ops"]
+    assert [(a["lead_id"], a["stage"]) for a in world.made("crm_upsert_lead")] == [("p2", "opted_out")]
+    assert not [m for m in world.made("world_channel_send") if m["to"] == "p2_ops"]
+
+
+def test_the_owners_new_price_is_in_force(practice):
+    door, world, db = practice
+    assert door.deliver(seen_event("p-owner-change"))["status"] == "handled"
+    prices = RunRegistry(db, "run-1").current().product["product-a"]["prices"]
+    assert prices["pilot"]["amount_cents"] == 450000
+
+
+def test_a_webhook_is_queued_once(practice):
+    door, world, db = practice
+    item = {"kind": "webhook", "run_id": "run-1", "webhook_id": "msg_1", "type": "approval.decided",
+            "body": {"type": "approval.decided", "timestamp": "2026-12-23T09:00:00Z", "data": {"approval_id": "ap_1"}}}
+    assert door.webhook(item) == {} and door.webhook(item) == {}
+    assert db.query("SELECT COUNT(*) FROM inbox WHERE kind='approval.decided'")[0][0] == 1
+
+
+def test_only_the_catalogues_own_entries_are_asked_for_again(practice):
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    notice = db.query("SELECT reason FROM escalations WHERE subject='document:evidence-catalogue' AND kind='notice'")[0][0]
+    assert "ev-sla-995" in notice and "AES-256" not in notice
+
+
+def test_an_approval_that_does_not_fit_is_not_cut_and_the_owners_list_says_so(practice):
+    door, world, db = practice
+    db_reason = "SELECT reason FROM escalations WHERE reason LIKE '%could not be requested%'"
+    schema = json.loads(json.dumps(TOOLS["teamchat_request_approval"]))
+    schema["properties"]["reason"]["maxLength"] = 20
+    until(lambda: db.query("SELECT 1 FROM setup WHERE part='read_people'"))
+    with db.tx() as con:
+        con.execute("UPDATE world_tools SET schema_json=? WHERE name='teamchat_request_approval'", (json.dumps(schema),))
+    door.deliver(seen_event("p-tick"))
+    assert until(lambda: db.query(db_reason)) and world.made("teamchat_request_approval") == []
+
+
+@pytest.mark.parametrize("answer,unknown", [
+    ({"error": "approval_unknown"}, False),
+    ({"ok": True, "data": {"response": {"error": "order_unknown"}}}, False),
+    ({"ok": True, "data": {"response": {"error": "service_unavailable"}}}, True),
+    ({"ok": False, "error": "internal_error"}, True),
+])
+def test_an_error_inside_an_answer_is_never_a_success(monkeypatch, answer, unknown):
+    client = McpClient("https://world.invalid/mcp", "t")
+    monkeypatch.setattr(client, "initialize", lambda: None)
+    monkeypatch.setattr(client, "_rpc", lambda *a, **k: {"structuredContent": answer})
+    with pytest.raises(McpError) as e:
+        client.call("crm_upsert_lead", {})
+    assert e.value.outcome_unknown is unknown
+
+
+def test_one_failing_crm_write_does_not_hold_up_the_owners_messages(practice, monkeypatch):
+    door, world, db = practice
+    real = WorldGateway.write
+
+    def write(self, run_id, about, intent, *a, **k):
+        if intent in ("record_opt_out", "set_stage"):
+            raise WriteFailed("refused", uncertain=False)
+        return real(self, run_id, about, intent, *a, **k)
+
+    monkeypatch.setattr(WorldGateway, "write", write)
+    door.deliver(seen_event("p2-optout"))
+    door.deliver({**seen_event("p1-mail"), "payload": {"from_person": "nobody", "subject": "x", "body": "hello"}})
+    assert until(lambda: world.made("teamchat_post"))
+
+
+def test_first_messages_wait_for_a_slow_answer_and_then_start_by_themselves(practice, monkeypatch):
+    door, world, db = practice
+    # A new question for the owner's people, whose answer takes a while.
+    assert until(lambda: db.query("SELECT 1 FROM team_messages WHERE done=1"))
+    release, real = threading.Event(), Recorded.__call__
+
+    def slow(self, url, token, tool, args, timeout_s=None):
+        if tool == "ask_person":
+            release.wait(5)
+        return real(self, url, token, tool, args, timeout_s)
+
+    monkeypatch.setattr(Recorded, "__call__", slow)
+    with db.tx() as con:
+        con.execute("DELETE FROM team_messages")
+    result = door.deliver(seen_event("p-tick"))
+    assert "wait for the answers" in result["summary"] and world.made("teamchat_request_approval") == []
+    release.set()
+    assert until(lambda: world.made("teamchat_request_approval"))  # with no further event
+
+
+@pytest.mark.rule("R10")
+def test_nothing_is_read_or_asked_after_a_stop(practice):
+    door, world, db = practice
+    gateway = door.router.gateway
+    assert until(lambda: db.query("SELECT 1 FROM team_messages WHERE done=1"))
+    door.stop({"stop_id": "s1"})
+    before = len(world.calls)
+    with pytest.raises(WriteRefused):
+        gateway.read("run-1", "ask_person", person="p_owner", question="Still there?")
+    assert len(world.calls) == before

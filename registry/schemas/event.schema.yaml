@@ -4,11 +4,11 @@ type: object
 additionalProperties: false
 required: [id, version, fields, lineage]
 properties:
-  id: {enum: [mail.received]}
+  id: {enum: [mail.received, owner.changed]}
   version: {type: integer, minimum: 1}
   fields:
-    description: "Our field -> path in the payload: from, body, and if there: subject, channel, name."
+    description: "Our field -> path in the payload: body ('' for the whole payload), from (an address) or person (an id), and if there: subject, channel, name."
     type: object
-    required: [from, body]
+    required: [body]
     additionalProperties: {type: string}
   lineage: {type: object}

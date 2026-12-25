@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 4  # 4 only adds a table to 3
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS prospects (
   name         TEXT NOT NULL,
   company      TEXT NOT NULL,
   role         TEXT,
+  lead_id      TEXT,                     -- the CRM's record for the company
   state        TEXT NOT NULL DEFAULT 'new' CHECK (state IN
     ('new', 'contacted', 'in_conversation', 'call_booked', 'declined', 'opted_out', 'handed_to_owner', 'pilot_ordered')),
   opted_out    INTEGER NOT NULL DEFAULT 0 CHECK (opted_out IN (0, 1)),
@@ -120,6 +121,15 @@ CREATE TABLE IF NOT EXISTS contacts (
   FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS contact_address ON contacts (run_id, channel, lower(address));
+
+-- Our own channels in the world: the one we send from per channel, and the one for approvals.
+CREATE TABLE IF NOT EXISTS our_channels (
+  run_id  TEXT NOT NULL REFERENCES sessions(run_id),
+  use     TEXT NOT NULL CHECK (use IN ('send', 'approvals')),
+  channel TEXT NOT NULL,
+  id      TEXT NOT NULL,
+  PRIMARY KEY (run_id, use, channel)
+);
 
 -- What the CRM says about a prospect's company: industry, region and so on.
 CREATE TABLE IF NOT EXISTS attributes (
@@ -292,6 +302,9 @@ class Database:
                 raise RuntimeError(f"database schema is version {found}, the code needs {SCHEMA_VERSION}")
             if found == 2:
                 con.executescript(FROM_VERSION_2)
+            if 2 <= found < 5:
+                con.execute("ALTER TABLE prospects ADD COLUMN lead_id TEXT")
+                con.execute("PRAGMA user_version=5")
             con.executescript(SCHEMA)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         finally:

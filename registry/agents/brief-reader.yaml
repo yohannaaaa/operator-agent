@@ -1,5 +1,5 @@
 id: brief-reader
-version: 4
+version: 5
 role: Turns the brief or an owner change into registry changes
 output: business_changes
 instructions: |-
@@ -7,6 +7,8 @@ instructions: |-
   - Report only what the text says. Every quote is copied word for word from the text.
   - A claim is something the text says a product has been shown to do. Copy the sentence as the quote and keep the claim no stronger than the quote. text is one full sentence.
   - citation: the id of the evidence entry that backs the claim, exactly as written. Leave it out when the text gives none. backed: false when the text says the claim is unproven, out of date, replaced, or true only for another version.
+  - A catalogue may list claims without naming a product. They then belong to every known product: list them under each.
+  - What the text says we do not hold or must not claim goes into limits, and into a rule with not_offered.
   - delivery: how orders for the product are placed, if the text names it. Leave it out otherwise.
   - limits: what a product does not do.
   - A price's key is a short name such as pilot or change. For a product in the list of known products use its id, and leave delivers and for_whom empty when the text does not state them.

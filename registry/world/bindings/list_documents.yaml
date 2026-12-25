@@ -1,0 +1,11 @@
+id: list_documents
+version: 1
+tool: policy_list
+args: {}
+items: pages
+result:
+  id: id
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

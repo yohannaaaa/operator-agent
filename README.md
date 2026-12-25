@@ -8,8 +8,8 @@ from one event to one message, on any channel: loader for the brief, the evidenc
 owner's people, reply reader, outreach and conversation agents, policy
 engine, owner approval, and the write gateway. It has run only against a made-up market in `tests/`.
 
-**Not built yet:** public posts, bindings to a real Sim Hours world (`registry/world/`), follow-ups, booked calls, pilot
-orders and `owner.changed`. An event that needs one of these is kept, reported and never called handled.
+**Not built yet:** public posts, follow-ups, booked calls, quotes and pilot orders. The bindings in `registry/world/` were
+written from the practice world's `tools/list` and tested on its recorded answers; none has sent to a prospect yet. An event that needs one of these is kept, reported and never called handled.
 
 What we know about the market worlds, and the design choices made for them: `docs/MARKET_WORLD.md`. A report of
 each step: `docs/reports/`.

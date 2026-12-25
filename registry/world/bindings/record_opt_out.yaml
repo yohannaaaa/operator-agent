@@ -1,0 +1,11 @@
+id: record_opt_out
+version: 1
+tool: crm_record_opt_out
+args:
+  person_id: $person
+  reason: $reason
+key_arg: idempotency_key
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

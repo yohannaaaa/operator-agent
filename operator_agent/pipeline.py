@@ -28,7 +28,7 @@ def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
         for p in people:
             contacts = {k.removeprefix("contact."): str(v).strip() for k, v in p.items()
                         if k.startswith("contact.") and v}
-            if not contacts or not all(p.get(k) for k in ("id", "name", "company")):
+            if not all(p.get(k) for k in ("id", "name", "company")):
                 continue
             known = con.execute("SELECT id FROM prospects WHERE run_id=? AND (id=? OR (lower(name)=lower(?) AND"
                                 " lower(company)=lower(?)))", (run_id, str(p["id"]), p["name"], p["company"])).fetchone()
@@ -38,6 +38,8 @@ def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
                 who, added = str(p["id"]), added + 1
                 con.execute("INSERT INTO prospects (run_id, id, name, company, role) VALUES (?,?,?,?,?)",
                             (run_id, who, p["name"], p["company"], p.get("role")))
+            con.execute("UPDATE prospects SET lead_id=COALESCE(?, lead_id) WHERE run_id=? AND id=?",
+                        (p.get("lead_id"), run_id, who))
             for channel, address in contacts.items():
                 con.execute("INSERT OR IGNORE INTO contacts VALUES (?,?,?,?)", (run_id, who, channel, address))
             _set_attributes(con, run_id, who, p)

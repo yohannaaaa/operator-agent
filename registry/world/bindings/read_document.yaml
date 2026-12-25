@@ -1,0 +1,11 @@
+id: read_document
+version: 1
+tool: policy_read
+args:
+  page_id: $document_id
+result:
+  text: page.text
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)

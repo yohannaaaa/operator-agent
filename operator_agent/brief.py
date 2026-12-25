@@ -56,15 +56,23 @@ def _near(flat: str, quote: str, citation: str) -> bool:
     return any(-CITED_WITHIN <= c - q <= len(quote) + CITED_WITHIN for q in ends for c in cited)
 
 
-ENTRY_ID = re.compile(r"\b[A-Z]{2,}-?\d+\b")  # how a catalogue numbers its entries, such as EV-12
+ENTRY_ID = re.compile(r"\b[A-Z]{2,}-?\d+\b|(?<=^- )[a-z0-9]+(?:-[a-z0-9]+)+(?=:)", re.M)  # EV-12, or "- ev-audit-log:"
 NOT_OFFERED = re.compile(r"\b(?:never|not|n't|nobody|no one)\s+(?:offer|promise|give|grant|sell)s?\s+(?:any\s+|a\s+|an\s+)?"
                          r"([a-z][a-z-]*(?:\s+[a-z][a-z-]*){0,2}?)\s*(?=$|[.,;:!?]|\b(?:and|or|to|for|without|unless|until)\b)", re.I)
 
 
+def _short_name(name: str) -> str:
+    """The form our registry takes. A model may well name a claim ev-ci-gate, as the catalogue does."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "unnamed"
+
+
 def _unlisted(answer: dict, text: str) -> list[str]:
     """Numbered entries of the text that no claim in the answer mentions."""
-    listed = json.dumps([c for p in answer["products"] for c in p["claims"]] + answer["rules"])
-    return [i for i in dict.fromkeys(ENTRY_ID.findall(text)) if not re.search(rf"\b{re.escape(i)}\b", listed)]
+    listed = json.dumps([answer["products"], answer["rules"]])
+    entries = ENTRY_ID.findall(re.sub(r"^[ \t]+", "", text, flags=re.M))
+    # A list with its own ids: then something like AES-256 inside an entry is not one.
+    entries = [i for i in entries if i.islower()] or entries
+    return [i for i in dict.fromkeys(entries) if not re.search(rf"\b{re.escape(i)}\b", listed)]
 
 
 def _audience(given: dict, quote: str) -> list[dict]:
@@ -172,6 +180,8 @@ class BriefLoader:
         # Prices and claims of our own entry are ours, not this market's: a run starts its own list.
         old = known if known and known["lineage"].get("run_id") else None
         prices, claims = (dict(old["prices"]), {c["id"]: c for c in old["claims"]}) if old else ({}, {})
+        for item, name in [(price, "key") for price in p["prices"]] + [(c, "id") for c in p["claims"]]:
+            item[name] = _short_name(item[name])
         for price in p["prices"]:
             what = f"the price {p['id']}/{price['key']}"
             if not quoted(price, what):

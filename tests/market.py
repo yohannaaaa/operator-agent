@@ -30,9 +30,8 @@ BINDINGS = [
     {"id": "list_documents", "tool": "shelf", "args": {}, "items": "papers", "result": {"id": "no"}},
     {"id": "read_document", "tool": "open_paper", "args": {"no": "$document_id"}, "result": {"text": "content"}},
     {"id": "list_team", "tool": "staff", "args": {}, "items": "staff", "result": {"id": "who"}},
-    {"id": "ask_team", "tool": "chat_say", "args": {"who": "$to", "text": "$body"}, "key_arg": "dedupe"},
-    {"id": "read_team_chat", "tool": "chat_log", "args": {}, "items": "lines",
-     "result": {"id": "no", "from": "who", "body": "text"}},
+    {"id": "ask_person", "tool": "interview", "args": {"who": "$person", "text": "$question"},
+     "result": {"answer": "says"}},
 ]
 EVENTS = [{"id": "mail.received", "fields": {"from": "mail.sender", "subject": "mail.title", "body": "mail.text",
                                               "channel": "mail.via", "name": "mail.name"}}]
@@ -49,7 +48,7 @@ class Market:
 
     def __init__(self, people):
         self.people, self.sent, self.asked, self.notes = people, [], {}, []
-        self.papers, self.staff, self.chat, self.questions = {}, [], [], []
+        self.papers, self.staff, self.replies, self.questions = {}, [], {}, []
         self.answers, self.faults, self.calls, self._by_key = {}, {}, [], {}
         self._lock = threading.RLock()
 
@@ -57,8 +56,7 @@ class Market:
         return [_tool("crm_people"), _tool("post_mail", "recipient", "title", "text", "dedupe"),
                 _tool("ask_boss", "headline", "detail", "dedupe"), _tool("boss_answer", "ticket"),
                 _tool("note_boss", "headline", "detail", "dedupe"), _tool("hub_post", "kind", "recipient", "text", "dedupe"),
-                _tool("shelf"), _tool("open_paper", "no"), _tool("staff"), _tool("chat_say", "who", "text", "dedupe"),
-                _tool("chat_log")]
+                _tool("shelf"), _tool("open_paper", "no"), _tool("staff"), _tool("interview", "who", "text")]
 
     def __call__(self, url, token, tool, args):
         with self._lock:
@@ -85,12 +83,10 @@ class Market:
             return {"content": self.papers[args["no"]]}
         if tool == "staff":
             return {"staff": self.staff}
-        if tool == "chat_log":
-            return {"lines": self.chat}
-        if tool == "chat_say":
+        if tool == "interview":
             self.questions.append(args)
-            answer = {"ok": True}
-        elif tool in ("post_mail", "hub_post"):
+            return {"says": self.replies.get(args["who"], "Nothing to add.")}
+        if tool in ("post_mail", "hub_post"):
             self.sent.append(args)
             answer = {"ok": True}
         elif tool == "ask_boss":
@@ -134,8 +130,9 @@ class ScriptedModels:
 
 def registry_with_bindings(folder: Path) -> Path:
     root = folder / "registry"
-    shutil.copytree(ROOT / "registry", root, dirs_exist_ok=True)
+    shutil.copytree(ROOT / "registry", root, dirs_exist_ok=True, ignore=shutil.ignore_patterns("world"))
     for kind, entries in (("bindings", BINDINGS), ("events", EVENTS)):
+        (root / "world" / kind).mkdir(parents=True, exist_ok=True)
         for e in entries:
             (root / "world" / kind / f"{e['id']}.yaml").write_text(yaml.safe_dump({**e, "version": 1, "lineage": LINEAGE}))
     return root

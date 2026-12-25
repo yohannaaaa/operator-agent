@@ -22,11 +22,11 @@ from . import brief, pipeline, policy
 from .context import Task
 from .db import Database
 from .executor import Executor
-from .gateway import Unavailable, WorldGateway, WriteRefused
+from .gateway import Misfit, Unavailable, WorldGateway, WriteRefused
 from .log import now_iso
 from .pipeline import ProspectView, escalate
 from .registry import RunRegistry
-from .render import commitments, is_approved, template_text
+from .render import citations, commitments, is_approved, template_text
 from .rules import enforces
 
 AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
@@ -46,6 +46,7 @@ class State(TypedDict, total=False):
     draft_id: str
     subject: str
     body: str
+    evidence: list[str]
     registry: str      # the registry fingerprint `decide` looked at
     approval_id: str
     outcome: str
@@ -154,7 +155,8 @@ class MessageFlow:
         summary = verdict.summary()
         self.executor.trace(s["run_id"], s["trigger"], f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}",
                             "policy", verdict.tier, "; ".join(f.reason for f in verdict.findings) or None)
-        update = {"subject": verdict.subject, "body": verdict.body, "registry": seen}
+        update = {"subject": verdict.subject, "body": verdict.body, "registry": seen,
+                  "evidence": citations(m.raw_subject + m.raw_body, m.reg)}
         reasons = "; ".join(f.reason for f in verdict.at(verdict.tier))
         floor = [f for f in verdict.findings if f.floor]
         if floor:  # no approval can lift a floor rule
@@ -209,7 +211,7 @@ class MessageFlow:
                 s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"],
                 title=f"Send this message to {p['name']} at {p['company']} by {s['channel']}?",
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
-        except Unavailable as e:
+        except (Unavailable, Misfit) as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
             escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", f"an approval could not be requested: {e}")
             return {}
@@ -233,7 +235,8 @@ class MessageFlow:
         draft = pipeline.draft(self.db, s["draft_id"])
         try:
             self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"],
-                               channel=s["channel"], to=view.contacts()[s["channel"]], subject=s["subject"], body=s["body"])
+                               channel=s["channel"], to=view.contacts()[s["channel"]], person=s["prospect_id"],
+                               subject=s["subject"], body=s["body"], evidence=s.get("evidence", []))
         except WriteRefused as e:
             if e.later:
                 raise

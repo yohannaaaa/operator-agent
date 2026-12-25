@@ -1,47 +1,67 @@
-"""Asks the owner's people the discovery questions (registry/discovery/) over the team chat, once per
-person and early, and turns what they answer into rules with their source. brief.py decides what an
-answer may change: a rule may be added or made stricter, nothing may be loosened."""
+"""Asks the owner's people the discovery questions (registry/discovery/), once and early, and turns
+their answers into rules with their source. brief.py decides what an answer may change: a rule may be
+added or made stricter, nothing may be loosened."""
 
 from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
 
 from .brief import BriefLoader
 from .db import Database
 from .gateway import WorldGateway
 from .registry import RunRegistry
 
+MAX_QUESTION = 480  # characters in one question to a person
+
+
+def batches(questions: list[str], most: int) -> list[str]:
+    out = [[]]
+    for q in questions:
+        if out[-1] and (len(out[-1]) == most or len(" ".join([*out[-1], q])) > MAX_QUESTION):
+            out.append([])
+        out[-1].append(q)
+    return [" ".join(b) for b in out]
+
 
 class Team:
     def __init__(self, db: Database, gateway: WorldGateway, loader: BriefLoader):
         self.db, self.gateway, self.loader = db, gateway, loader
 
-    def ask(self, run_id: str) -> None:
-        """A repeat asks nobody twice: the outbox knows the question."""
-        if {"list_team", "ask_team"} & set(self.gateway.unavailable(run_id)):
-            return
-        reg = RunRegistry(self.db, run_id).current()
-        for entry in (d for d in reg.discovery.values() if d["audience"] == "owner_people"):
-            questions = entry["questions"]
-            size = entry.get("max_questions_per_message", len(questions))
-            for person in self.gateway.read(run_id, "list_team"):
-                for n in range(0, len(questions), size):
-                    lines = "\n".join(f"- {q['ask']}" for q in questions[n:n + size])
-                    self.gateway.write(run_id, f"team:{person['id']}", "ask_team", f"{entry['id']}-{n}", to=str(person["id"]),
-                                       body=f"Before we write to customers, some questions about how we sell:\n{lines}")
+    def missing(self, run_id: str) -> list[tuple[str, str, str]]:
+        """(answer id, person, question) for every question that has no answer yet."""
+        if {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
+            return []
+        asked = {r[0] for r in self.db.query("SELECT id FROM team_messages WHERE run_id=?", (run_id,))}
+        out = []
+        for entry in RunRegistry(self.db, run_id).current().discovery.values():
+            if entry["audience"] == "owner_people":
+                texts = batches([q["ask"] for q in entry["questions"]], entry.get("max_questions_per_message", 99))
+                out += [(f"{entry['id']}-{n}:{p['id']}", str(p["id"]), text)
+                        for p in self.gateway.read(run_id, "list_team") for n, text in enumerate(texts)]
+        return [q for q in out if q[0] not in asked]
 
-    def listen(self, run_id: str) -> int:
-        """Read new answers. Returns how many rules they changed."""
-        if {"list_team", "read_team_chat"} & set(self.gateway.unavailable(run_id)):
-            return 0
-        team = {str(p["id"]) for p in self.gateway.read(run_id, "list_team")}
-        chat = self.gateway.read(run_id, "read_team_chat")
-        with self.db.tx() as con:
-            for m in chat:
-                if str(m["from"]) in team and str(m["body"] or "").strip():
-                    con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
-                                (run_id, str(m["id"]), str(m["from"]), m["body"]))
+    def open(self, run_id: str) -> bool:
+        """Is there a question to ask, or an answer not yet turned into rules?"""
+        return bool(self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND done=0", (run_id,))
+                    or self.missing(run_id))
+
+    def ask(self, run_id: str) -> None:
+        def one(question: tuple[str, str, str]) -> None:
+            key, person, text = question
+            answer = self.gateway.read(run_id, "ask_person", person=person, question=text)["answer"]
+            with self.db.tx() as con:
+                con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
+                            (run_id, key, person, str(answer or "")))
+
+        with ThreadPoolExecutor(3, "team") as pool:
+            list(pool.map(one, self.missing(run_id)))
+
+    def learn(self, run_id: str) -> int:
+        """Turn new answers into rules. Returns how many changed."""
         changed = 0
         for m in self.db.query("SELECT * FROM team_messages WHERE run_id=? AND done=0 ORDER BY rowid", (run_id,)):
-            changed += self.loader.load(run_id, m["body"], f"person:{m['person']}")
+            if m["body"].strip():
+                changed += self.loader.load(run_id, m["body"], f"person:{m['person']}")
             with self.db.tx() as con:
                 con.execute("UPDATE team_messages SET done=1 WHERE run_id=? AND id=?", (run_id, m["id"]))
         return changed

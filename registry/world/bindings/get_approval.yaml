@@ -1,0 +1,12 @@
+id: get_approval
+version: 1
+tool: teamchat_get_approval
+args:
+  approval_id: $approval_id
+result:
+  decision: approval.status
+  note: approval.note
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)
