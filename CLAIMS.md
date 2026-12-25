@@ -22,7 +22,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 ## Known gaps
 
 - Two practice runs so far. No message has reached a prospect in either.
-- What the live world answers to a sent message is not known yet. Our payload names (`subject`, `body`) are those of the world's own
+- One message has reached a prospect in a live run (practice run 3); the answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
@@ -32,7 +32,9 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Nothing reminds the owner of an approval that stays open.
 - Public posts are not built.
 - A customer hears that an order is placed, not how it goes on.
-- The answers of the live calendar, quote and order tools have not been seen.
+- The live calendar and order tools have each been used once (practice run 3); the quote tool never.
+- Known faults from practice run 3, not fixed yet: a truthful decline can be blocked by an action nobody asked for; a CRM stage the world set itself is
+  written again and refused; an order carries a start date that the owner wants checked first.
 - Whether a person asked for a call or a pilot is a model's reading. An order nobody asked for waits for the owner; a call is not booked.
 - That a decline is recognised as one, for the hand-over, depends on its wording.
 - CRM stages follow our records, but `qualified` and `declined` rest on a model's reading of the message.

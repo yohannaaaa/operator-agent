@@ -4,6 +4,9 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
+| Practice run 3 | A prospect got no answer | A booking nobody asked for came with a truthful decline, and the rule blocked both | Open |
+| Practice run 3 | One CRM stage was tried 13 times and two events never finished | The world had set the stage itself; its refusal of a repeat was read as uncertain | Open |
+| Practice run 3 | An order carried a start date that the owner wants checked with colleagues | Only the message was careful about the date, not the order | Open |
 | Tutor's note, after part C | The CRM said `contacted` for someone who wrote to us while our answer still waited for the owner | Our internal state was sent as a stage | The stage is read from what is on record; nothing sent means no `contacted` |
 | Owner's review, after part C | Messages would have carried their text as `text`; the world's own mail says `body` | An assumption was not compared with the recorded events | `body`, a test against those events, and a trial of the first message |
 | Rehearsal, part C | The market's main product was missing | The brief reader skipped it, and our check asked for the wrong thing | Amounts and products in the text are compared with the answer; what is missing is asked for again |
