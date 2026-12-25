@@ -24,10 +24,24 @@ Decisions and their source: `docs/MARKET_WORLD.md`. No Sim Hours run was started
 
 ## Open
 
-- The prompts have not run on a real model (`scripts/try_models.py`).
+- The fixes below have not been tried on a real model again.
 - No bindings to a real world: the tool names are only visible in a run.
 - A rule from the brief or a colleague that is not about a phrase or a known action is followed through the agents'
   instructions only. That lowers the risk of a breach; it does not prevent one. Each is put on the owner's list.
 - If replies on a channel do not arrive as events, reading that channel's inbox has to be added.
 - Nothing writes public posts or uses the media ROI numbers. No post can be published, because there is no intent for it.
 - Step 4: pilot orders (R08), follow-ups, booked calls, `owner.changed`.
+
+## First try on the real free models (`data/logs/try_models.txt`, one pass)
+
+Right: a French opt-out, an injected instruction, a price and a claim with its catalogue entry, a withdrawn claim left out.
+
+Wrong, and fixed in the code with a test for each:
+
+- "No more than one follow-up" changed the rule's text while the enforced limit stayed at 2. Numbers in words now count,
+  and an unclear change is refused and reported.
+- "We never offer refunds" also held back every price quote. A rule now covers an action only when its words are about it.
+- A colleague's rule about healthcare was dropped (and reported) because its quote was not exact. The reader now gets one more try.
+- An honest answer was blocked because of its subject line. An answer now keeps the subject of the message it answers.
+
+After these fixes 150 tests pass.

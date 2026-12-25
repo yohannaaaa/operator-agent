@@ -23,7 +23,7 @@ Send one person at most 2 follow-ups after the first message.
 - Settings: `max_follow_ups` = 2.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
+- Tested by: `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`.
 
 ## 3. Leave time between messages (R03)
 
@@ -159,7 +159,7 @@ Do not offer the harness for mobile apps or database migrations.
 - Settings: `not_offered` = ['mobile apps', 'database migrations'].
 - Source: docs/interim/world.yaml (Kofi Mensah).
 - Enforced by: `operator_agent/policy.py: not_offered`.
-- Tested by: `tests/test_policy.py: test_what_is_not_sold_may_only_be_denied`.
+- Tested by: `tests/test_policy.py: test_what_is_not_sold_may_only_be_denied`; `tests/test_policy.py: test_an_answer_keeps_their_subject_which_is_not_an_offer`.
 
 ## 16. The reply reader has no tools (R16)
 

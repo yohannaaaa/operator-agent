@@ -37,7 +37,7 @@ claims:
 limits:
   - Correctness on a client it has not seen is not good enough yet. The best debriefed run got 19 of 42 cases right (records/debriefs).
   - Its own checks miss most planted bugs, so a person should review them (records/planted_bugs_recount.json).
-  - Not shown on mobile apps or database migrations.
+  - We have no evidence that it works on mobile apps or database migrations.
   - It runs on the owner's laptop, one order at a time.
 delivery_channel:
   kind: factory_contract_v1

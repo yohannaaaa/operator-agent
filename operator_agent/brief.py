@@ -23,15 +23,29 @@ from .rules import FLOOR
 PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
 CITED_WITHIN = 600        # characters between a claim's quote and the catalogue entry it cites
 STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days": min, "max_open_per_company": min}
-ACTIONS = {"price_quote", "discount", "new_template", "pilot_order"}
+# An action kind, and the words without which a rule is not about it. A rule about refunds that a model
+# also filed under price_quote would hold back every price.
+ACTIONS = {"price_quote": r"\b(?:price|pricing|quot|cost)", "discount": r"\b(?:discount|cheaper|free|lower price|reduc)",
+           "new_template": r"\btemplate", "pilot_order": r"\b(?:pilot|order)"}
+WORDS = {w: float(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+WORDS |= {"once": 1.0, "twice": 2.0}
 
 
 def _flat(text: str) -> str:
-    return " ".join(text.split()).lower()
+    return " ".join(text.translate(str.maketrans("’‘“”", "''\"\"")).split()).lower()
 
 
 def _numbers(text: str) -> set[float]:
-    return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+    digits = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+    return digits | {WORDS[w] for w in re.findall(r"[a-z]+", text.lower()) if w in WORDS}
+
+
+def _misquoted(answer: dict, flat: str) -> list[str]:
+    """The quotes in an answer that do not stand in the text."""
+    items = [*filter(None, [answer.get("goal")]), *answer["rules"]]
+    for p in answer["products"]:
+        items += [*p["prices"], *p["claims"], *filter(None, [p.get("delivery")])]
+    return [i["quote"] for i in items if not _flat(i["quote"]) or _flat(i["quote"]) not in flat]
 
 
 def _near(flat: str, quote: str, citation: str) -> bool:
@@ -76,7 +90,14 @@ class BriefLoader:
     def _load_part(self, run_id: str, text: str, source: str) -> int:
         runreg = RunRegistry(self.db, run_id)
         reg, changed, flat = runreg.current(), 0, _flat(text)
-        answer, _ = self.executor.run(run_id, reg.agent["brief-reader"], Task(reg, text=text), trigger=source)
+        agent = reg.agent["brief-reader"]
+        answer, _ = self.executor.run(run_id, agent, Task(reg, text=text), trigger=source)
+        wrong = _misquoted(answer, flat)
+        if wrong:  # one more try, so a rule is not lost over a slip in copying
+            feedback = "Your last answer had quotes that are not in the text, word for word: " + json.dumps(wrong)[:800]
+            again, _ = self.executor.run(run_id, agent, Task(reg, text=text, feedback=feedback), trigger=source)
+            if len(_misquoted(again, flat)) < len(wrong):
+                answer = again
 
         def quoted(item: dict, what: str) -> bool:
             if _flat(item["quote"]) and _flat(item["quote"]) in flat:
@@ -163,6 +184,14 @@ class BriefLoader:
             # Only settings the rule already has, and only numbers that stand in the quote.
             params = {k: v for k, v in given.items() if k in old.get("params", {})
                       and type(v) in (int, float) and float(v) in numbers}
+            settings = [k for k in STRICTER if k in old.get("params", {})]
+            if settings and not params:
+                if len(settings) == len(numbers) == 1:  # the quote leaves no doubt
+                    params = {settings[0]: int(next(iter(numbers)))}
+                else:
+                    escalate(self.db, run_id, source, f"'{r['quote']}' seems to change {target}, but the new number is"
+                                                      " not clear, so the rule stays as it was")
+                    return 0
             if colleague:
                 params = {k: v for k, v in params.items() if k in STRICTER and v == STRICTER[k](v, old["params"][k])}
                 if not params:
@@ -178,7 +207,8 @@ class BriefLoader:
         if r["tier"] in ("wait", "never"):  # a new rule can only add a check, never lift one
             phrases = [p for p in given.get("not_offered") or [] if isinstance(p, str) and _flat(p)
                        and _flat(p) in _flat(r["quote"])]
-            actions = [a for a in given.get("actions") or [] if a in ACTIONS]
+            actions = [a for a in given.get("actions") or [] if a in ACTIONS
+                       and re.search(ACTIONS[a], r["quote"], re.I)]
             params = {**({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
                       **({"actions": actions} if actions else {})}
         prefix = "L" if colleague else "B"

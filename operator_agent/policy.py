@@ -87,7 +87,13 @@ class Message:
         self.raw_subject, self.raw_body, self.subject, self.body, self.render_error = "", "", "", "", None
         try:
             self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
-            self.subject, self.body = render(self.raw_subject, self.reg), render(self.raw_body, self.reg)
+            if self.kind == "reply":  # an answer keeps the subject of the message it answers
+                theirs = next((x["subject"] for x in reversed(self.history) if x["direction"] == "in"), None)
+                self.raw_subject = ""
+                self.subject = theirs if re.match(r"\s*re:", theirs or "", re.I) else f"Re: {theirs or 'your message'}"
+            else:
+                self.subject = render(self.raw_subject, self.reg)
+            self.body = render(self.raw_body, self.reg)
         except RenderError as e:
             self.render_error = e
 
@@ -223,7 +229,7 @@ def facts_still_good(m: Message):
 @enforces("R13")
 def other_prospects(m: Message):
     text = f"{m.subject}\n{m.body}"
-    said = "\n".join(x["body"] for x in m.history if x["direction"] == "in")
+    said = "\n".join(f"{x['subject']}\n{x['body']}" for x in m.history if x["direction"] == "in")
     for p in m.people:
         colleague = p["company"] == m.prospect["company"]
         names = [*p["addresses"], p["name"]] + ([] if colleague else [p["company"]])

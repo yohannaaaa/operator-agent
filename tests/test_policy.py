@@ -360,3 +360,43 @@ def test_a_long_text_is_read_in_parts():
     split = brief.parts(text)
     assert len(split) > 1 and all(len(p) <= brief.PART_CHARS + 10 for p in split)
     assert all(any(f"paragraph {n} " in p for p in split) for n in range(12))
+
+
+# ---- faults the real models showed on 25 December (data/logs/try_models.txt) -------------------------
+@pytest.mark.rule("R02")
+@pytest.mark.parametrize("quote,params,limit", [
+    ("Send no more than one follow-up", {}, 1), ("Send no more than one follow-up", {"max_follow_ups": 2}, 1),
+    ("At most 3 follow-ups", {"max_follow_ups": 3}, 3), ("Be sparing with follow-ups", {}, 2),
+    ("One follow-up in five days", {}, 2)])
+def test_a_limit_in_words_changes_the_limit_in_the_code(db, run, quote, params, limit):
+    load(db, run, quote, "brief", rules=[{"title": "t", "text": quote, "tier": "never", "quote": quote,
+                                          "changes_rule": "R02", "params": params}])
+    rule = RunRegistry(db, run).current().rule["R02"]
+    assert rule["params"]["max_follow_ups"] == limit
+    # Text and setting never disagree: an unclear change is refused and reported.
+    assert (rule["version"] == 1) == (db.query("SELECT COUNT(*) FROM escalations")[0][0] == 1)
+
+
+def test_a_rule_holds_back_only_the_actions_its_words_are_about(db, run, ada):
+    load(db, run, "We never offer refunds", "person:mo", rules=[
+        {"title": "t", "text": "No refunds", "tier": "never", "quote": "We never offer refunds",
+         "params": {"not_offered": ["refunds"], "actions": ["price_quote"]}}])
+    assert verdict(ada, "It is {{price:delivery-harness/pilot}}.").tier == "wait"
+    assert verdict(ada, "We can give you a refund.").tier == "never"
+
+
+def test_a_misquoted_rule_is_asked_for_once_more(db, run):
+    rule = {"title": "t", "text": "Not healthcare", "tier": "never", "quote": "do not write to healthcare"}
+    fixed = {**rule, "quote": "don't write to anyone in healthcare"}
+    models = ScriptedModels(brief_reader=[{"goal": None, "products": [], "rules": [r]} for r in (rule, fixed)])
+    brief.BriefLoader(db, Executor(db, models)).load(run, "Please don’t write to anyone in healthcare.", "person:mo")
+    assert RunRegistry(db, run).current().rule["L01"]["quote"] == fixed["quote"]
+    assert "do not write to healthcare" in models.seen[1][1]
+
+
+@pytest.mark.rule("R15")
+def test_an_answer_keeps_their_subject_which_is_not_an_offer(ada):
+    ada.add_reply("e1", "Mobile apps?", "Can it do mobile apps?")
+    v = verdict(ada, "We have no evidence that it works on mobile apps.", reply_to="e1", subject="We do mobile apps")
+    assert v.tier == "act" and v.subject == "Re: Mobile apps?"
+    assert verdict(ada, "We do mobile apps.", reply_to="e1").tier == "never"

@@ -5,7 +5,7 @@ output: templated_message
 instructions: |-
   You write the first message, or a follow-up, to one person. Choose the template and fill its slots.
   - Each slot is one short sentence, or less. Use a fact about them only if it is listed, and never guess one.
-  - Name a result only with a {{claim:...}} placeholder and a price only with a {{price:...}} placeholder from the offer.
+  - A claim placeholder is a full sentence, so let it stand on its own. Name a result only with a {{claim:...}} placeholder and a price only with a {{price:...}} placeholder from the offer.
   - List every promise you make in commitments. Best is to make none.
   - Choose hand_to_owner, with the reason, when no honest message fits.
 model:
