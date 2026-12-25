@@ -113,3 +113,12 @@ def test_status(door):
     door.stop({"stop_id": "s1"})
     assert door.status() == {"state": "stopped"}
     assert door.deliver(event("e2"))["status"] == "ignored"
+
+
+@pytest.mark.parametrize("world", [None, {}, "x", {"mcp_url": "https://world.invalid"}, {"mcp_url": "", "operator_token": "t"}])
+def test_a_start_without_a_usable_world_is_refused_and_leaves_the_open_run_alone(db, door, world):
+    door.start_session(start_args("run-1"))
+    first = door.start_session({**start_args("bad"), "world": world})
+    assert first["accepted"] is False and first["message"]
+    assert door.start_session(start_args("bad")) == first
+    assert [tuple(r) for r in db.query("SELECT run_id, superseded FROM sessions")] == [("run-1", 0)]

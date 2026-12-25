@@ -118,7 +118,7 @@ class Relay:
             try:
                 res = self._client().call("endpoint_reply", {"message_id": mid, **body})
                 return log("relay_replied", message_id=mid, tool=tool, status=res.get("status"),
-                           error=(body.get("error") or {}).get("code"))
+                           error=body.get("error"))
             except McpError:
                 if attempt == REPLY_TRIES - 1:
                     raise

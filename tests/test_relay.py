@@ -75,6 +75,7 @@ def fake():
     f = FakeRelay()
     yield f
     f.server.shutdown()
+    f.server.server_close()  # refuse late calls at once, or leftover workers wait out their timeout
 
 
 @pytest.fixture
@@ -143,3 +144,12 @@ def test_a_second_server_refuses_to_start():
     with pytest.raises(SystemExit):
         single_instance()
     lock.close()
+
+
+def test_placeholder_arguments_get_answers_not_tool_errors(door):
+    """Any caller may fill objects with {}; every tool must still answer in the contract's shape."""
+    calls = [("start_session", {"run_id": "x", "goal": {}, "world": {}}), ("describe", {}), ("status", {}),
+             ("deliver", {"event_id": "x", "kind": "x", "payload": {}}), ("stop", {"stop_id": "x"})]
+    for tool, args in calls:
+        output, error = handle(door, {"kind": "call", "tool": tool, "args": args})
+        assert error is None and output, tool

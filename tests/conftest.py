@@ -1,3 +1,9 @@
+import os
+import tempfile
+
+# For the whole test process: a thread that outlives its test must not write to the real data/.
+os.environ["OPERATOR_DATA_DIR"] = tempfile.mkdtemp(prefix="operator-tests-")
+
 import pytest
 
 from operator_agent.db import Database

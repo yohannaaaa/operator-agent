@@ -20,15 +20,10 @@ EVENT_KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "ca
 STOP_DRAIN_S = 10.0  # the contract allows 15 s for stop
 
 _ID = {"type": "string", "minLength": 1}
-_STR = {"type": "string"}
 TOOLS = {
     "describe": {"type": "object"},
-    "start_session": {
-        "type": "object", "required": ["run_id", "world"],
-        "properties": {
-            "run_id": _ID, "client_name": _STR, "brief": _STR, "goal": {"type": "object"},
-            "world": {"type": "object", "required": ["mcp_url", "operator_token"],
-                      "properties": {"mcp_url": _ID, "operator_token": _ID, "expires_at": {}}}}},
+    # Only the key is required here: a start we cannot act on is answered `accepted: false`.
+    "start_session": {"type": "object", "required": ["run_id"], "properties": {"run_id": _ID}},
     "deliver": {
         "type": "object", "required": ["event_id", "kind"],
         "properties": {"event_id": _ID, "kind": _ID, "payload": {"type": "object"}}},
@@ -36,6 +31,16 @@ TOOLS = {
     # Lenient on purpose: a stop with a missing reason must still stop.
     "stop": {"type": "object", "required": ["stop_id"], "properties": {"stop_id": _ID}},
 }
+
+
+def _world_problem(world) -> str | None:
+    """Why this world cannot be used, or None. Names the field, never its value."""
+    if not isinstance(world, dict):
+        return "world is missing"
+    for name in ("mcp_url", "operator_token"):
+        if not isinstance(world.get(name), str) or not world[name]:
+            return f"world.{name} is missing"
+    return None
 
 
 def _text(value) -> str | None:
@@ -65,11 +70,18 @@ class FrontDoor:
 
     # ---- writes ------------------------------------------------------------------------------
     def start_session(self, args: dict, transport_run_id: str | None = None) -> dict:
-        run_id, world = args["run_id"], args["world"]
+        run_id, world = args["run_id"], args.get("world")
         with self.db.tx() as con:
             first = _first_answer(con, "start_session", run_id, run_id)
             if first:
                 return first
+            problem = _world_problem(world)
+            if problem:
+                # No session is opened, and one that is already open keeps running.
+                answer = {"accepted": False, "message": problem}
+                _record(con, "start_session", run_id, run_id, answer, state="done")
+                log("session_refused", run_id=run_id, reason=problem)
+                return answer
             # One open run at a time (contract). The older session can no longer write.
             con.execute("UPDATE sessions SET superseded=1 WHERE superseded=0")
             con.execute(
