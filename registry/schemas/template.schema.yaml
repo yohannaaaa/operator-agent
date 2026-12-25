@@ -1,0 +1,18 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Message template (a first message or follow-up is one of these with its [slots] filled)
+type: object
+additionalProperties: false
+required: [id, version, status, kind, subject, body, slots, lineage]
+properties:
+  id: {type: string, pattern: "^[a-z0-9-]+$"}
+  version: {type: integer, minimum: 1}
+  status: {enum: [new, approved], description: A new template waits for the owner the first time.}
+  kind: {enum: [first, follow_up]}
+  subject: {type: string}
+  body: {type: string}
+  slots: {type: object, additionalProperties: {type: string}, description: Slot -> what belongs in it.}
+  promises:
+    description: Every promise the fixed text makes. They are recorded as commitments when it is sent.
+    type: array
+    items: {type: string}
+  lineage: {type: object}

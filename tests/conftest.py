@@ -34,8 +34,8 @@ class FakeWorld:
         self.calls = []
         self.before_answer = lambda: None
 
-    def __call__(self, url, token, tool, args, key):
-        self.calls.append({"tool": tool, "args": args, "key": key, "token": token})
+    def __call__(self, url, token, tool, args):
+        self.calls.append({"tool": tool, "args": args, "token": token})
         self.before_answer()
         return {"id": f"m-{len(self.calls)}"}
 

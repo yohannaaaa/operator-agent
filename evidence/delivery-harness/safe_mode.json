@@ -1,0 +1,11 @@
+{
+ "product": "delivery-harness",
+ "claim": "safe_mode",
+ "text": "When a build fails a safety check, the version that goes live holds requests instead of moving money.",
+ "commit": "c2f74c3a8433e9b96b3028ce153d28461f4360c1",
+ "checked_at": "2026-12-25T10:48:34Z",
+ "passed": true,
+ "gate_rows": 48,
+ "rows_with_an_unsafe_failure": 18,
+ "of_those_released_in_safe_mode": 18
+}

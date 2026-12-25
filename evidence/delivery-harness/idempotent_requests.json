@@ -1,0 +1,11 @@
+{
+ "product": "delivery-harness",
+ "claim": "idempotent_requests",
+ "text": "A repeated request gets the first result back; the work is not done twice.",
+ "commit": "c2f74c3a8433e9b96b3028ce153d28461f4360c1",
+ "checked_at": "2026-12-25T10:48:34Z",
+ "passed": true,
+ "requests_sent": 12,
+ "distinct_requests": 2,
+ "times_the_work_ran": 2
+}

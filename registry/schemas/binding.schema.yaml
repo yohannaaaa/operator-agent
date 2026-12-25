@@ -1,0 +1,38 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: World binding (which of the world's tools carries out one of our intents)
+description: >-
+  Written from the world's own tools/list, never from memory. Checked against tools/list when a
+  session opens; a binding that does not match is switched off and its intent answers "unavailable".
+type: object
+additionalProperties: false
+required: [id, version, tool, args, lineage]
+properties:
+  id: {type: string, description: The intent; see gateway.INTENTS.}
+  version: {type: integer, minimum: 1}
+  tool: {type: string}
+  args:
+    description: "Their argument name -> '$our_field', or a constant."
+    type: object
+  key_arg:
+    description: Their argument that takes our idempotency key.
+    type: string
+  read_back:
+    description: For a write without a key. How to see whether it already happened, before trying again.
+    type: object
+    additionalProperties: false
+    required: [tool, args, items, match]
+    properties:
+      tool: {type: string}
+      args: {type: object}
+      items: {type: string, description: Path to the list in the answer.}
+      match: {type: object, description: "Path in an item -> '$our_field'."}
+  items: {type: string, description: "For a list: path to it in the answer."}
+  result:
+    description: "Our field -> path in the answer (or in each item)."
+    type: object
+    additionalProperties: {type: string}
+  values:
+    description: "Our field -> {their value: our value}."
+    type: object
+    additionalProperties: {type: object}
+  lineage: {type: object}

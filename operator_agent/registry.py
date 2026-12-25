@@ -1,10 +1,14 @@
-"""Loads the registries and checks every entry against its schema.
+"""The registries.
 
-An entry that fails its schema, or points at an owner or product that does not exist, stops the
-load: no agent ever reads it. Agent and discovery entries arrive in step 2; their schemas are here."""
+`load` reads the entries in registry/ and checks each against its schema and references.
+`RunRegistry` is what one run sees: it starts from those files, and the market's brief, the owner's
+changes and the rules people tell us are added as new versions with their source. Nothing is edited
+in place, and a floor rule cannot be replaced (rules.FLOOR)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,14 +16,24 @@ import jsonschema
 import yaml
 
 from . import config
+from .db import Database
+from .log import now_iso
+from .rules import FLOOR
 
 # kind -> where its entries live, relative to registry/
 KINDS = {"owner": "owner.yaml", "product": "products/*.yaml", "rule": "rules/*.yaml",
-         "agent": "agents/*.yaml", "discovery": "discovery/*.yaml"}
+         "agent": "agents/*.yaml", "discovery": "discovery/*.yaml", "template": "templates/*.yaml",
+         "binding": "world/bindings/*.yaml", "event": "world/events/*.yaml"}
+# A change to one of these makes an approval stale.
+APPROVED_AGAINST = ("owner", "product", "rule")
 
 
 class RegistryError(Exception):
     pass
+
+
+class FloorRuleError(RegistryError):
+    """Someone tried to replace a floor rule."""
 
 
 @dataclass
@@ -29,6 +43,9 @@ class Registry:
     rule: dict[str, dict] = field(default_factory=dict)
     agent: dict[str, dict] = field(default_factory=dict)
     discovery: dict[str, dict] = field(default_factory=dict)
+    template: dict[str, dict] = field(default_factory=dict)
+    binding: dict[str, dict] = field(default_factory=dict)
+    event: dict[str, dict] = field(default_factory=dict)
 
 
 def schema(kind: str, root: Path | None = None) -> dict:
@@ -39,6 +56,19 @@ def schema(kind: str, root: Path | None = None) -> dict:
 def check(kind: str, entry, root: Path | None = None) -> list[str]:
     validator = jsonschema.Draft202012Validator(schema(kind, root))
     return [f"{e.json_path}: {e.message}" for e in validator.iter_errors(entry)]
+
+
+def references(reg: Registry) -> list[str]:
+    """Entries that point at something that is not there."""
+    errors = []
+    for kind in ("product", "rule"):
+        for entry in getattr(reg, kind).values():
+            if entry["owner"] not in reg.owner:
+                errors.append(f"{kind} {entry['id']}: unknown owner {entry['owner']}")
+    for r in reg.rule.values():
+        if r["scope"]["type"] == "product" and r["scope"]["id"] not in reg.product:
+            errors.append(f"rule {r['id']}: unknown product {r['scope']['id']}")
+    return errors
 
 
 def load(root: Path | None = None) -> Registry:
@@ -55,13 +85,61 @@ def load(root: Path | None = None) -> Registry:
                 errors += [f"{where}: {p}" for p in problems]
             else:
                 entries[entry["id"]] = entry
-    for kind in ("product", "rule"):
-        for entry in getattr(reg, kind).values():
-            if entry["owner"] not in reg.owner:
-                errors.append(f"{kind} {entry['id']}: unknown owner {entry['owner']}")
-    for r in reg.rule.values():
-        if r["scope"]["type"] == "product" and r["scope"]["id"] not in reg.product:
-            errors.append(f"rule {r['id']}: unknown product {r['scope']['id']}")
+    errors += references(reg)
     if errors:
         raise RegistryError("\n".join(errors))
     return reg
+
+
+class RunRegistry:
+    def __init__(self, db: Database, run_id: str, root: Path | None = None):
+        self.db, self.run_id, self.root = db, run_id, root
+
+    def open(self) -> None:
+        """Copy the files in as this run's first versions. A repeat changes nothing."""
+        reg = load(self.root)
+        with self.db.tx() as con:
+            if con.execute("SELECT 1 FROM registry_versions WHERE run_id=?", (self.run_id,)).fetchone():
+                return
+            for kind in KINDS:
+                for entry in getattr(reg, kind).values():
+                    self._insert(con, kind, entry, "repo")
+
+    def add(self, kind: str, entry: dict, source: str) -> dict:
+        """Add a new version of an entry, or a new entry. Returns it with its version and lineage."""
+        if kind == "rule" and entry["id"] in FLOOR:
+            raise FloorRuleError(f"{entry['id']} is a floor rule and cannot be changed ({source})")
+        with self.db.tx() as con:
+            newest = con.execute("SELECT MAX(version) FROM registry_versions WHERE run_id=? AND kind=? AND entry_id=?",
+                                 (self.run_id, kind, entry["id"])).fetchone()[0]
+            lineage = {"changed_by": source, "changed_at": now_iso()[:10], "reason": f"from {source}",
+                       "source": source, "run_id": self.run_id}
+            entry = {**entry, "version": (newest or 0) + 1, "lineage": lineage}
+            reg = self._read(con)
+            getattr(reg, kind)[entry["id"]] = entry
+            errors = check(kind, entry, self.root) + references(reg)
+            if errors:
+                raise RegistryError("; ".join(errors))
+            self._insert(con, kind, entry, source)
+        return entry
+
+    def current(self) -> Registry:
+        with self.db.tx() as con:
+            return self._read(con)
+
+    def fingerprint(self) -> str:
+        """Changes whenever anything an owner approves against changes."""
+        reg = self.current()
+        versions = [[k, i, e["version"]] for k in APPROVED_AGAINST for i, e in sorted(getattr(reg, k).items())]
+        return hashlib.sha256(json.dumps(versions).encode()).hexdigest()[:16]
+
+    def _insert(self, con, kind: str, entry: dict, source: str) -> None:
+        con.execute("INSERT INTO registry_versions VALUES (?,?,?,?,?,?,?)",
+                    (self.run_id, kind, entry["id"], entry["version"], json.dumps(entry), source, now_iso()))
+
+    def _read(self, con) -> Registry:
+        reg = Registry()
+        for row in con.execute("SELECT kind, entry_id, body_json FROM registry_versions WHERE run_id=?"
+                               " ORDER BY version", (self.run_id,)):
+            getattr(reg, row["kind"])[row["entry_id"]] = json.loads(row["body_json"])
+        return reg

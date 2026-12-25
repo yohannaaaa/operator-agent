@@ -1,0 +1,10 @@
+{
+ "product": "delivery-harness",
+ "claim": "ledger",
+ "text": "Every stage run is recorded with its model, tokens, cost, time and outcome.",
+ "commit": "c2f74c3a8433e9b96b3028ce153d28461f4360c1",
+ "checked_at": "2026-12-25T10:48:34Z",
+ "passed": true,
+ "stage_rows": 548,
+ "rows_with_every_field": 548
+}

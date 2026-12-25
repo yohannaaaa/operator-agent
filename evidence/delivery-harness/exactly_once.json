@@ -1,0 +1,31 @@
+{
+ "product": "delivery-harness",
+ "claim": "exactly_once",
+ "text": "In four of five debriefed client runs every one of 312 cases was handled exactly once. In the submitted run it was 310 of 312; two refunds were repeated. The cause is fixed and tested offline, and no graded run has used the fix yet.",
+ "commit": "c2f74c3a8433e9b96b3028ce153d28461f4360c1",
+ "checked_at": "2026-12-25T10:48:34Z",
+ "passed": true,
+ "cases_exactly_once_by_run": {
+  "01a28dda": [
+   312,
+   312
+  ],
+  "01a28e0a": [
+   312,
+   312
+  ],
+  "01a28f5c": [
+   310,
+   312
+  ],
+  "01a28ffc": [
+   312,
+   312
+  ],
+  "01a29031": [
+   312,
+   312
+  ]
+ },
+ "offline_test": "ok: one refund across two versions with different code ( [1250] )"
+}

@@ -1,0 +1,122 @@
+"""A made-up market for local tests. Its tool names are ours: the real ones are only known from a
+run's own tools/list, so nothing here says anything about the graded world."""
+
+import json
+import shutil
+import threading
+from pathlib import Path
+
+import yaml
+
+from operator_agent.mcp_client import McpError
+from operator_agent.models import Usage
+
+ROOT = Path(__file__).resolve().parent.parent
+LINEAGE = {"changed_by": "test"}
+
+BINDINGS = [
+    {"id": "list_prospects", "tool": "crm_people", "args": {}, "items": "people",
+     "result": {"id": "pid", "name": "full_name", "email": "address", "company": "org", "role": "job"}},
+    {"id": "send_message", "tool": "post_mail", "args": {"recipient": "$to", "title": "$subject", "text": "$body"},
+     "key_arg": "dedupe"},
+    {"id": "request_approval", "tool": "ask_boss", "args": {"headline": "$title", "detail": "$body"},
+     "key_arg": "dedupe", "result": {"approval_id": "ticket"}},
+    {"id": "get_approval", "tool": "boss_answer", "args": {"ticket": "$approval_id"},
+     "result": {"decision": "answer", "note": "remark"},
+     "values": {"decision": {"yes": "approved", "no": "rejected"}}},
+    {"id": "tell_owner", "tool": "note_boss", "args": {"headline": "$title", "detail": "$body"}, "key_arg": "dedupe"},
+]
+EVENTS = [{"id": "mail.received", "fields": {"from": "mail.sender", "subject": "mail.title", "body": "mail.text"}}]
+
+
+def _tool(name, *args):
+    return {"name": name, "description": "", "inputSchema": {
+        "type": "object", "properties": {a: {"type": "string"} for a in args}, "required": list(args)}}
+
+
+class Market:
+    """Writes are deduplicated by key. `faults[tool]` is a list of errors to raise, one per call:
+    ("before", e) fails without doing the work, ("after", e) does it and loses the answer."""
+
+    def __init__(self, people):
+        self.people, self.sent, self.asked, self.notes = people, [], {}, []
+        self.answers, self.faults, self.calls, self._by_key = {}, {}, [], {}
+        self._lock = threading.RLock()
+
+    def tools(self, url, token):
+        return [_tool("crm_people"), _tool("post_mail", "recipient", "title", "text", "dedupe"),
+                _tool("ask_boss", "headline", "detail", "dedupe"), _tool("boss_answer", "ticket"),
+                _tool("note_boss", "headline", "detail", "dedupe")]
+
+    def __call__(self, url, token, tool, args):
+        with self._lock:
+            self.calls.append((tool, args))
+            when, error = self.faults[tool].pop(0) if self.faults.get(tool) else (None, None)
+            if when == "before":
+                raise error
+            answer = self._do(tool, args)
+            if when == "after":
+                raise error
+            return answer
+
+    def _do(self, tool, args):
+        key = args.get("dedupe")
+        if key in self._by_key:
+            return self._by_key[key]
+        if tool == "crm_people":
+            return {"people": self.people}
+        if tool == "boss_answer":
+            return self.answers.get(args["ticket"], {"answer": "open"})
+        if tool == "post_mail":
+            self.sent.append(args)
+            answer = {"ok": True}
+        elif tool == "ask_boss":
+            ticket = f"T{len(self.asked) + 1}"
+            self.asked[ticket] = args
+            answer = {"ticket": ticket}
+        else:
+            self.notes.append(args)
+            answer = {"ok": True}
+        self._by_key[key] = answer
+        return answer
+
+
+def person(pid, name, org, job="CTO"):
+    return {"pid": pid, "full_name": name, "address": f"{pid}@{org.lower()}.example", "org": org, "job": job}
+
+
+class ScriptedModels:
+    """Stands in for the model. `answers[<agent>]` is an answer, or a function of the context text."""
+
+    def __init__(self, **answers):
+        self.answers, self.seen = answers, []
+        self._lock = threading.Lock()
+
+    def complete(self, routes, system, user, schema):
+        fields = schema["properties"]
+        who = ("reply_reader" if "opt_out" in fields else "brief_reader" if "products" in fields
+               else "outreach" if "slots" in fields else "conversation")
+        with self._lock:
+            self.seen.append((who, user))
+            answer = self.answers[who]
+            answer = answer.pop(0) if isinstance(answer, list) else answer
+        answer = answer(user) if callable(answer) else answer
+        if isinstance(answer, Exception):
+            raise answer
+        return json.loads(json.dumps(answer)), Usage("test:scripted", len(user) // 4, 50, 0.01)
+
+    def contexts(self, who):
+        return [text for name, text in self.seen if name == who]
+
+
+def registry_with_bindings(folder: Path) -> Path:
+    root = folder / "registry"
+    shutil.copytree(ROOT / "registry", root, dirs_exist_ok=True)
+    for kind, entries in (("bindings", BINDINGS), ("events", EVENTS)):
+        for e in entries:
+            (root / "world" / kind / f"{e['id']}.yaml").write_text(yaml.safe_dump({**e, "version": 1, "lineage": LINEAGE}))
+    return root
+
+
+LOST = McpError("HTTP 503", status=503, outcome_unknown=True)
+BUSY = McpError("HTTP 429", status=429)

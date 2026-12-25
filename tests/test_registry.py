@@ -11,6 +11,7 @@ from operator_agent.config import ROOT
 LINEAGE = {"changed_by": "owner", "changed_at": "2026-12-25", "reason": "initial"}
 AGENT = {
     "id": "outreach", "version": 1, "role": "First messages", "instructions": "Write one short message.",
+    "output": "templated_message",
     "model": {"primary": "m", "max_input_tokens": 6000, "max_turns": 1, "daily_cost_cap_usd": 0},
     "tools": [{"name": "draft_message", "tier": "act"}],
     "context_recipe": {"sections": [{"section": "commitments", "source": "work.commitments", "max_tokens": 600,

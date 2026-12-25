@@ -1,4 +1,4 @@
-"""The one SQLite database (WAL). Step 1 tables: sessions, inbox, stop flag, outbox.
+"""The one SQLite database (WAL).
 
 Rows carry run_id, so one file holds several runs and each run can be exported on its own.
 `synchronous=FULL`: a stop or an event we answered survives a crash of the machine."""
@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2 only adds tables, so a version 1 file is upgraded in place
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS inbox (
   kind         TEXT,
   virtual_now  TEXT,
   payload_json TEXT,                     -- never set for start_session (it holds the token)
-  answer_json  TEXT,                     -- the first answer; NULL only while a stop is draining
+  answer_json  TEXT,                     -- the first answer; NULL while a stop drains or an event is worked on
   state        TEXT NOT NULL CHECK (state IN ('queued', 'done')),
   received_at  TEXT NOT NULL,
   PRIMARY KEY (source, run_id, dedupe_key)
@@ -73,6 +73,165 @@ CREATE TABLE IF NOT EXISTS outbox (
   UNIQUE (run_id, subject, action, occurrence)
 );
 CREATE INDEX IF NOT EXISTS outbox_open ON outbox (run_id, state);
+
+-- The registries as this run sees them. The newest version of an entry counts; none is overwritten.
+CREATE TABLE IF NOT EXISTS registry_versions (
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  kind       TEXT NOT NULL,
+  entry_id   TEXT NOT NULL,
+  version    INTEGER NOT NULL,
+  body_json  TEXT NOT NULL,
+  source     TEXT NOT NULL,              -- repo, brief, owner.changed or person:<id>
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, kind, entry_id, version)
+);
+
+-- The world's own tools/list, as read when the session opened.
+CREATE TABLE IF NOT EXISTS world_tools (
+  run_id      TEXT NOT NULL REFERENCES sessions(run_id),
+  name        TEXT NOT NULL,
+  description TEXT,
+  schema_json TEXT NOT NULL,
+  PRIMARY KEY (run_id, name)
+);
+
+-- The pipeline: one home for a prospect's state and opt-out.
+CREATE TABLE IF NOT EXISTS prospects (
+  run_id       TEXT NOT NULL REFERENCES sessions(run_id),
+  id           TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  email        TEXT NOT NULL,
+  company      TEXT NOT NULL,
+  role         TEXT,
+  state        TEXT NOT NULL DEFAULT 'new' CHECK (state IN
+    ('new', 'contacted', 'in_conversation', 'call_booked', 'declined', 'opted_out', 'handed_to_owner', 'pilot_ordered')),
+  opted_out    INTEGER NOT NULL DEFAULT 0 CHECK (opted_out IN (0, 1)),
+  opted_out_at TEXT,
+  referred_by  TEXT,                     -- the prospect at this company who sent us here
+  PRIMARY KEY (run_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  run_id      TEXT NOT NULL,
+  id          TEXT NOT NULL,             -- event id for a reply, draft id for one of ours
+  prospect_id TEXT NOT NULL,
+  direction   TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  kind        TEXT NOT NULL,             -- reply, first or follow_up
+  subject     TEXT,
+  body        TEXT NOT NULL,
+  virtual_at  TEXT NOT NULL,
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  reader_json TEXT,                      -- typed fields from the reply reader; NULL: not read yet
+  UNIQUE (run_id, id),
+  FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS facts (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  source      TEXT NOT NULL,             -- who said it, or where it was read
+  source_ref  TEXT,                      -- message id
+  fetched_at  TEXT NOT NULL,             -- virtual time
+  replaced_by INTEGER REFERENCES facts(id),
+  conflicted  INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS commitments (
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  message_id  TEXT NOT NULL,             -- the message that made the promise
+  n           INTEGER NOT NULL,
+  text        TEXT NOT NULL,
+  due         TEXT,
+  state       TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'kept', 'dropped')),
+  PRIMARY KEY (run_id, message_id, n)
+);
+
+CREATE TABLE IF NOT EXISTS drafts (
+  id            TEXT PRIMARY KEY,        -- <run>:<prospect>:<occurrence>:<try>
+  run_id        TEXT NOT NULL,
+  prospect_id   TEXT NOT NULL,
+  occurrence    TEXT NOT NULL,           -- first, follow_up-1, reply-<event id>
+  kind          TEXT NOT NULL,
+  agent         TEXT NOT NULL,
+  reply_to      TEXT,                    -- the newest reply when it was written
+  output_json   TEXT NOT NULL,           -- what the model proposed, with placeholders
+  fact_ids_json TEXT NOT NULL,           -- facts that were in its context
+  state         TEXT NOT NULL DEFAULT 'drafted' CHECK (state IN
+    ('drafted', 'waiting', 'sent', 'blocked', 'rejected', 'superseded', 'handed_to_owner')),
+  verdict_json  TEXT,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id          TEXT PRIMARY KEY,          -- <draft id>:<n>
+  run_id      TEXT NOT NULL,
+  draft_id    TEXT NOT NULL REFERENCES drafts(id),
+  world_id    TEXT,                      -- the id the world gave it
+  rules_json  TEXT NOT NULL,             -- the rules this approval covers
+  fingerprint TEXT NOT NULL,             -- the exact text and registry versions it covers
+  state       TEXT NOT NULL DEFAULT 'requested' CHECK (state IN ('requested', 'approved', 'rejected')),
+  note        TEXT
+);
+
+-- What the owner has to look at (escalation) or only hear about (notice).
+CREATE TABLE IF NOT EXISTS escalations (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id     TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  kind       TEXT NOT NULL DEFAULT 'escalation' CHECK (kind IN ('escalation', 'notice')),
+  rule_id    TEXT,
+  reason     TEXT NOT NULL,
+  told       INTEGER NOT NULL DEFAULT 0,  -- 1: passed on through the world
+  created_at TEXT NOT NULL,
+  UNIQUE (run_id, subject, reason)
+);
+
+-- The parts of opening a session that are finished.
+CREATE TABLE IF NOT EXISTS setup (
+  run_id  TEXT NOT NULL REFERENCES sessions(run_id),
+  part    TEXT NOT NULL,
+  done_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, part)
+);
+
+CREATE TABLE IF NOT EXISTS event_failures (
+  run_id   TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  error    TEXT,
+  PRIMARY KEY (run_id, event_id)
+);
+
+-- Only one worker acts on a prospect at a time.
+CREATE TABLE IF NOT EXISTS leases (
+  thread     TEXT PRIMARY KEY,
+  holder     TEXT NOT NULL,
+  expires_at REAL NOT NULL
+);
+
+-- One row per step.
+CREATE TABLE IF NOT EXISTS traces (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,
+  at           TEXT NOT NULL,
+  virtual_now  TEXT,
+  trigger      TEXT NOT NULL,
+  thread       TEXT,
+  agent        TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  reason       TEXT,
+  context_json TEXT,                     -- section sizes and cuts, never the text of another prospect
+  model        TEXT,
+  tokens_in    INTEGER,
+  tokens_out   INTEGER,
+  cost_usd     REAL NOT NULL DEFAULT 0,
+  seconds      REAL
+);
 """
 
 
@@ -83,7 +242,7 @@ class Database:
         try:
             con.execute("PRAGMA journal_mode=WAL")
             found = con.execute("PRAGMA user_version").fetchone()[0]
-            if found not in (0, SCHEMA_VERSION):
+            if found > SCHEMA_VERSION:
                 raise RuntimeError(f"database schema is version {found}, the code needs {SCHEMA_VERSION}")
             con.executescript(SCHEMA)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

@@ -1,0 +1,234 @@
+"""One message to one person, from draft to sent: a LangGraph thread that survives a restart.
+
+  draft -> decide -> request_approval -> wait_approval (interrupt) -> decide -> send
+
+Every arrow into `send` comes from `decide`, which runs the policy engine on the exact text. An
+approval covers one text and one set of registry versions (its fingerprint); if either changed while
+the owner was thinking, the owner is asked again. A step that fails is repeated from its last
+checkpoint, and the gateway's outbox makes a repeated send the same send."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from typing import TypedDict
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from . import brief, pipeline, policy
+from .context import Task
+from .db import Database
+from .executor import Executor
+from .gateway import Unavailable, WorldGateway, WriteRefused
+from .log import now_iso
+from .pipeline import ProspectView, escalate
+from .registry import RunRegistry
+from .render import commitments
+from .rules import enforces
+
+AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
+MAX_TRIES = 2
+
+
+class State(TypedDict, total=False):
+    run_id: str
+    prospect_id: str
+    kind: str
+    occurrence: str
+    trigger: str
+    reply_to: str | None
+    tries: int
+    feedback: str
+    draft_id: str
+    subject: str
+    body: str
+    registry: str      # the registry fingerprint `decide` looked at
+    approval_id: str
+    outcome: str
+
+
+class MessageFlow:
+    def __init__(self, db: Database, gateway: WorldGateway, executor: Executor):
+        self.db, self.gateway, self.executor = db, gateway, executor
+        con = sqlite3.connect(db.path, check_same_thread=False, timeout=30)
+        g = StateGraph(State)
+        for node in (self.draft, self.decide, self.request_approval, self.wait_approval, self.send):
+            g.add_node(node.__name__, node)
+        g.add_edge(START, "draft")
+        g.add_edge("request_approval", "wait_approval")
+        g.add_edge("wait_approval", "decide")
+        self.graph = g.compile(checkpointer=SqliteSaver(con))
+
+    # ---- driving it --------------------------------------------------------------------------
+    def run(self, run_id: str, prospect_id: str, kind: str, occurrence: str, trigger: str,
+            reply_to: str | None = None) -> str:
+        """Start this message, or go on where it stopped. Returns what came of it."""
+        thread = f"{run_id}:{prospect_id}:{occurrence}"
+        state = {"run_id": run_id, "prospect_id": prospect_id, "kind": kind, "occurrence": occurrence,
+                 "trigger": trigger, "reply_to": reply_to, "tries": 0, "feedback": ""}
+        with pipeline.lease(self.db, f"{run_id}:{prospect_id}"):
+            return self._go(thread, state)
+
+    def resume(self, approval_id: str) -> str:
+        """Go on after the owner decided. The decision is read from our table, not passed in."""
+        row = self.db.query("SELECT d.* FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.id=?",
+                            (approval_id,))[0]
+        with pipeline.lease(self.db, f"{row['run_id']}:{row['prospect_id']}"):
+            return self._go(f"{row['run_id']}:{row['prospect_id']}:{row['occurrence']}", None, approval_id)
+
+    def _go(self, thread: str, state: State | None, approval_id: str | None = None) -> str:
+        cfg = {"configurable": {"thread_id": thread}}
+        at = self.graph.get_state(cfg)
+        waiting = [i.value for t in at.tasks for i in t.interrupts]
+        if waiting:
+            if approval_id is None or waiting[0] != approval_id:
+                return "waits for the owner"
+            given = Command(resume=approval_id)
+        elif at.next:
+            given = None  # a crash or an error: repeat the step it stopped in
+        elif at.values:
+            return at.values.get("outcome", "done")
+        else:
+            given = state
+        out = self.graph.invoke(given, cfg, durability="sync")
+        return "waits for the owner" if "__interrupt__" in out else out.get("outcome", "done")
+
+    # ---- steps -------------------------------------------------------------------------------
+    def _view(self, s: State) -> ProspectView:
+        return ProspectView(self.db, s["run_id"], s["prospect_id"])
+
+    def _end(self, s: State, draft_state: str, outcome: str, verdict: dict | None = None) -> Command:
+        pipeline.set_draft(self.db, s["draft_id"], draft_state, verdict)
+        return Command(goto=END, update={"outcome": outcome})
+
+    def _again(self, s: State, draft_state: str, why: str, verdict: dict | None = None) -> Command:
+        pipeline.set_draft(self.db, s["draft_id"], draft_state, verdict)
+        return Command(goto="draft", update={"feedback": f"Your last draft was not sent: {why}. Write a new one."})
+
+    def draft(self, s: State) -> Command:
+        view, reg = self._view(s), RunRegistry(self.db, s["run_id"]).current()
+        last = view.last_reply()
+        if view.record()["opted_out"] or (last["id"] if last else None) != s["reply_to"]:
+            return Command(goto=END, update={"outcome": "out of date before it was written"})
+        agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
+        thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
+        output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"]),
+                                        s["trigger"], thread)
+        draft_id = f"{thread}:{tries}"
+        with self.db.tx() as con:
+            con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, agent, reply_to,"
+                        " output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (draft_id, s["run_id"], s["prospect_id"], s["occurrence"], s["kind"], agent["id"],
+                         s["reply_to"], json.dumps(output), json.dumps(ctx.fact_ids), now_iso()))
+        s = {**s, "draft_id": draft_id}
+        update = {"draft_id": draft_id, "tries": tries, "approval_id": ""}
+        if output["next"] == "send":
+            return Command(goto="decide", update=update)
+        if output["next"] == "no_reply":
+            end = self._end(s, "blocked", "no answer is needed")
+        else:
+            end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
+        return Command(goto=END, update={**update, **end.update})
+
+    def _hand_over(self, s: State, view: ProspectView, reason: str, rule: str | None = None,
+                   verdict: dict | None = None) -> Command:
+        escalate(self.db, s["run_id"], view.subject, reason, rule)
+        if s["kind"] == "reply":
+            view.set_state("handed_to_owner")
+        return self._end(s, "handed_to_owner", f"handed to the owner: {reason}", verdict)
+
+    @enforces("R01", "R13", "R18")
+    def decide(self, s: State) -> Command:
+        draft, view = pipeline.draft(self.db, s["draft_id"]), self._view(s)
+        if draft["state"] == "superseded":
+            return Command(goto=END, update={"outcome": "a newer reply arrived"})
+        runreg = RunRegistry(self.db, s["run_id"])
+        seen = runreg.fingerprint()
+        m = policy.Message(self.db, view, runreg.current(), s["kind"], draft["output"], s["reply_to"],
+                           tuple(json.loads(draft["fact_ids_json"])), s["draft_id"])
+        verdict = policy.decide(m, brief.conflicts(self.db, s["run_id"]))
+        summary = verdict.summary()
+        self.executor.trace(s["run_id"], s["trigger"], f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}",
+                            "policy", verdict.tier, "; ".join(f.reason for f in verdict.findings) or None)
+        update = {"subject": verdict.subject, "body": verdict.body, "registry": seen}
+        reasons = "; ".join(f.reason for f in verdict.at(verdict.tier))
+        floor = [f for f in verdict.findings if f.floor]
+        if floor:  # no approval can lift a floor rule
+            return self._hand_over(s, view, floor[0].reason, floor[0].rule, summary)
+        if verdict.tier == "never":
+            if s["tries"] < MAX_TRIES and all(f.redraft for f in verdict.at("never")):
+                return self._again(s, "blocked", reasons, summary)
+            if s["kind"] == "reply" and not view.record()["opted_out"]:
+                return self._hand_over(s, view, f"no answer passed the rules: {reasons}", verdict.rules[0], summary)
+            return self._end(s, "blocked", f"blocked: {reasons}", summary)
+        if verdict.tier != "wait":
+            pipeline.set_draft(self.db, s["draft_id"], "drafted", summary)
+            return Command(goto="send", update=update)
+        fingerprint = hashlib.sha256(json.dumps([verdict.subject, verdict.body, seen]).encode()).hexdigest()
+        approval = self._approval(s.get("approval_id"))
+        if approval and approval["state"] == "rejected":
+            if approval["note"] and s["tries"] < MAX_TRIES:
+                return self._again(s, "rejected", f"the owner said: {approval['note']}", summary)
+            return self._end(s, "rejected", "the owner said no", summary)
+        if (approval and approval["state"] == "approved" and approval["fingerprint"] == fingerprint
+                and set(verdict.rules) <= set(json.loads(approval["rules_json"]))):
+            return Command(goto="send", update=update)
+        pipeline.set_draft(self.db, s["draft_id"], "waiting", summary)
+        approval_id = f"{s['draft_id']}:{fingerprint[:12]}"
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO approvals (id, run_id, draft_id, rules_json, fingerprint)"
+                        " VALUES (?,?,?,?,?)", (approval_id, s["run_id"], s["draft_id"], json.dumps(verdict.rules), fingerprint))
+        return Command(goto="request_approval", update={**update, "approval_id": approval_id})
+
+    def _approval(self, approval_id: str | None) -> sqlite3.Row | None:
+        rows = self.db.query("SELECT * FROM approvals WHERE id=?", (approval_id or "",))
+        return rows[0] if rows else None
+
+    def request_approval(self, s: State) -> dict:
+        if self._approval(s["approval_id"])["world_id"]:
+            return {}
+        p = self._view(s).record()
+        verdict = json.loads(pipeline.draft(self.db, s["draft_id"])["verdict_json"])
+        why = "\n".join(f"- {f['reason']}" + (f" ({f['rule']})" if f["rule"] else "")
+                        for f in verdict["findings"] if f["tier"] == "wait")
+        try:
+            answer = self.gateway.write(
+                s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"],
+                title=f"Send this message to {p['name']} at {p['company']}?",
+                body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}")
+        except Unavailable as e:
+            # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
+            escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", f"an approval could not be requested: {e}")
+            return {}
+        except WriteRefused:
+            return {}
+        with self.db.tx() as con:
+            con.execute("UPDATE approvals SET world_id=? WHERE id=?", (str(answer["approval_id"]), s["approval_id"]))
+        return {}
+
+    def wait_approval(self, s: State) -> dict:
+        interrupt(s["approval_id"])
+        return {}
+
+    def send(self, s: State) -> Command:
+        view, subject = self._view(s), f"prospect:{s['prospect_id']}"
+        tried = self.gateway.attempted(s["run_id"], subject, "send_message", s["occurrence"])
+        runreg = RunRegistry(self.db, s["run_id"])
+        reg = runreg.current()
+        if not tried and runreg.fingerprint() != s["registry"]:
+            return Command(goto="decide")
+        draft = pipeline.draft(self.db, s["draft_id"])
+        try:
+            self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"],
+                               to=view.record()["email"], subject=s["subject"], body=s["body"])
+        except WriteRefused as e:
+            if e.later:
+                raise
+            return Command(goto=END, update={"outcome": f"not sent: {e}"})
+        view.record_sent(draft, s["subject"], s["body"], commitments(draft["output"], reg))
+        if s["kind"] != "reply":
+            escalate(self.db, s["run_id"], view.subject, f"sent a {s['kind'].replace('_', '-')} message", kind="notice")
+        return Command(goto=END, update={"outcome": "sent"})

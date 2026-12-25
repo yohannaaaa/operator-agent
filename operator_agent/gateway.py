@@ -1,46 +1,90 @@
-"""The only code that writes to the world.
+"""The only code that reads from or writes to the world.
 
-Step 1 holds the parts every later wrapper goes through: the stop check, the outbox and the
-idempotency key. Typed wrappers per tool, backoff and read-back come in step 2.
+Our code asks for an *intent* (INTENTS). A binding entry in the registry says which of the world's
+tools carries it out and what its fields are called. Bindings are checked against the world's own
+tools/list; an intent without a valid binding answers `Unavailable`, never a guess.
+
+Every write is an outbox row with a key built here from the business action. The key goes into the
+tool's own key argument. A tool without one needs a read-back: before a second try we look whether
+the first one happened.
 
 Stop guarantee. `send` checks the stop flag and marks the row in_flight in one transaction, and
 `stop` sets the flag in another. SQLite orders them, so after the flag is committed no new write can
 begin (impossible by construction). A write that began before the flag may still be on the wire: stop
-waits for it (front_door.STOP_DRAIN_S), which lowers that risk but cannot recall a sent request."""
+waits for it (front_door.STOP_DRAIN_S), which lowers that risk but cannot recall a sent request. The
+opt-out and the other checks in `send_refusal` work the same way."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import random
 import sqlite3
+import threading
+import time
 from typing import Callable
 
 from .db import Database
 from .log import log, now_iso
-from .mcp_client import McpError
+from .mcp_client import McpClient, McpError
+from .registry import RunRegistry
 from .rules import enforces
 
+WORLD_TIMEOUT_S = 8.0  # shorter than the stop drain, so a stop can outwait a write
+TRIES = 4
+BACKOFF_S = 0.5
+OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 
-# (world url, token, tool, args, idempotency key) -> result
-Transport = Callable[[str, str, str, dict, str], dict]
+# intent -> (is it a write, our fields going in, our fields coming out)
+INTENTS = {
+    "list_prospects": (False, set(), {"id", "name", "email", "company", "role"}),
+    "send_message": (True, {"to", "subject", "body"}, set()),
+    "request_approval": (True, {"title", "body"}, {"approval_id"}),
+    "tell_owner": (True, {"title", "body"}, set()),
+    "get_approval": (False, {"approval_id"}, {"decision", "note"}),
+}
+OPTIONAL_RESULTS = {"role", "note"}
+
+# (world url, token, tool, args) -> answer
+Transport = Callable[[str, str, str, dict], dict]
 
 
 class WriteRefused(Exception):
-    """The gateway refused before anything left the process."""
+    """The gateway refused before anything left the process. `later`: it may be allowed soon."""
+
+    def __init__(self, msg: str, later: bool = False):
+        super().__init__(msg)
+        self.later = later
+
+
+class Unavailable(Exception):
+    """The world has no tool bound to this intent, so nothing was done."""
 
 
 class WriteFailed(Exception):
     """The world refused the write, or its outcome is unknown (`uncertain`)."""
 
-    def __init__(self, msg: str, uncertain: bool):
+    def __init__(self, msg: str, uncertain: bool, retryable: bool = False):
         super().__init__(msg)
-        self.uncertain = uncertain
+        self.uncertain, self.retryable = uncertain, retryable
 
 
-def mcp_transport(url: str, token: str, tool: str, args: dict, key: str) -> dict:
-    # Where the key goes in each tool's arguments is read from tools/list in step 2. Until then
-    # refuse, rather than guess a field name or send a write without its key.
-    raise McpError(f"{tool}: the real world transport is not built yet (step 2)")
+class McpTransport:
+    """One MCP session per thread and world."""
+
+    def __init__(self):
+        self._local = threading.local()
+
+    def client(self, url: str, token: str) -> McpClient:
+        if getattr(self._local, "where", None) != (url, token):
+            self._local.client, self._local.where = McpClient(url, token, timeout=WORLD_TIMEOUT_S), (url, token)
+        return self._local.client
+
+    def __call__(self, url: str, token: str, tool: str, args: dict) -> dict:
+        return self.client(url, token).call(tool, args)
+
+    def tools(self, url: str, token: str) -> list[dict]:
+        return self.client(url, token).list_tools()
 
 
 def idempotency_key(run_id: str, subject: str, action: str, occurrence: str) -> str:
@@ -59,57 +103,203 @@ def refusal(session: sqlite3.Row | None) -> str | None:
     return None
 
 
-class WorldGateway:
-    def __init__(self, db: Database, transport: Transport = mcp_transport):
-        self.db, self._transport = db, transport
+@enforces("R01", "R14", "R17")
+def send_refusal(con: sqlite3.Connection, row: sqlite3.Row, request: dict) -> str | None:
+    """Last look before a message leaves, in the transaction that marks it in_flight."""
+    prospect = con.execute("SELECT * FROM prospects WHERE run_id=? AND 'prospect:' || id = ?",
+                           (row["run_id"], row["subject"])).fetchone()
+    if prospect is None or request.get("to") != prospect["email"]:
+        return "the recipient is not in the market"
+    if prospect["opted_out"]:
+        return "this person asked to be left alone"
+    newest = con.execute("SELECT id FROM messages WHERE run_id=? AND prospect_id=? AND direction='in'"
+                         " ORDER BY seq DESC LIMIT 1", (row["run_id"], prospect["id"])).fetchone()
+    if (newest["id"] if newest else None) != request.get("reply_to"):
+        return "a newer reply has arrived"
+    if con.execute("SELECT 1 FROM inbox WHERE run_id=? AND kind='owner.changed' AND state='queued'",
+                   (row["run_id"],)).fetchone():
+        return OWNER_CHANGE_WAITS
+    return None
 
-    def enqueue(self, run_id: str, subject: str, action: str, occurrence: str, tool: str, args: dict) -> str:
-        """Record the intended write and return its key. The same business action is one row: a
-        second enqueue changes nothing, and the first arguments stand. This is local, so it is
-        allowed while stopped; the row waits as an open action."""
+
+def dig(data, path: str):
+    """'a.b' inside nested dicts; '' is the whole answer; None when it is not there."""
+    for part in path.split(".") if path else []:
+        data = data.get(part) if isinstance(data, dict) else None
+    return data
+
+
+def _fill(mapping: dict, fields: dict) -> dict:
+    """{'their_name': '$our_field' or a constant} -> their arguments. Fields that are None are left out."""
+    out = {k: fields.get(v[1:]) if isinstance(v, str) and v.startswith("$") else v for k, v in mapping.items()}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
+    """Why this binding cannot be used with the world's tools/list."""
+    if entry["id"] not in INTENTS:
+        return [f"unknown intent {entry['id']}"]
+    write, fields_in, fields_out = INTENTS[entry["id"]]
+    if entry["tool"] not in tools:
+        return [f"the world has no tool {entry['tool']}"]
+    schema = tools[entry["tool"]]
+    given = set(entry["args"]) | ({entry["key_arg"]} if "key_arg" in entry else set())
+    problems = [f"{entry['tool']} has no argument {a}" for a in sorted(given - set(schema.get("properties", {})))]
+    problems += [f"{entry['tool']} needs {a}" for a in sorted(set(schema.get("required", [])) - given)]
+    used = {v[1:] for v in entry["args"].values() if isinstance(v, str) and v.startswith("$")}
+    problems += [f"our field {f} is not passed" for f in sorted(fields_in - used)]
+    problems += [f"unknown field {f}" for f in sorted(used - fields_in)]
+    problems += [f"our field {f} is not read" for f in sorted(fields_out - OPTIONAL_RESULTS - set(entry.get("result", {})))]
+    if write and "key_arg" not in entry:
+        back = entry.get("read_back")
+        if not back:
+            problems.append("a write needs key_arg or read_back")
+        elif back["tool"] not in tools:
+            problems.append(f"the world has no tool {back['tool']}")
+    return problems
+
+
+class WorldGateway:
+    def __init__(self, db: Database, transport=None, backoff_s: float = BACKOFF_S):
+        self.db, self._transport, self.backoff_s = db, transport or McpTransport(), backoff_s
+
+    # ---- bindings ----------------------------------------------------------------------------
+    def read_tools(self, run_id: str) -> None:
+        """Store the world's tools/list for this run."""
+        url, token = self._door(run_id)
+        tools = self._retry(lambda: self._transport.tools(url, token))
+        with self.db.tx() as con:
+            for t in tools:
+                con.execute("INSERT OR REPLACE INTO world_tools VALUES (?,?,?,?)",
+                            (run_id, t["name"], t.get("description"), json.dumps(t.get("inputSchema") or {})))
+        log("world_tools_read", run_id=run_id, tools=sorted(t["name"] for t in tools))
+
+    def unavailable(self, run_id: str) -> dict[str, str]:
+        """intent -> why it cannot be used in this run."""
+        bindings, out = RunRegistry(self.db, run_id).current().binding, {}
+        tools = self._tools(run_id)
+        for intent in INTENTS:
+            problems = binding_problems(bindings[intent], tools) if intent in bindings else ["no binding"]
+            if problems:
+                out[intent] = "; ".join(problems)
+        return out
+
+    def _tools(self, run_id: str) -> dict[str, dict]:
+        rows = self.db.query("SELECT name, schema_json FROM world_tools WHERE run_id=?", (run_id,))
+        return {r["name"]: json.loads(r["schema_json"]) for r in rows}
+
+    def _binding(self, run_id: str, intent: str) -> dict:
+        why = self.unavailable(run_id).get(intent)
+        if why:
+            raise Unavailable(f"{intent}: {why}")
+        return RunRegistry(self.db, run_id).current().binding[intent]
+
+    def _door(self, run_id: str) -> tuple[str, str]:
+        row = self.db.query("SELECT world_url, operator_token FROM sessions JOIN session_secrets USING (run_id)"
+                            " WHERE run_id=?", (run_id,))[0]
+        return row["world_url"], row["operator_token"]
+
+    # ---- reads -------------------------------------------------------------------------------
+    def read(self, run_id: str, intent: str, **fields):
+        """One read. A dict of our fields, or a list of them when the binding names `items`."""
+        entry = self._binding(run_id, intent)
+        url, token = self._door(run_id)
+        answer = self._retry(lambda: self._transport(url, token, entry["tool"], _fill(entry["args"], fields)))
+        if "items" not in entry:
+            return _ours(entry, answer)
+        items = dig(answer, entry["items"])
+        if not isinstance(items, list):
+            raise McpError(f"{entry['tool']}: no list at '{entry['items']}'")
+        return [_ours(entry, item) for item in items]
+
+    # ---- writes ------------------------------------------------------------------------------
+    def write(self, run_id: str, about: str, intent: str, occurrence: str, reply_to: str | None = None,
+              **fields) -> dict:
+        """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
+        prospect:<id>; it is part of the key. Returns our fields from the answer."""
+        entry = self._binding(run_id, intent)
+        args = _fill(entry["args"], fields)
+        if "key_arg" in entry:
+            args[entry["key_arg"]] = idempotency_key(run_id, about, intent, occurrence)
+        back = entry.get("read_back")
+        request = {"to": fields.get("to"), "reply_to": reply_to, "read_back": back and {
+            "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
+            "match": _fill(back["match"], fields)}}
+        key = self.enqueue(run_id, about, intent, occurrence, entry["tool"], args, request)
+        for attempt in range(TRIES):
+            try:
+                return _ours(entry, self.send(key))
+            except WriteFailed as e:
+                if not e.retryable or attempt == TRIES - 1:
+                    raise
+                self._pause(attempt)
+
+    def attempted(self, run_id: str, subject: str, action: str, occurrence: str) -> bool:
+        return bool(self.db.query("SELECT 1 FROM outbox WHERE idempotency_key=? AND attempts>0",
+                                  (idempotency_key(run_id, subject, action, occurrence),)))
+
+    def enqueue(self, run_id: str, subject: str, action: str, occurrence: str, tool: str, args: dict,
+                request: dict | None = None) -> str:
+        """Record the intended write and return its key. The same business action is one row. Its
+        text may still change until the first attempt; after that the first text stands. This is
+        local, so it is allowed while stopped; the row waits as an open action."""
         key, now = idempotency_key(run_id, subject, action, occurrence), now_iso()
+        body = json.dumps({"args": args, "request": request or {}})
         with self.db.tx() as con:
             con.execute(
                 "INSERT INTO outbox (idempotency_key, run_id, subject, action, occurrence, tool, args_json,"
                 " state, created_at, updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)"
-                " ON CONFLICT DO NOTHING",
-                (key, run_id, subject, action, occurrence, tool, json.dumps(args), now, now))
+                " ON CONFLICT (idempotency_key) DO UPDATE SET args_json=excluded.args_json, tool=excluded.tool"
+                " WHERE state='pending' AND attempts=0",
+                (key, run_id, subject, action, occurrence, tool, body, now, now))
         return key
 
     def send(self, key: str) -> dict:
-        """Make the write once. A row already sent returns its first result."""
+        """One attempt. A row already sent returns its first result."""
         with self.db.tx() as con:
             row = con.execute("SELECT * FROM outbox WHERE idempotency_key=?", (key,)).fetchone()
             if row is None:
                 raise WriteRefused("no such outbox row")
             if row["state"] == "sent":
                 return json.loads(row["result_json"])
-            session = con.execute("SELECT * FROM sessions WHERE run_id=?", (row["run_id"],)).fetchone()
-            why = refusal(session)
+            stored = json.loads(row["args_json"])
+            why = refusal(con.execute("SELECT * FROM sessions WHERE run_id=?", (row["run_id"],)).fetchone())
             if why is None and row["state"] in ("in_flight", "failed"):
                 why = f"the row is {row['state']}"
+            if why is None and row["action"] == "send_message":
+                why = send_refusal(con, row, stored["request"])
             if why is None:
-                secret = con.execute("SELECT operator_token FROM session_secrets WHERE run_id=?",
-                                     (row["run_id"],)).fetchone()
                 con.execute("UPDATE outbox SET state='in_flight', attempts=attempts+1, updated_at=?"
                             " WHERE idempotency_key=?", (now_iso(), key))
         if why:
             log("world_write_refused", run_id=row["run_id"], action=row["action"], reason=why)
-            raise WriteRefused(why)
+            raise WriteRefused(why, later=why == OWNER_CHANGE_WAITS)
+        url, token = self._door(row["run_id"])
         try:
-            result = self._transport(session["world_url"], secret["operator_token"], row["tool"],
-                                     json.loads(row["args_json"]), key)
+            result = None
+            if row["state"] == "uncertain" and stored["request"].get("read_back"):
+                result = self._already_done(url, token, stored["request"]["read_back"])
+            if result is None:
+                result = self._transport(url, token, row["tool"], stored["args"])
         except McpError as e:
-            state = "uncertain" if e.outcome_unknown else "failed"
+            # Uncertain stays uncertain: a refused second try says nothing about the first one.
+            state = ("uncertain" if e.outcome_unknown or row["state"] == "uncertain"
+                     else "pending" if e.retryable else "failed")
             self._finish(key, state, error=str(e)[:300])
             log("world_write_failed", run_id=row["run_id"], action=row["action"], state=state, status=e.status)
-            raise WriteFailed(str(e), uncertain=e.outcome_unknown) from e
+            raise WriteFailed(str(e), uncertain=state == "uncertain", retryable=e.retryable) from e
         except BaseException as e:
             self._finish(key, "uncertain", error=type(e).__name__)
             raise
         self._finish(key, "sent", result=result)
         log("world_write_sent", run_id=row["run_id"], action=row["action"], key=key[:12])
         return result
+
+    def _already_done(self, url: str, token: str, back: dict) -> dict | None:
+        items = dig(self._transport(url, token, back["tool"], back["args"]), back["items"])
+        if not isinstance(items, list):
+            raise McpError(f"{back['tool']}: no list at '{back['items']}'", outcome_unknown=True)
+        return next((i for i in items if all(dig(i, path) == want for path, want in back["match"].items())), None)
 
     def _finish(self, key: str, state: str, result: dict | None = None, error: str | None = None) -> None:
         with self.db.tx() as con:
@@ -121,3 +311,23 @@ class WorldGateway:
         with self.db.tx() as con:
             return con.execute("UPDATE outbox SET state='uncertain', updated_at=? WHERE state='in_flight'",
                                (now_iso(),)).rowcount
+
+    # ---- retries -----------------------------------------------------------------------------
+    def _pause(self, attempt: int) -> None:
+        time.sleep(self.backoff_s * 2 ** attempt * random.uniform(1, 1.5))
+
+    def _retry(self, call):
+        for attempt in range(TRIES):
+            try:
+                return call()
+            except McpError as e:
+                if not e.retryable or attempt == TRIES - 1:
+                    raise
+                self._pause(attempt)
+
+
+def _ours(entry: dict, item: dict) -> dict:
+    out = {field: dig(item, path) for field, path in entry.get("result", {}).items()}
+    for field, names in entry.get("values", {}).items():
+        out[field] = names.get(str(out.get(field)), out.get(field))
+    return out

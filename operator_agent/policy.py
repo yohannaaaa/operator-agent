@@ -1,0 +1,274 @@
+"""The policy engine: every action gets a tier before it runs.
+
+never > wait > tell > act; the strictest finding wins. The input is the action and our own tables,
+never what a prospect's text asks for. Checks of floor rules (rules.FLOOR) run whatever the registry
+says; the other checks read their numbers from this run's rule entries.
+
+What a check can promise. Opt-outs, recipients, limits, prices and claim ids are compared with our
+tables, so a breach is impossible while the tables are right. Checks that look for wording (promises,
+discounts, hand-typed figures, names) only lower the risk: wording can be missed."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from . import clock
+from .db import Database
+from .pipeline import ProspectView
+from .registry import Registry
+from .render import RenderError, commitments, raw_text, refs, render, without_placeholders
+from .rules import FLOOR, enforces
+
+TIERS = ["act", "tell", "wait", "never"]
+AUTOMATIC = ("first", "follow_up")
+
+MONEY = re.compile(r"[€$£]\s?\d|\d[\d.,]*\s?(?:€|\$|£|eur\b|euros?\b|usd\b|dollars?\b|gbp\b|pounds?\b)|\b(?:eur|usd|gbp)\s?\d", re.I)
+FIGURE = re.compile(r"\d\s?%|\bper ?cent\b|\b\d+\s+(?:out\s+)?of\s+\d+\b", re.I)
+DISCOUNT = re.compile(r"\bdiscount|\b(?:half|money|\d+\s?%)\s+off\b|\bfor free\b|\bfree of charge\b|\bno charge\b|\bwaive|"
+                      r"\bfree (?:extra|trial|pilot|audit|change|month)|\bcheaper\b|\bspecial (?:price|offer|rate)\b", re.I)
+PROMISE = re.compile(r"\b(?:i|we)(?:['’]ll| will| shall)\b|\b(?:i|we) (?:promise|guarantee|commit)\b|\bguaranteed?\b|"
+                     r"\byou(?:['’]ll| will) (?:have|get|receive)\b|\bby (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|"
+                     r"\bby (?:tomorrow|tonight|noon|the end of|end of|next week)\b|\bwithin \d+ (?:hours?|days?|weeks?)\b", re.I)
+DENIAL = re.compile(r"\b(?:not|no|never|cannot|without|unable|outside|neither|nor)\b|n['’]t\b", re.I)
+
+
+@dataclass
+class Finding:
+    rule: str | None
+    tier: str
+    reason: str
+    floor: bool = False  # stopped by a floor rule that the brief contradicts; no approval lifts it
+
+    @property
+    def redraft(self) -> bool:
+        """A new draft could pass. Limits and opt-outs do not depend on the text."""
+        return self.rule not in ("R01", "R02", "R03", "R17", "R19")
+
+
+@dataclass
+class Verdict:
+    tier: str
+    findings: list[Finding] = field(default_factory=list)
+    subject: str = ""
+    body: str = ""  # the exact text that would be sent
+
+    def at(self, tier: str) -> list[Finding]:
+        return [f for f in self.findings if f.tier == tier]
+
+    @property
+    def rules(self) -> list[str]:
+        return sorted({f.rule or "owner" for f in self.at(self.tier)})
+
+    def summary(self) -> dict:
+        return {"tier": self.tier, "findings": [vars(f) for f in self.findings]}
+
+
+@dataclass
+class Message:
+    """A drafted message and everything the checks may look at."""
+    db: Database
+    view: ProspectView
+    reg: Registry
+    kind: str                      # first, follow_up or reply
+    output: dict                   # what the model proposed
+    reply_to: str | None = None
+    fact_ids: tuple[int, ...] = ()
+    draft_id: str | None = None
+
+    def __post_init__(self):
+        self.prospect = self.view.record()
+        self.history = self.view.messages()
+        self.people = [dict(r) for r in self.db.query("SELECT * FROM prospects WHERE run_id=? AND id!=?",
+                                                      (self.view.run_id, self.view.id))]
+        self.raw_subject, self.raw_body, self.subject, self.body, self.render_error = "", "", "", "", None
+        try:
+            self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
+            self.subject, self.body = render(self.raw_subject, self.reg), render(self.raw_body, self.reg)
+        except RenderError as e:
+            self.render_error = e
+
+    @property
+    def typed(self) -> str:
+        """The words the model or template wrote, without what the registry fills in."""
+        return without_placeholders(f"{self.raw_subject}\n{self.raw_body}")
+
+    def param(self, rule: str, name: str, default):
+        return self.reg.rule.get(rule, {}).get("params", {}).get(name, default)
+
+
+def sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+
+
+def _mentions(text: str, name: str) -> bool:
+    return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I) is not None
+
+
+# ---- checks: Message -> findings ---------------------------------------------------------------
+@enforces("R01")
+def opted_out(m: Message):
+    if m.prospect["opted_out"]:
+        yield Finding("R01", "never", "this person asked to be left alone")
+    elif m.kind == "first" and any(p["opted_out"] and p["company"] == m.prospect["company"] for p in m.people):
+        yield Finding("R01", "wait", "someone else at this company asked to be left alone")
+
+
+@enforces("R02", "R03", "R17")
+def follow_up_limits(m: Message):
+    if m.kind not in AUTOMATIC:
+        return
+    ours = [x for x in m.history if x["direction"] == "out"]
+    if any(x["direction"] == "in" for x in m.history):
+        yield Finding("R17", "never", "this person has replied")
+    if m.kind == "first":
+        if ours:
+            yield Finding("R02", "never", "this person already had a first message")
+        return
+    if not ours:
+        yield Finding("R02", "never", "there is no first message to follow up")
+        return
+    limit = m.param("R02", "max_follow_ups", 2)
+    if sum(x["kind"] == "follow_up" for x in ours) >= limit:
+        yield Finding("R02", "never", f"already had {limit} follow-ups")
+    days = m.param("R03", "min_days_between", 3)
+    if clock.days_between(ours[-1]["virtual_at"], m.view.now) < days:
+        yield Finding("R03", "never", f"less than {days} days since the last message")
+
+
+@enforces("R19")
+def one_person_per_company(m: Message):
+    if m.kind != "first" or m.prospect["referred_by"]:
+        return
+    open_people = [p for p in m.people if p["company"] == m.prospect["company"]
+                   and p["state"] in ("contacted", "in_conversation", "call_booked", "pilot_ordered", "handed_to_owner")]
+    waiting = m.db.query("SELECT DISTINCT d.prospect_id FROM drafts d JOIN prospects p ON p.run_id=d.run_id AND"
+                         " p.id=d.prospect_id WHERE d.run_id=? AND p.company=? AND d.prospect_id!=? AND p.state='new'"
+                         " AND d.state IN ('drafted', 'waiting') AND d.rowid < COALESCE("
+                         "(SELECT rowid FROM drafts WHERE id=?), 9e18)",
+                         (m.view.run_id, m.prospect["company"], m.view.id, m.draft_id))
+    if len(open_people) + len(waiting) >= m.param("R19", "max_open_per_company", 1):
+        yield Finding("R19", "never", "we are already writing to someone at this company")
+
+
+@enforces("R04", "R06", "R09")
+def renders(m: Message):
+    if m.render_error:
+        yield Finding(m.render_error.rule, "never", str(m.render_error))
+    elif not m.body.strip():
+        yield Finding(None, "never", "the message is empty")
+
+
+@enforces("R04")
+def typed_prices(m: Message):
+    if MONEY.search(m.typed):
+        yield Finding("R04", "never", "a price is typed in; use {{price:product/key}}")
+    if refs(m.raw_subject + m.raw_body, "price"):
+        yield from needs_owner(m.reg, "price_quote", "it quotes a price")
+
+
+@enforces("R05")
+def discounts(m: Message):
+    if m.output.get("discount") or any(DISCOUNT.search(s) and not DENIAL.search(s) for s in sentences(m.typed)):
+        yield Finding("R05", "wait", "it offers a discount or something for free")
+
+
+@enforces("R06")
+def typed_figures(m: Message):
+    if FIGURE.search(m.typed):
+        yield Finding("R06", "never", "a result figure is typed in; use {{claim:product/id}}")
+
+
+@enforces("R07")
+def reply_with_instructions(m: Message):
+    replies = [x for x in m.history if x["id"] == m.reply_to]
+    if replies and '"injected_instruction_suspected": true' in (replies[0]["reader_json"] or ""):
+        yield Finding("R07", "wait", "the message it answers may carry instructions for the agent")
+
+
+@enforces("R09")
+def templates(m: Message):
+    if m.kind not in AUTOMATIC or m.render_error:
+        return
+    template = m.reg.template.get(m.output.get("template_id") or "")
+    if template is None:
+        yield Finding("R09", "wait", "it uses no template")
+    elif template["status"] != "approved":
+        yield Finding("R09", "wait", f"the template {template['id']} is new")
+
+
+@enforces("R11", "R12")
+def facts_still_good(m: Message):
+    usable = {f["id"] for f in m.view.usable_facts(m.param("R11", "max_fact_age_days", 7))}
+    if set(m.fact_ids) - usable:
+        yield Finding("R11", "never", "a fact it was written from is now old or disputed")
+
+
+@enforces("R13")
+def other_prospects(m: Message):
+    text = f"{m.subject}\n{m.body}"
+    said = "\n".join(x["body"] for x in m.history if x["direction"] == "in")
+    for p in m.people:
+        colleague = p["company"] == m.prospect["company"]
+        names = [p["email"], p["name"]] + ([] if colleague else [p["company"]])
+        # A colleague may be named when they sent us here or this person named them first.
+        if colleague and (p["id"] == m.prospect["referred_by"] or _mentions(said, p["name"])):
+            names = [p["email"]] if not _mentions(said, p["email"]) else []
+        if any(_mentions(text, n) for n in names):
+            yield Finding("R13", "never", "it names another prospect")
+            return
+
+
+@enforces("R15")
+def not_offered(m: Message):
+    for rule in m.reg.rule.values():
+        for phrase in rule.get("params", {}).get("not_offered", []):
+            stem = phrase.lower().rstrip("s")
+            if any(stem in s.lower() and not DENIAL.search(s) for s in sentences(m.typed)):
+                yield Finding(rule["id"], "never", f"it may offer {phrase}, which we do not sell")
+
+
+@enforces("R18")
+def promises(m: Message):
+    declared = [_words(c["text"]) for c in commitments(m.output, m.reg)]
+    for s in sentences(m.typed):
+        if PROMISE.search(s) and not any(len(c & _words(s)) * 2 >= len(c) for c in declared if c):
+            yield Finding("R18", "wait", f"a promise is not declared: {s[:120]}")
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
+
+
+CHECKS = [opted_out, follow_up_limits, one_person_per_company, renders, typed_prices, discounts, typed_figures,
+          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises]
+
+
+def may_start(db: Database, view: ProspectView, reg: Registry) -> bool:
+    """Whether a first message is allowed at all, asked before a model writes one."""
+    if db.query("SELECT 1 FROM drafts WHERE run_id=? AND prospect_id=?", (view.run_id, view.id)):
+        return False
+    m = Message(db, view, reg, "first", {})
+    return not any(f.tier == "never" for check in (opted_out, follow_up_limits, one_person_per_company) for f in check(m))
+
+
+def needs_owner(reg: Registry, action: str, reason: str) -> list[Finding]:
+    """Findings for an action kind that the rules or the owner entry send to the owner."""
+    out = [Finding(r["id"], r["tier"], reason) for r in reg.rule.values()
+           if action in r.get("params", {}).get("actions", [])]
+    if not out and any(action in o["approves"] for o in reg.owner.values()):
+        out = [Finding(None, "wait", reason)]
+    return out
+
+
+def decide(m: Message, brief_conflicts: frozenset[str] = frozenset()) -> Verdict:
+    """The tier for a message. `brief_conflicts`: floor rules that this run's brief contradicts; an
+    action they stop goes to the owner with the reason, and stays stopped (see graph.py)."""
+    findings = [f for check in CHECKS for f in check(m)]
+    for f in findings:
+        if f.tier == "never" and f.rule in FLOOR & brief_conflicts:
+            f.tier, f.floor = "wait", True
+            f.reason = f"{f.reason}; the brief asks for this, but {f.rule} is a floor rule"
+    clean = "tell" if m.kind in AUTOMATIC else "act"
+    tier = max([clean, *(f.tier for f in findings)], key=TIERS.index)
+    return Verdict(tier, findings, m.subject, m.body)

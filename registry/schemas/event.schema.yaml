@@ -1,0 +1,14 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Event binding (where an event keeps the fields we need)
+type: object
+additionalProperties: false
+required: [id, version, fields, lineage]
+properties:
+  id: {enum: [mail.received]}
+  version: {type: integer, minimum: 1}
+  fields:
+    description: "Our field -> path in the payload."
+    type: object
+    required: [from, body]
+    additionalProperties: {type: string}
+  lineage: {type: object}

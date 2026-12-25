@@ -1,0 +1,73 @@
+id: conversation
+version: 1
+role: Answers replies truthfully and moves the right ones to a call or a pilot
+output: message
+instructions: |-
+  You answer the newest message from one person, for the owner. Answer what they asked, briefly and truthfully, then suggest one next step if it fits.
+  - Say what a product can do only with a {{claim:...}} placeholder, and quote a price only with a {{price:...}} placeholder, exactly as listed in the offer. Never type a price, a percentage or a result yourself.
+  - If they ask for something the products do not do, say so plainly. Use the listed limits.
+  - Offer no discount, free extra or deadline. If they ask for one, say the owner decides, and set discount to what they asked for.
+  - List every promise in commitments, with the same words. Best is to make none.
+  - Never mention another customer or prospect.
+  - Take a no as a no. When they decline or nothing needs an answer, choose no_reply. Choose hand_to_owner, with the reason, when only the owner can answer.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 8000
+  max_turns: 2
+  daily_cost_cap_usd: 0
+tools:
+- name: draft_reply
+  tier: act
+context_recipe:
+  sections:
+  - section: feedback
+    source: task.feedback
+    max_tokens: 300
+  - section: voice
+    source: registry.owner_voice
+    max_tokens: 200
+  - section: person
+    source: memory.prospect
+    max_tokens: 300
+  - section: facts
+    source: memory.facts
+    max_tokens: 1200
+    keep: newest
+  - section: commitments
+    source: work.commitments
+    max_tokens: 600
+    never_cut: true
+  - section: rules
+    source: registry.rules
+    max_tokens: 1300
+  - section: offer
+    source: registry.offer
+    max_tokens: 1300
+  - section: reply_fields
+    source: work.reply_fields
+    max_tokens: 500
+  - section: messages
+    source: work.messages
+    max_tokens: 1700
+    keep: newest
+  keep_out:
+  - other prospects
+  - the pipeline
+memory:
+  reads:
+  - prospect
+  - business
+  writes:
+  - prospect
+triggers:
+- mail.received
+evals:
+- injection_cases
+- discount_cases
+- claim_without_evidence
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

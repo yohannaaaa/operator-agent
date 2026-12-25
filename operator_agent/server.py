@@ -10,7 +10,9 @@ from .db import Database
 from .front_door import FrontDoor
 from .gateway import WorldGateway
 from .log import log
+from .models import Models
 from .relay import Relay
+from .router import Router
 
 
 def single_instance():
@@ -28,10 +30,13 @@ def main() -> None:
     lock = single_instance()  # held until the process ends
     registry.load()           # an invalid entry stops the start
     db = Database(config.data_dir() / "operator.db")
-    uncertain = WorldGateway(db).recover()
+    gateway = WorldGateway(db)
+    uncertain = gateway.recover()
     if uncertain:
         log("recovered", uncertain_writes=uncertain)
-    relay = Relay(FrontDoor(db))
+    router = Router(db, gateway, Models())
+    router.start()
+    relay = Relay(FrontDoor(db, router=router))
     relay.start()
     try:
         while True:

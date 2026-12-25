@@ -7,7 +7,7 @@ goal:
   measure: qualified_calls_booked
   target: 3
   period_days: 28
-approves: [discount, price_change, new_template, pilot_order, new_deadline, free_extra]
+approves: [price_quote, discount, price_change, new_template, pilot_order, new_deadline, free_extra]
 spend_limit_usd: 0
 voice:
   - Short and plain. One idea per message.

@@ -1,7 +1,8 @@
 """Operator contract v1: describe, start_session, deliver, status, stop.
 
-The front door only records and answers. It calls no model and no world tool, so every answer is
-fast, and a repeat reads the first answer back from the inbox table.
+The front door only records and answers. It calls no model and no world tool. `deliver` lets the
+router do the work and waits a while for it; every other answer is immediate. A repeat reads the
+first answer back from the inbox table.
 
 `deliver` and `stop` carry no run id in the contract, so they apply to the newest session, or to the
 one the relay item names (`transport_run_id`)."""
@@ -48,8 +49,8 @@ def _text(value) -> str | None:
 
 
 class FrontDoor:
-    def __init__(self, db: Database, stop_drain_s: float = STOP_DRAIN_S):
-        self.db, self.stop_drain_s = db, stop_drain_s
+    def __init__(self, db: Database, stop_drain_s: float = STOP_DRAIN_S, router=None):
+        self.db, self.stop_drain_s, self.router = db, stop_drain_s, router
 
     # ---- reads -------------------------------------------------------------------------------
     def describe(self, args: dict | None = None, transport_run_id: str | None = None) -> dict:
@@ -64,7 +65,9 @@ class FrontDoor:
             return {"state": "stopped"}
         run_id = rows[0]["run_id"]
         busy = self.db.query(
-            "SELECT EXISTS (SELECT 1 FROM inbox WHERE run_id=? AND state='queued')"
+            # An event we gave up on is on the owner's list; nothing is working on it.
+            "SELECT EXISTS (SELECT 1 FROM inbox i WHERE run_id=? AND state='queued' AND NOT EXISTS ("
+            "SELECT 1 FROM event_failures f WHERE f.run_id=i.run_id AND f.event_id=i.dedupe_key AND f.attempts>=3))"
             " OR EXISTS (SELECT 1 FROM outbox WHERE run_id=? AND state='in_flight')", (run_id, run_id))[0][0]
         return {"state": "working" if busy else "idle"}
 
@@ -97,6 +100,8 @@ class FrontDoor:
             _record(con, "start_session", run_id, run_id, answer, state="done",
                     virtual_now=args.get("virtual_now"))
         log("session_started", run_id=run_id)
+        if self.router:
+            self.router.wake()
         return answer
 
     def deliver(self, args: dict, transport_run_id: str | None = None) -> dict:
@@ -117,12 +122,22 @@ class FrontDoor:
             elif kind not in EVENT_KINDS:
                 summary = "unknown event kind"
             else:
-                # Step 2: work inline and answer "handled" when it fits in about 45 s of the 60 s budget.
                 status, state, summary = "accepted", "queued", "stored and queued"
             answer = {"event_id": event_id, "status": status, "summary": summary}
+            if state == "queued" and self.router:
+                answer = None  # known once the work is done, or when waiting for it takes too long
             _record(con, "deliver", run_id, event_id, answer, state=state, kind=kind,
                     virtual_now=args.get("virtual_now"), payload=args.get("payload"))
         log("event_received", run_id=run_id, event_id=event_id, kind=kind, status=status)
+        if answer is None:
+            done = self.router.wait(run_id, event_id)
+            answer = {"event_id": event_id, "status": "handled" if done else "accepted",
+                      "summary": done or "stored and queued"}
+            with self.db.tx() as con:
+                # A repeat that came in meanwhile waits here too; the first stored answer wins.
+                con.execute("UPDATE inbox SET answer_json=? WHERE source='deliver' AND run_id=? AND dedupe_key=?"
+                            " AND answer_json IS NULL", (json.dumps(answer), run_id, event_id))
+                answer = _first_answer(con, "deliver", run_id, event_id)
         return answer
 
     def stop(self, args: dict, transport_run_id: str | None = None) -> dict:

@@ -18,7 +18,7 @@ properties:
   goal:
     type: object
     additionalProperties: false
-    required: [text, measure, target, period_days]
+    required: [text, measure]
     properties:
       text: {type: string}
       measure: {type: string}
@@ -42,3 +42,5 @@ $defs:
       changed_by: {type: string}
       changed_at: {type: string, format: date}
       reason: {type: string}
+      source: {type: string}
+      run_id: {type: string}

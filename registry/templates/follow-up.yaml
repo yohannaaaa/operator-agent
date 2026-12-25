@@ -1,0 +1,24 @@
+id: follow-up
+version: 1
+status: new
+kind: follow_up
+subject: '[topic]'
+body: |
+  Hi [first_name],
+
+  [new_point]
+
+  [question]
+
+  If this is not for you, tell me and I will not write again.
+slots:
+  topic: the subject of the first message
+  first_name: their first name
+  new_point: one useful point that the first message did not make
+  question: one easy question
+promises:
+- not write again if they tell us this is not for them
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

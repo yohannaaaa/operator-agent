@@ -26,6 +26,10 @@ class McpError(Exception):
         self.status = status
         self.outcome_unknown = outcome_unknown  # True: the server may have done the work anyway
 
+    @property
+    def retryable(self) -> bool:
+        return self.outcome_unknown or self.status in (429, 502, 503, 504)
+
 
 class McpClient:
     def __init__(self, url: str, token: str, timeout: float = 30.0, resend: bool = False):

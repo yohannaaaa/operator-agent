@@ -16,29 +16,24 @@ approved_discounts: []
 source:
   repo: https://github.com/yohannaaaa/delivery-harness
   live_commit: c2f74c3a8433e9b96b3028ce153d28461f4360c1
-# Every claim starts unverified: evidence/ and the script that stamps it come in step 2, and an
-# unverified claim may not be sent. Paths are in the source repository.
+# A claim may be sent only when evidence/delivery-harness/<id>.json passed at the live commit.
+# Paths are in the source repository.
 claims:
   - id: idempotent_requests
     text: A repeated request gets the first result back; the work is not done twice.
     evidence: [harness/server.py, CLAIMS.md]
-    status: unverified
   - id: exactly_once
     text: In four of five debriefed client runs every one of 312 cases was handled exactly once. In the submitted run it was 310 of 312; two refunds were repeated. The cause is fixed and tested offline, and no graded run has used the fix yet.
     evidence: [records/debriefs, tests/test_frame_idempotency.py, CLAIMS.md]
-    status: unverified
   - id: blue_green
     text: A new version starts beside the old one and is health-checked before traffic moves to it.
     evidence: [harness/deploy.py, harness/pipeline.py]
-    status: unverified
   - id: safe_mode
     text: When a build fails a safety check, the version that goes live holds requests instead of moving money.
     evidence: [harness/pipeline.py, gate]
-    status: unverified
   - id: ledger
     text: Every stage run is recorded with its model, tokens, cost, time and outcome.
     evidence: [ledger]
-    status: unverified
 limits:
   - Correctness on a client it has not seen is not good enough yet. The best debriefed run got 19 of 42 cases right (records/debriefs).
   - Its own checks miss most planted bugs, so a person should review them (records/planted_bugs_recount.json).

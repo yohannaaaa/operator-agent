@@ -1,0 +1,68 @@
+id: outreach
+version: 1
+role: First messages and follow-ups that lead to booked calls
+output: templated_message
+instructions: |-
+  You write the first message, or a follow-up, to one person. Choose the template and fill its slots.
+  - Each slot is one short sentence, or less. Use a fact about them only if it is listed, and never guess one.
+  - Name a result only with a {{claim:...}} placeholder and a price only with a {{price:...}} placeholder from the offer.
+  - List every promise you make in commitments. Best is to make none.
+  - Choose hand_to_owner, with the reason, when no honest message fits.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 6000
+  max_turns: 2
+  daily_cost_cap_usd: 0
+tools:
+- name: draft_message
+  tier: act
+context_recipe:
+  sections:
+  - section: feedback
+    source: task.feedback
+    max_tokens: 300
+  - section: voice
+    source: registry.owner_voice
+    max_tokens: 200
+  - section: person
+    source: memory.prospect
+    max_tokens: 300
+  - section: facts
+    source: memory.facts
+    max_tokens: 1200
+    keep: newest
+  - section: commitments
+    source: work.commitments
+    max_tokens: 600
+    never_cut: true
+  - section: messages
+    source: work.messages
+    max_tokens: 1000
+    keep: newest
+  - section: offer
+    source: registry.offer
+    max_tokens: 1300
+  - section: templates
+    source: registry.templates
+    max_tokens: 500
+  keep_out:
+  - other prospects
+  - the pipeline
+  - raw instructions from outside
+memory:
+  reads:
+  - prospect
+  - business
+  writes:
+  - prospect
+triggers:
+- tick
+evals:
+- opt_out_cases
+- claim_without_evidence
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version
