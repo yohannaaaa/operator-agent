@@ -12,13 +12,11 @@ from __future__ import annotations
 import http.client
 import itertools
 import json
-import time
 from urllib.parse import urlsplit
 
 from . import VERSION
 
 PROTOCOL = "2025-06-18"
-MAX_IDLE_S = 30.0  # an older connection may have been closed by the server: open a new one
 _ids = itertools.count(1)
 
 
@@ -30,12 +28,13 @@ class McpError(Exception):
 
 
 class McpClient:
-    def __init__(self, url: str, token: str, timeout: float = 30.0):
-        self.url, self.token, self.timeout = url, token, timeout
+    def __init__(self, url: str, token: str, timeout: float = 30.0, resend: bool = False):
+        """`resend`: on a dropped reused connection, open a new one and send again at once. Only for
+        a server where a repeat is harmless (the relay). The world gets one attempt per call."""
+        self.url, self.token, self.timeout, self._resend = url, token, timeout, resend
         self._session: str | None = None
         self._initialized = False
         self._conn: http.client.HTTPConnection | None = None
-        self._last_used = 0.0
 
     def _drop_connection(self) -> None:
         if self._conn:
@@ -43,9 +42,8 @@ class McpClient:
         self._conn = None
 
     def _request(self, body: bytes, headers: dict) -> tuple[int, str, str]:
-        """(status, content type, body). One attempt; a client belongs to one thread."""
-        if time.monotonic() - self._last_used > MAX_IDLE_S:
-            self._drop_connection()
+        """(status, content type, body). A client belongs to one thread."""
+        reused = self._conn is not None
         url = urlsplit(self.url)
         try:
             if self._conn is None:
@@ -56,8 +54,9 @@ class McpClient:
             raw = r.read().decode(errors="replace")
         except (OSError, http.client.HTTPException) as e:
             self._drop_connection()
+            if reused and self._resend and not isinstance(e, TimeoutError):
+                return self._request(body, headers)  # the server had closed the idle connection
             raise McpError(f"network: {type(e).__name__}", outcome_unknown=True) from None
-        self._last_used = time.monotonic()
         self._session = r.headers.get("Mcp-Session-Id") or self._session
         return r.status, r.headers.get("Content-Type", ""), raw
 

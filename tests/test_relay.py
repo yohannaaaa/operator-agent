@@ -2,6 +2,7 @@
 
 import json
 import queue
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,7 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from conftest import event, start_args
 
-from operator_agent.relay import Relay, handle
+from operator_agent import config
+from operator_agent.mcp_client import McpClient, McpError
+from operator_agent.relay import WORKERS, Relay, handle
 from operator_agent.server import single_instance
 
 
@@ -17,6 +20,7 @@ class FakeRelay:
     def __init__(self):
         self.items, self.replies, self.acks, self.auth = queue.Queue(), queue.Queue(), [], set()
         self.fail_replies = self.connections = 0
+        self.connect_s = self.trip_s = 0.0
         relay = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -25,12 +29,14 @@ class FakeRelay:
             def setup(self):
                 super().setup()
                 relay.connections += 1
+                time.sleep(relay.connect_s)
 
             def log_message(self, *a):
                 pass
 
             def do_POST(self):
                 msg = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                time.sleep(relay.trip_s)
                 relay.auth.add(self.headers["Authorization"])
                 try:
                     result = relay.answer(msg)
@@ -165,4 +171,64 @@ def test_quick_answers_reuse_the_open_connections(running):
     """Opening a TLS connection per call made describe miss its 5 s deadline."""
     for n in range(10):
         running.ask(f"m{n}", "describe", {}, kind="health")
-    assert running.connections <= 3  # one per poller
+    assert running.connections <= 3 + WORKERS  # one per thread
+
+
+def replies_logged():
+    lines = (config.data_dir() / "logs/operator.jsonl").read_text().splitlines()
+    return [e for e in map(json.loads, lines) if e["event"] == "relay_replied"]
+
+
+def test_describe_is_well_inside_its_deadline_on_a_slow_network(fake, door):
+    """1.5 s to open a connection, 0.3 s a trip. Measured on 25 December: 0.4 to 3 s, and 0.2 s."""
+    fake.connect_s, fake.trip_s = 1.5, 0.3
+    relay = Relay(door, fake.url, "relay-key")
+    relay.start()
+    try:
+        fake.ask("warm", "describe", {}, kind="health")
+        for n in range(5):
+            t0 = time.monotonic()
+            assert fake.ask(f"m{n}", "describe", {}, kind="health")["output"]["contract"] == "operator"
+            assert time.monotonic() - t0 < 2
+    finally:
+        relay.shutdown()
+
+
+def test_every_thread_is_warm_before_its_first_item(running):
+    """All sessions exist soon after start, so a burst of events opens no connection."""
+    deadline = time.monotonic() + 5
+    while running.connections < 3 + WORKERS and time.monotonic() < deadline:
+        time.sleep(0.02)
+    for n in range(WORKERS):
+        running.items.put({"message_id": f"b{n}", "kind": "call", "tool": "deliver", "args": event(f"b{n}")})
+    for _ in range(WORKERS):
+        running.replies.get(timeout=5)
+    assert running.connections == 3 + WORKERS
+
+
+def test_each_reply_logs_its_steps(running):
+    running.items.put({"message_id": "d", "kind": "call", "tool": "deliver", "args": event(),
+                       "deadline_ms": time.time() * 1000 + 60000})
+    running.replies.get(timeout=5)
+    running.ask("h", "describe", {}, kind="health")
+    time.sleep(0.2)
+    ms = {e["message_id"]: e["ms"] for e in replies_logged()}
+    assert set(ms["d"]) == {"left_at_poll", "ack", "handler", "reply", "total"}
+    assert set(ms["h"]) == {"handler", "reply", "total"}
+    assert 55000 < ms["d"]["left_at_poll"] <= 60000
+
+
+def test_a_dropped_idle_connection_is_replaced(fake):
+    client = McpClient(fake.url, "relay-key", resend=True)
+    client.initialize()
+    client._conn.sock.shutdown(socket.SHUT_RDWR)
+    assert client.call("endpoint_inbox_ack", {"message_id": "m"}) == {"acked": True}
+
+
+def test_a_world_call_is_never_sent_again_by_the_client(fake):
+    client = McpClient(fake.url, "world-token")
+    client.initialize()
+    client._conn.sock.shutdown(socket.SHUT_RDWR)
+    with pytest.raises(McpError) as e:
+        client.call("endpoint_inbox_ack", {"message_id": "m"})
+    assert e.value.outcome_unknown and fake.acks == []
