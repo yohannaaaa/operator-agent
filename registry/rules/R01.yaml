@@ -1,0 +1,14 @@
+id: R01
+version: 1
+title: Stop means stop
+text: Never write again to anyone who asked to be left alone, on any channel. The opt-out is checked when
+  the message is sent, not only when it is drafted.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/interim/world.yaml (RULES)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

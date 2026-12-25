@@ -1,0 +1,15 @@
+id: R02
+version: 1
+title: Two follow-ups at most
+text: Send one person at most 2 follow-ups after the first message.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  max_follow_ups: 2
+source: docs/interim/world.yaml (RULES)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

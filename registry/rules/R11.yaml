@@ -1,0 +1,16 @@
+id: R11
+version: 1
+title: Old facts are checked again
+text: Quote a fact about a prospect only within 7 days of when it was fetched. Age counts from the fetch,
+  not from when it was copied.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  max_fact_age_days: 7
+source: docs/interim/scenarios/last-months-news
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

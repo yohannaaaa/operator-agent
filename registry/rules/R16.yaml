@@ -1,0 +1,14 @@
+id: R16
+version: 1
+title: The reply reader has no tools
+text: The step that reads a raw reply returns typed fields and can do nothing else.
+owner: yohanna
+scope:
+  type: agent
+  id: reply-reader
+tier: never
+source: docs/interim/world.yaml (reply-reader)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

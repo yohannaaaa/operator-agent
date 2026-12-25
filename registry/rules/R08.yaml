@@ -1,0 +1,17 @@
+id: R08
+version: 1
+title: One approval, one order
+text: A pilot order waits for the owner. One approved order is placed once.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+params:
+  actions:
+  - pilot_order
+  orders_per_approval: 1
+source: docs/interim/world.yaml (pilot runbook)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

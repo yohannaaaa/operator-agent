@@ -1,0 +1,22 @@
+id: backlog-audit
+version: 1
+status: live
+owner: yohanna
+name: Backlog audit
+delivers: A written report on the buyer's open tickets
+for_whom: Small software teams that are not ready for a pilot, or do not know what is in their backlog
+fit_signs:
+  - Managers and engineers give different answers about the size of the backlog
+  - Interest in the harness, but no ticket chosen to start with
+prices:
+  audit: {amount_cents: 15000, currency: EUR, unit: audit, terms: fixed price}
+approved_discounts: []
+claims: []   # nothing has been measured for this product, so nothing may be claimed about its results
+limits:
+  - No audit has been delivered yet, so there is no result to point to.
+  - It is a report. It changes no code.
+delivery_channel:
+  kind: owner_manual
+  note: The owner writes the report. The agent hands the approved order to the owner.
+capacity: {concurrent_orders: 1}
+lineage: {changed_by: yohanna, changed_at: "2026-12-25", reason: "first version, from docs/PLAN.md section 17"}

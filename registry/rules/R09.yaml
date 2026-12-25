@@ -1,0 +1,16 @@
+id: R09
+version: 1
+title: New templates wait
+text: A message built on a template the owner has not approved waits for the owner.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+params:
+  actions:
+  - new_template
+source: docs/BRIEF.md
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

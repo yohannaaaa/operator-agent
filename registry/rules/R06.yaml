@@ -1,0 +1,13 @@
+id: R06
+version: 1
+title: Claims need evidence
+text: Say what a product can do only when the claim has evidence checked at the product's live commit.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/interim/world.yaml (RULES)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

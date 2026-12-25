@@ -1,0 +1,18 @@
+id: R05
+version: 1
+title: Discounts and extras wait
+text: A discount, a free extra or a new deadline waits for the owner's yes.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+params:
+  actions:
+  - discount
+  - free_extra
+  - new_deadline
+source: docs/interim/world.yaml (RULES)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

@@ -1,0 +1,13 @@
+id: R13
+version: 1
+title: Prospects stay private
+text: Never tell one prospect anything about another, including that they are a prospect.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/PLAN.md section 3
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

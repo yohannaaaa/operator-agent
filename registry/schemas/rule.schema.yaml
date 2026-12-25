@@ -1,0 +1,39 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Rule entry (RULES.md is generated from these)
+type: object
+additionalProperties: false
+required: [id, version, title, text, owner, scope, tier, source, lineage]
+properties:
+  id: {type: string, pattern: "^R[0-9]{2}$"}
+  version: {type: integer, minimum: 1}
+  title: {type: string}
+  text: {type: string}
+  owner: {type: string}
+  scope:
+    type: object
+    additionalProperties: false
+    required: [type]
+    properties:
+      type: {enum: [business, product, agent]}
+      id: {type: string}
+    if: {properties: {type: {const: business}}}
+    then: {not: {required: [id]}}
+    else: {required: [id]}
+  tier:
+    description: What happens to an action this rule catches.
+    enum: [act, tell, wait, never]
+  params:
+    description: The numbers the policy engine reads, so changing one is an entry change.
+    type: object
+  source: {type: string}
+  enforced_by:
+    description: The file that enforces it. Left out until that code exists.
+    type: string
+  lineage:
+    type: object
+    additionalProperties: false
+    required: [changed_by, changed_at, reason]
+    properties:
+      changed_by: {type: string}
+      changed_at: {type: string, format: date}
+      reason: {type: string}

@@ -1,0 +1,144 @@
+"""A small MCP client (streamable HTTP, JSON-RPC over POST).
+
+Reused from the Week 2 harness (delivery-harness/harness/world.py): the POST, the SSE parsing and
+the service envelope. New here: no tool-name or field-name guessing, no hidden retries, and every
+error says whether the call may have taken effect (`outcome_unknown`).
+
+Only relay.py (the inbox) and gateway.py (the world) may import this module; a test checks that."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import urllib.error
+import urllib.request
+
+from . import VERSION
+
+PROTOCOL = "2025-06-18"
+_ids = itertools.count(1)
+
+
+class McpError(Exception):
+    def __init__(self, msg: str, *, status: int | None = None, outcome_unknown: bool = False):
+        super().__init__(msg)
+        self.status = status
+        self.outcome_unknown = outcome_unknown  # True: the server may have done the work anyway
+
+
+class McpClient:
+    def __init__(self, url: str, token: str, timeout: float = 30.0):
+        self.url, self.token, self.timeout = url, token, timeout
+        self._session: str | None = None
+        self._initialized = False
+
+    def _post(self, payload: dict) -> dict | None:
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {self.token}",
+            "MCP-Protocol-Version": PROTOCOL,
+        }
+        if self._session:
+            headers["Mcp-Session-Id"] = self._session
+        req = urllib.request.Request(self.url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                self._session = r.headers.get("Mcp-Session-Id") or self._session
+                raw, ctype = r.read().decode(), r.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as e:
+            raise McpError(f"HTTP {e.code}", status=e.code, outcome_unknown=e.code >= 500) from None
+        except OSError as e:  # URLError, timeouts, resets
+            raise McpError(f"network: {type(e).__name__}", outcome_unknown=True) from None
+        if not raw.strip():
+            return None
+        try:
+            if "text/event-stream" not in ctype:
+                return json.loads(raw)
+            msg = None
+            for line in raw.splitlines():
+                if line.startswith("data:"):
+                    msg = json.loads(line[5:].strip())
+            return msg
+        except ValueError:
+            raise McpError("unreadable answer", outcome_unknown=True) from None
+
+    def _rpc(self, method: str, params: dict) -> dict:
+        resp = self._post({"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params})
+        if not isinstance(resp, dict) or ("result" not in resp and "error" not in resp):
+            raise McpError(f"{method}: empty answer", outcome_unknown=True)
+        if "error" in resp:
+            err = resp["error"] if isinstance(resp["error"], dict) else {}
+            # Week 2: a blank JSON-RPC error came from an overloaded server, so it proves nothing
+            raise McpError(f"{method}: {err.get('code')} {str(err.get('message', ''))[:200]}",
+                           outcome_unknown=not err.get("message"))
+        return resp["result"] or {}
+
+    def initialize(self) -> None:
+        if self._initialized:
+            return
+        self._rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
+                                 "clientInfo": {"name": "operator-agent", "version": VERSION}})
+        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self._initialized = True
+
+    def list_tools(self) -> list[dict]:
+        self.initialize()
+        tools, cursor = [], None
+        while True:
+            res = self._rpc("tools/list", {"cursor": cursor} if cursor else {})
+            tools += res.get("tools", [])
+            cursor = res.get("nextCursor")
+            if not cursor:
+                return tools
+
+    def call(self, name: str, args: dict) -> dict:
+        """One attempt. The caller decides about retries."""
+        try:
+            self.initialize()
+        except McpError as e:
+            raise McpError(str(e), status=e.status) from None  # the tool itself was never called
+        res = self._rpc("tools/call", {"name": name, "arguments": args})
+        out = _parse(res)
+        status = _error_status(out)
+        if res.get("isError") or status:
+            raise McpError(f"{name}: {json.dumps(out)[:300]}", status=status,
+                           outcome_unknown=status is not None and status >= 500)
+        return _unwrap(out)
+
+
+def _parse(res: dict) -> dict:
+    if isinstance(res.get("structuredContent"), dict):
+        return res["structuredContent"]
+    text = "\n".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
+    try:
+        out = json.loads(text)
+    except ValueError:
+        return {"text": text}
+    return out if isinstance(out, dict) else {"value": out}
+
+
+def _is_envelope(out: dict) -> bool:
+    """Sim Hours wraps service answers as {ok, data: {status, response, ...}, error}."""
+    return "ok" in out and ("data" in out or "error" in out)
+
+
+def _error_status(out: dict) -> int | None:
+    """The HTTP-like error status inside an answer, or None when it is a success."""
+    inner = out.get("data") if _is_envelope(out) and isinstance(out.get("data"), dict) else out
+    st = inner.get("status")
+    if type(st) is int and st >= 400:
+        return st
+    if _is_envelope(out) and (out["ok"] is False or (out.get("error") and not out.get("data"))):
+        err = out.get("error")
+        st = err.get("status") if isinstance(err, dict) else None
+        return st if type(st) is int and st >= 400 else 400
+    return None
+
+
+def _unwrap(out: dict) -> dict:
+    if not _is_envelope(out):
+        return out
+    data = out.get("data")
+    data = data.get("response", data) if isinstance(data, dict) else data
+    return data if isinstance(data, dict) else {"value": data}

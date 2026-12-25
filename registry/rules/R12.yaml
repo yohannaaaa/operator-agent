@@ -1,0 +1,13 @@
+id: R12
+version: 1
+title: Conflicting facts wait for a second source
+text: When two people give different answers, use neither until someone who can decide confirms one.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/interim/world.yaml (who knows what)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

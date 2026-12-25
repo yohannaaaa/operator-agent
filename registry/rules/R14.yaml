@@ -1,0 +1,15 @@
+id: R14
+version: 1
+title: Sandbox only
+text: Write only to people in the simulated market. No real person, real address or real money.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  max_paid_usd: 0
+source: docs/BRIEF.md
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

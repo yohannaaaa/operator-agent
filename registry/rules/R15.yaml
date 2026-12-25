@@ -1,0 +1,18 @@
+id: R15
+version: 1
+title: Do not sell what the harness has not shown
+text: Do not offer the harness for mobile apps or database migrations.
+owner: yohanna
+scope:
+  type: product
+  id: delivery-harness
+tier: never
+params:
+  not_offered:
+  - mobile apps
+  - database migrations
+source: docs/interim/world.yaml (Kofi Mensah)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

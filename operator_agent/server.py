@@ -1,0 +1,47 @@
+"""Start the operator's front door:  .venv/bin/python -m operator_agent.server"""
+
+from __future__ import annotations
+
+import fcntl
+import time
+
+from . import config, registry
+from .db import Database
+from .front_door import FrontDoor
+from .gateway import WorldGateway
+from .log import log
+from .relay import Relay
+
+
+def single_instance():
+    """Two copies would each run their own timers and pollers (interim scenario: the double nudge)."""
+    f = (config.data_dir() / "server.lock").open("w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        raise SystemExit("another operator server is already running on this data folder") from None
+    return f
+
+
+def main() -> None:
+    lock = single_instance()  # held until the process ends
+    registry.load()           # an invalid entry stops the start
+    db = Database(config.data_dir() / "operator.db")
+    uncertain = WorldGateway(db).recover()
+    if uncertain:
+        log("recovered", uncertain_writes=uncertain)
+    relay = Relay(FrontDoor(db))
+    relay.start()
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        log("server_stopped", reason="Ctrl+C")
+    finally:
+        relay.shutdown()
+        lock.close()
+
+
+if __name__ == "__main__":
+    main()

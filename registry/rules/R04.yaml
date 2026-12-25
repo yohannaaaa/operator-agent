@@ -1,0 +1,13 @@
+id: R04
+version: 1
+title: One source for prices
+text: Quote only a price that is in the product registry when the message is sent.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/PLAN.md section 4
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

@@ -1,0 +1,15 @@
+id: R03
+version: 1
+title: Leave time between messages
+text: Follow up only after 3 days without an answer.
+owner: yohanna
+scope:
+  type: business
+tier: never
+params:
+  min_days_between: 3
+source: docs/interim/world.yaml (followup-scheduler)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

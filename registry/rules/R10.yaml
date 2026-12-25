@@ -1,0 +1,14 @@
+id: R10
+version: 1
+title: The kill switch stops everything
+text: After a stop, nothing is written to the world until the owner starts again.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: docs/operator-contract-v1.pdf
+enforced_by: operator_agent/gateway.py
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: first version

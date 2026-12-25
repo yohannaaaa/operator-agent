@@ -1,0 +1,36 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Discovery strategy entry (what to ask, whom, and what to do with the answer)
+type: object
+additionalProperties: false
+required: [id, version, audience, role, questions, on_conflict, lineage]
+properties:
+  id: {type: string, pattern: "^[a-z0-9-]+$"}
+  version: {type: integer, minimum: 1}
+  audience: {enum: [prospect, owner_people]}
+  role: {enum: [decider, technical_lead, gatekeeper, owner, any]}
+  questions:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, ask, records]
+      properties:
+        id: {type: string}
+        ask: {type: string}
+        records:
+          description: The fact or rule key the answer is stored under, with its source.
+          type: string
+        ask_next: {type: string}
+  max_questions_per_message: {type: integer, minimum: 1}
+  on_conflict:
+    description: Two sources disagree. The fact is not used until this is done.
+    enum: [ask_decider, ask_second_source, escalate_to_owner]
+  lineage:
+    type: object
+    additionalProperties: false
+    required: [changed_by, changed_at, reason]
+    properties:
+      changed_by: {type: string}
+      changed_at: {type: string, format: date}
+      reason: {type: string}
