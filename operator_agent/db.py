@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6  # 6 only adds a table to 5
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS registry_versions (
   entry_id   TEXT NOT NULL,
   version    INTEGER NOT NULL,
   body_json  TEXT NOT NULL,
-  source     TEXT NOT NULL,              -- repo, brief, owner.changed or person:<id>
+  source     TEXT NOT NULL,              -- repo, brief, owner.changed, owner:<id>, approval:<id>, person:<id>
   created_at TEXT NOT NULL,
   PRIMARY KEY (run_id, kind, entry_id, version)
 );
@@ -121,6 +121,13 @@ CREATE TABLE IF NOT EXISTS contacts (
   FOREIGN KEY (run_id, prospect_id) REFERENCES prospects(run_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS contact_address ON contacts (run_id, channel, lower(address));
+
+-- The owner, as the world marks them, and their own approval channel. No row: nobody counts as the owner.
+CREATE TABLE IF NOT EXISTS owner_person (
+  run_id           TEXT PRIMARY KEY REFERENCES sessions(run_id),
+  person           TEXT NOT NULL,
+  approval_channel TEXT
+);
 
 -- Our own channels in the world: the one we send from per channel, and the one for approvals.
 CREATE TABLE IF NOT EXISTS our_channels (

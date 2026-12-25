@@ -17,7 +17,11 @@ slots:
   question: one easy question
 promises:
 - not write again if they tell us this is not for them
+approved_text: c6390ebf621c670119d25325d6b70197331f9bd4449060e3faa4decd287624e1
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
   reason: first version
+  reviewed_by: yohanna
+  reviewed_at: '2026-12-25'
+  reviewed_version: 1

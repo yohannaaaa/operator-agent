@@ -47,7 +47,7 @@ INTENTS = {
     "list_companies": (False, set(), {"name", "lead_id?", "attribute?"}),
     "list_contacts": (False, set(), {"person", "channel", "address"}),
     "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
-    "list_approval_channels": (False, set(), {"id", "channel"}),  # where the owner decides
+    "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
     "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
     "request_approval": (True, {"title", "body", "approval_channel?"}, {"approval_id"}),
     "get_approval": (False, {"approval_id"}, {"decision", "note?"}),
@@ -57,6 +57,7 @@ INTENTS = {
     "list_documents": (False, set(), {"id"}),
     "read_document": (False, {"document_id"}, {"text"}),
     "list_team": (False, set(), {"id"}),
+    "list_owner": (False, set(), {"id"}),  # the owner alone, as the world marks them; never their colleagues
     "ask_person": (False, {"person", "question"}, {"answer"}),
 }
 
@@ -259,8 +260,9 @@ class WorldGateway:
         """Our own channels in this world, for the bindings that need them."""
         found = {r["use"] + "." + r["channel"]: r["id"] for r in
                  self.db.query("SELECT * FROM our_channels WHERE run_id=? ORDER BY rowid DESC", (run_id,))}
+        owner = self.db.query("SELECT approval_channel FROM owner_person WHERE run_id=?", (run_id,))
         return {"from_channel": found.get(f"send.{channel}"),
-                "approval_channel": next((v for k, v in found.items() if k.startswith("approvals.")), None)}
+                "approval_channel": (owner and owner[0][0]) or next((v for k, v in found.items() if k.startswith("approvals.")), None)}
 
     def _door(self, run_id: str) -> tuple[str, str]:
         row = self.db.query("SELECT world_url, operator_token FROM sessions JOIN session_secrets USING (run_id)"

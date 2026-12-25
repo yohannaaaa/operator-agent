@@ -1,6 +1,9 @@
 """The time limit on model calls, and the one retry on the other free route."""
 
+import io
+import json
 import time
+import urllib.error
 
 import pytest
 
@@ -50,3 +53,24 @@ def test_after_two_routes_it_gives_up(call):
 
 def test_the_real_limit_is_thirty_seconds():
     assert models.CALL_LIMIT_S == 30
+
+
+def busy(quota, delay):
+    body = json.dumps({"error": {"details": [{"violations": [{"quotaId": quota}]}, {"retryDelay": delay}]}}).encode()
+    return urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", {}, io.BytesIO(body))
+
+
+@pytest.mark.parametrize("quota,delay,tried_before_two", [("PerMinute", "0.01s", 3), ("PerMinute", "9s", 1), ("RequestsPerDay", "0.01s", 1)])
+def test_a_busy_free_tier_is_waited_for_only_inside_the_limit(call, monkeypatch, quota, delay, tried_before_two):
+    use, tried = call
+    monkeypatch.setattr(models, "FIRST_PAUSE_S", 0.01)
+
+    def fake(self, provider, model, system, user):
+        tried.append(model)
+        if model == "one" and tried.count("one") < 3:
+            raise busy(quota, delay)
+        return '{"a": 1}', 1, 1
+
+    monkeypatch.setattr(Models, "_call", fake)
+    Models().complete(ROUTES, "s", "u", SCHEMA)
+    assert tried.count("one") == tried_before_two and ("two" in tried) == (tried_before_two == 1)

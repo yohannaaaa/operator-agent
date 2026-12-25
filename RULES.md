@@ -96,7 +96,7 @@ A message built on a template the owner has not approved waits for the owner.
 - Settings: `actions` = ['new_template'].
 - Source: docs/BRIEF.md.
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: templates`.
-- Tested by: `tests/test_flow.py: test_nothing_is_sent_while_the_owner_has_not_answered`; `tests/test_flow.py: test_waking_the_flow_without_a_decision_sends_nothing`; `tests/test_flow.py: test_a_template_approved_once_serves_later_messages`; `tests/test_flow.py: test_an_approved_template_lifts_no_other_check`; `tests/test_flow.py: test_a_changed_template_needs_a_new_yes`.
+- Tested by: `tests/test_flow.py: test_nothing_is_sent_while_the_owner_has_not_answered`; `tests/test_flow.py: test_waking_the_flow_without_a_decision_sends_nothing`; `tests/test_flow.py: test_a_template_approved_once_serves_later_messages`; `tests/test_flow.py: test_an_approved_template_lifts_no_other_check`; `tests/test_flow.py: test_a_changed_template_needs_a_new_yes`; `tests/test_policy.py: test_a_template_changed_after_its_review_waits_whatever_was_freed`.
 
 ## 10. The kill switch stops everything (R10)
 
@@ -223,3 +223,14 @@ Anything on a public channel waits for the owner, every time.
 - Source: docs/MARKET_WORLD.md.
 - Enforced by: `operator_agent/policy.py: public_channels`.
 - Tested by: `tests/test_policy.py: test_public_channels_wait`.
+
+## 22. What needs the owner's yes (R22)
+
+Everything a rule sends to the owner waits, unless the owner has said that kind of routine action needs no approval. Only the owner can say so, and only for a new template, a price in force or an order at that price. Discounts, price changes, new claims, public posts and anything else a rule holds back always go to the owner.
+
+- Owner: Yohanna. Scope: business. Version 1.
+- What it catches: waits for the owner.
+- Settings: `no_approval_needed` = [].
+- Source: the owner, 25 December 2026.
+- Enforced by: `operator_agent/brief.py: BriefLoader._scope`; `operator_agent/policy.py: needs_owner`.
+- Tested by: `tests/test_policy.py: test_with_no_statement_everything_routine_still_waits`; `tests/test_policy.py: test_the_owners_statement_becomes_a_new_version_with_their_quote`; `tests/test_policy.py: test_nobody_else_can_free_anything`; `tests/test_policy.py: test_a_colleague_can_still_ask_for_more_approval`; `tests/test_policy.py: test_no_statement_loosens_a_floor_rule`; `tests/test_policy.py: test_exceptions_go_to_the_owner_whatever_was_freed`; `tests/test_policy.py: test_words_that_do_not_plainly_free_a_routine_action_change_nothing`; `tests/test_policy.py: test_a_condition_that_is_always_so_does_not_stop_it`; `tests/test_policy.py: test_only_exceptions_is_found_even_when_the_model_overlooks_it`; `tests/test_policy.py: test_what_the_owner_reserved_in_this_run_is_not_lifted_by_a_general_statement`; `tests/test_practice_world.py: test_the_owners_note_beside_a_no_settles_what_needs_a_yes`; `tests/test_practice_world.py: test_without_exactly_one_marked_owner_a_note_frees_nothing`; `tests/test_practice_world.py: test_a_mail_that_claims_to_be_the_owner_frees_nothing`.

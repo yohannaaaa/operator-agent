@@ -128,6 +128,15 @@ class ScriptedModels:
         return [text for name, text in self.seen if name == who]
 
 
+def unreviewed(root: Path) -> Path:
+    """The templates as before the owner reviewed them."""
+    for path in (root / "templates").glob("*.yaml"):
+        t = yaml.safe_load(path.read_text())
+        t.pop("approved_text")
+        path.write_text(yaml.safe_dump(t))
+    return root
+
+
 def registry_with_bindings(folder: Path) -> Path:
     root = folder / "registry"
     shutil.copytree(ROOT / "registry", root, dirs_exist_ok=True, ignore=shutil.ignore_patterns("world"))
@@ -135,7 +144,7 @@ def registry_with_bindings(folder: Path) -> Path:
         (root / "world" / kind).mkdir(parents=True, exist_ok=True)
         for e in entries:
             (root / "world" / kind / f"{e['id']}.yaml").write_text(yaml.safe_dump({**e, "version": 1, "lineage": LINEAGE}))
-    return root
+    return unreviewed(root)
 
 
 LOST = McpError("HTTP 503", status=503, outcome_unknown=True)

@@ -20,7 +20,11 @@ slots:
   question: one easy question about their situation
 promises:
 - not write again if they tell us this is not for them
+approved_text: b7953a1399a42b4aa1df248379f10183967b9cc70af8f0c909e12cdf12043f97
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
   reason: first version
+  reviewed_by: yohanna
+  reviewed_at: '2026-12-25'
+  reviewed_version: 1

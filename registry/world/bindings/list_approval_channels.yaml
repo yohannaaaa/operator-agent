@@ -1,5 +1,5 @@
 id: list_approval_channels
-version: 1
+version: 2
 tool: world_channel_list
 args: {}
 items: channels
@@ -7,9 +7,11 @@ where:
   owner: ^person:.*owner
   mode: ^group$
 patterns:
+  owner: ^person:(?P<person>.+)$
   kind: ^comms/(?P<channel>[a-z]+)
 result:
   id: handle
+  person: person
   channel: channel
 lineage:
   changed_by: yohanna

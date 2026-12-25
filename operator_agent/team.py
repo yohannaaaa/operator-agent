@@ -4,6 +4,7 @@ added or made stricter, nothing may be loosened."""
 
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from .brief import BriefLoader
@@ -26,6 +27,7 @@ def batches(questions: list[str], most: int) -> list[str]:
 class Team:
     def __init__(self, db: Database, gateway: WorldGateway, loader: BriefLoader):
         self.db, self.gateway, self.loader = db, gateway, loader
+        self._learning = threading.Lock()
 
     def missing(self, run_id: str) -> list[tuple[str, str, str]]:
         """(answer id, person, question) for every question that has no answer yet."""
@@ -56,12 +58,30 @@ class Team:
         with ThreadPoolExecutor(3, "team") as pool:
             list(pool.map(one, self.missing(run_id)))
 
+    def keep_note(self, con, run_id: str, approval: str, note: str | None) -> None:
+        """What the owner wrote beside a decision, on their own approval channel, is a statement of theirs."""
+        owner = con.execute("SELECT person FROM owner_person WHERE run_id=? AND approval_channel IS NOT NULL",
+                            (run_id,)).fetchone()
+        if owner and note and note.strip() and not con.execute(
+                "SELECT 1 FROM team_messages WHERE run_id=? AND person=? AND body=?", (run_id, owner[0], note)).fetchone():
+            con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
+                        (run_id, f"approval:{approval}", owner[0], note))
+
+    def _source(self, run_id: str, message) -> str:
+        """owner:<id> only for the person whom the world marks as the owner, whatever the text says."""
+        owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
+        return f"{'owner' if owner and owner[0][0] == message['person'] else 'person'}:{message['person']}"
+
     def learn(self, run_id: str) -> int:
         """Turn new answers into rules. Returns how many changed."""
+        with self._learning:
+            return self._learn(run_id)
+
+    def _learn(self, run_id: str) -> int:
         changed = 0
         for m in self.db.query("SELECT * FROM team_messages WHERE run_id=? AND done=0 ORDER BY rowid", (run_id,)):
             if m["body"].strip():
-                changed += self.loader.load(run_id, m["body"], f"person:{m['person']}")
+                changed += self.loader.load(run_id, m["body"], self._source(run_id, m))
             with self.db.tx() as con:
                 con.execute("UPDATE team_messages SET done=1 WHERE run_id=? AND id=?", (run_id, m["id"]))
         return changed

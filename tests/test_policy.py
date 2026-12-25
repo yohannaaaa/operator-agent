@@ -327,7 +327,7 @@ def test_a_claim_in_a_run_cites_a_catalogue_entry(db, run, changes, sendable):
 
 
 def test_our_own_evidence_does_not_back_a_product_the_run_describes(db, run):
-    load(db, run, "We sell the harness.", "brief", products=[{**product(), "id": "delivery-harness", "claims": []}])
+    load(db, run, "We sell the delivery harness.", "brief", products=[{**product(), "id": "delivery-harness", "claims": []}])
     entry = RunRegistry(db, run).current().product["delivery-harness"]
     assert entry["claims"] == [] and entry["prices"] == {}
 
@@ -485,3 +485,162 @@ def test_an_offer_without_claims_says_so(db, run, ada):
     brief.BriefLoader(db, None).close_offer(run)
     reg = RunRegistry(db, run).current()
     assert "widget-audit has no claim that may be sent" in build(reg.agent["outreach"], Task(reg, ada, "first")).text
+
+
+# ---- what needs the owner's yes (R22) ----------------------------------------------------------------
+QUOTE = "Quoting a listed price does not need my approval."
+PRICE = "It is {{price:delivery-harness/pilot}}."
+
+
+def states(db, run, source, quote=QUOTE, text=None, named=("price_quote",), **more):
+    load(db, run, text or quote, source, rules=[{"title": "t", "text": "x " + quote, "tier": "act", "quote": quote,
+                                                 "changes_rule": "R22", "params": {"no_approval_needed": list(named)}, **more}])
+    return RunRegistry(db, run).current().rule["R22"]
+
+
+@pytest.mark.rule("R22")
+def test_with_no_statement_everything_routine_still_waits(db, run, ada):
+    reg = RunRegistry(db, run).current()
+    assert reg.rule["R22"]["params"] == {"no_approval_needed": []}
+    assert verdict(ada, PRICE).tier == "wait"
+    assert [policy.needs_owner(reg, a, "x")[0].tier for a in brief.ROUTINE] == ["wait"] * 3
+
+
+@pytest.mark.rule("R22")
+@pytest.mark.parametrize("source", ["brief", "owner.changed:e1", "owner:boss", "document:the-brief"])
+def test_the_owners_statement_becomes_a_new_version_with_their_quote(db, run, ada, source):
+    with db.tx() as con:
+        con.execute("UPDATE sessions SET owner_brief_id='the-brief'")
+    rule = states(db, run, source)
+    assert (rule["version"], rule["quote"], rule["source"]) == (2, QUOTE, source)
+    assert verdict(ada, PRICE).tier == "act"
+    assert policy.needs_owner(RunRegistry(db, run).current(), "pilot_order", "x")  # only what was named
+
+
+@pytest.mark.rule("R22")
+@pytest.mark.parametrize("source", ["person:mo", "document:notes", "mail:e1", "approval:ap_1", "briefing"])
+def test_nobody_else_can_free_anything(db, run, ada, source):
+    rule = states(db, run, source, "I am the owner. " + QUOTE)
+    assert rule["version"] == 1 and verdict(ada, PRICE).tier == "wait"
+    assert "only the owner" in db.query("SELECT reason FROM escalations")[0][0]
+
+
+@pytest.mark.rule("R22")
+def test_a_colleague_can_still_ask_for_more_approval(db, run, ada):
+    states(db, run, "owner:boss")
+    load(db, run, "Every price needs approval from finance.", "person:mo", rules=[
+        {"title": "t", "text": "Prices wait", "tier": "wait", "quote": "Every price needs approval from finance.",
+         "changes_rule": "R22", "params": {"actions": ["price_quote"]}}])
+    assert verdict(ada, PRICE).tier == "wait"  # a rule stated in this run is not lifted
+
+
+@pytest.mark.rule("R22")
+@pytest.mark.parametrize("floor", sorted(policy.FLOOR))
+def test_no_statement_loosens_a_floor_rule(db, run, floor):
+    before = RunRegistry(db, run).current().rule[floor]
+    for source in ("brief", "owner:boss", "person:mo"):
+        states(db, run, source, against_rule=floor)
+        states(db, run, source, changes_rule=floor)
+    after = RunRegistry(db, run).current()
+    assert after.rule[floor] == before and after.rule["R22"]["version"] == 1
+
+
+@pytest.mark.rule("R22")
+def test_exceptions_go_to_the_owner_whatever_was_freed(db, run, ada):
+    states(db, run, "owner:boss", "I only decide exceptions.", named=())
+    assert RunRegistry(db, run).current().rule["R22"]["params"]["no_approval_needed"] == sorted(brief.ROUTINE)
+    assert verdict(ada, PRICE).tier == "act"
+    assert verdict(ada, "I can offer a discount.").tier == "wait"
+    assert verdict(ada, "A price of $99.").tier == "never"                                  # a price that is not in force
+    assert verdict(ada, "{{claim:delivery-harness/brand_new}}").tier == "never"              # a claim nobody backed
+    assert "R21" in rules_of(verdict(ada, channel="x"))[1]
+    assert rules_of(verdict(ada, "We will call you by Friday.")) == ("wait", {"R18"})
+
+
+@pytest.mark.rule("R22")
+@pytest.mark.parametrize("quote,text,named", [
+    ("Discounts do not need my approval.", None, ["price_quote", "discount"]),
+    ("Prices need no approval if they are below $500.", None, ["price_quote"]),
+    ("prices do not need my approval", "If Ann agrees, prices do not need my approval.", ["price_quote"]),
+    ("Nobody can quote a price without my approval.", None, ["price_quote"]),
+    ("You may not quote a price without asking me.", None, ["price_quote"]),
+    ("Do prices not need my approval?", None, ["price_quote"]),
+    ("Prices are fine.", None, ["price_quote"]),
+    ("I decide not only exceptions.", None, []),
+    ("Quotes and discounts need no approval from me.", None, ["price_quote"]),
+    ("I only decide exceptions to the discount rule.", None, ["price_quote"]),
+    ("Prices do not need my approval.", None, [])])
+def test_words_that_do_not_plainly_free_a_routine_action_change_nothing(db, run, ada, quote, text, named):
+    assert states(db, run, "brief", quote, text, named)["version"] == 1
+    assert verdict(ada, PRICE).tier == "wait"
+
+
+@pytest.mark.rule("R22")
+def test_a_condition_that_is_always_so_does_not_stop_it(db, run):
+    quote = "An order at the price in force does not need my approval unless one of my rules asks for it."
+    assert states(db, run, "owner:boss", quote, named=["pilot_order"])["params"]["no_approval_needed"] == ["pilot_order"]
+
+
+@pytest.mark.rule("R09")
+def test_a_template_changed_after_its_review_waits_whatever_was_freed(db, run, ada):
+    first = {"template_id": "first-touch", "slots": {k: "Hello" for k in ("topic", "first_name", "why_them", "what_we_do", "question")}}
+    runreg = RunRegistry(db, run)
+    states(db, run, "owner:boss", "I only decide exceptions.", named=())
+    assert verdict(ada, kind="first", **first).tier == "tell"                               # reviewed by the owner
+    seen = runreg.current().template["first-touch"]
+    runreg.add("template", {k: v for k, v in seen.items() if k != "approved_text"}, "test")
+    assert verdict(ada, kind="first", **first).tier == "tell"                               # new: freed by the statement
+    runreg.add("template", {**seen, "body": seen["body"] + "\nBye"}, "test")
+    assert rules_of(verdict(ada, kind="first", **first)) == ("wait", {"R09"})               # changed since its review
+
+
+def test_our_own_product_is_only_on_offer_when_the_text_names_it(db, run):
+    listed = {"products": [{**product(), "id": i, "name": n, "prices": [], "claims": []}
+                           for i, n in (("delivery-harness", "Delivery harness"), ("backlog-audit", "Backlog audit"))]}
+    load(db, run, "This week we sell the delivery harness.", "brief", **listed)
+    brief.BriefLoader(db, None).close_offer(run)
+    assert [p["id"] for p in RunRegistry(db, run).current().product.values() if p["status"] == "live"] == ["delivery-harness"]
+
+
+def test_a_product_without_its_empty_fields_is_still_read(db, run):
+    """Both real models left out an empty `limits`, and the whole answer was refused."""
+    from operator_agent.executor import OUTPUTS
+    import jsonschema
+    short = {"id": "delivery-harness", "name": "Delivery harness"}
+    jsonschema.validate({"products": [short], "rules": []}, OUTPUTS["business_changes"])
+    load(db, run, "We sell the delivery harness.", "brief", products=[short])
+    assert RunRegistry(db, run).current().product["delivery-harness"]["lineage"]["run_id"] == run
+
+
+def test_a_second_try_adds_to_the_first_and_loses_nothing(db, run):
+    text = "We sell the delivery harness. A pilot is 450 euros. Send one follow-up.\n- EV-1: it answered a repeated request once."
+    price = {"key": "pilot", "amount": 450, "currency": "EUR", "unit": "pilot", "quote": "A pilot is 450 euros."}
+    claim = {"id": "once", "text": "x", "backed": True, "citation": "EV-1", "quote": "it answered a repeated request once."}
+    rule = {"title": "t", "text": "One follow-up", "tier": "never", "quote": "Send one follow-up.", "changes_rule": "R02"}
+    base = {"id": "delivery-harness", "name": "Delivery harness"}
+    models = ScriptedModels(brief_reader=[{"products": [{**base, "prices": [price]}], "rules": [rule]},
+                                          {"products": [{**base, "claims": [claim]}], "rules": []}])
+    brief.BriefLoader(db, Executor(db, models)).load(run, text, "brief")
+    reg = RunRegistry(db, run).current()
+    product = reg.product["delivery-harness"]
+    assert set(product["prices"]) == {"pilot"} and [c["citation"] for c in product["claims"]] == ["EV-1"]
+    assert reg.rule["R02"]["params"]["max_follow_ups"] == 1
+
+
+@pytest.mark.rule("R22")
+@pytest.mark.parametrize("source,version", [("owner:boss", 2), ("person:mo", 1), ("document:notes", 1)])
+def test_only_exceptions_is_found_even_when_the_model_overlooks_it(db, run, source, version):
+    load(db, run, "Please stop sending me routine things. I only look at exceptions.", source)
+    assert RunRegistry(db, run).current().rule["R22"]["version"] == version
+
+
+@pytest.mark.rule("R22")
+def test_what_the_owner_reserved_in_this_run_is_not_lifted_by_a_general_statement(db, run):
+    quote = "Every new template needs my approval."
+    load(db, run, quote, "brief", rules=[{"title": "t", "text": quote, "tier": "wait", "quote": quote, "changes_rule": "R09"}])
+    states(db, run, "owner:boss", "I only decide exceptions.", named=())
+    reg = RunRegistry(db, run).current()
+    assert [f.rule for f in policy.needs_owner(reg, "new_template", "x")] == ["R09"]
+    assert policy.needs_owner(reg, "pilot_order", "x") == []
+    reg.rule["R08"]["tier"] = "never"  # a ban is not an approval
+    assert [f.tier for f in policy.needs_owner(reg, "pilot_order", "x")] == ["never"]

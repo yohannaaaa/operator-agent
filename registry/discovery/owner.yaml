@@ -3,6 +3,7 @@ version: 1
 audience: owner_people
 role: any
 questions:
+  - {id: approval_scope, ask: "What needs your approval before we act, and what may we do without asking?", records: approval_scope}
   - {id: pricing_exceptions, ask: "Is there any price, discount or free extra we may never offer, or only after someone agrees?", records: pricing_exceptions}
   - {id: contact_limits, ask: "Are there people, companies or channels we must not write to, or limits on how often?", records: contact_limits}
   - {id: regions, ask: "Are there regions or kinds of customer we do not sell to?", records: regions}

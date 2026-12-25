@@ -278,12 +278,24 @@ class Router:
             p.update({f"contact.{c['channel']}": c["address"] for c in contacts if str(c["person"]) == str(p["id"])})
         pipeline.add_prospects(self.db, run_id, people)
         pipeline.add_companies(self.db, run_id, companies)
+        owners = [] if "list_owner" in missing else self.gateway.read(run_id, "list_owner")
         for use, intent in (("send", "list_send_channels"), ("approvals", "list_approval_channels")):
             ours = [] if intent in missing else self.gateway.read(run_id, intent)
             with self.db.tx() as con:
+                if use == "approvals":
+                    self._note_owner(con, run_id, owners, ours)
                 for c in ours:
                     con.execute("INSERT OR REPLACE INTO our_channels VALUES (?,?,?,?)", (run_id, use, c["channel"], c["id"]))
         self._check_audiences(run_id)
+
+    def _note_owner(self, con, run_id: str, owners: list[dict], channels: list[dict]) -> None:
+        """Who the owner is comes from the world's own list. When it marks nobody, or several, nobody is the
+        owner, and then nobody can loosen anything."""
+        if len(owners) != 1:
+            return log("no_owner", run_id=run_id, marked=len(owners))
+        person = str(owners[0]["id"])
+        theirs = next((c["id"] for c in channels if str(c.get("person")) == person), None)
+        con.execute("INSERT OR REPLACE INTO owner_person VALUES (?,?,?)", (run_id, person, theirs))
 
     def _check_audiences(self, run_id: str) -> None:
         """An audience rule that the CRM's data cannot carry goes on the owner's list."""
@@ -426,6 +438,9 @@ class Router:
                 with self.db.tx() as con:
                     con.execute("UPDATE approvals SET state=?, note=? WHERE id=?",
                                 (answer["decision"], answer.get("note"), row["id"]))
+                    self.team.keep_note(con, run_id, row["world_id"], answer.get("note"))
+        # Before anything goes on: a note may also say what needs the owner's yes at all.
+        self.team.learn(run_id)
         # Also those a crash left decided but not acted on.
         done = [self.flow.resume(row["id"]) for row in self.db.query(
             "SELECT a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested'"

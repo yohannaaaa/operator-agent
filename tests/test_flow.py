@@ -414,7 +414,7 @@ def test_a_changed_template_needs_a_new_yes(run, field, value):
     reg.add("template", {**template, field: value}, "owner.changed:x")
     r.market.people.append(THREE[1])
     r.event("tick")
-    assert len(r.market.sent) == 1 and "its text changed" in r.market.asked["T2"]["detail"]
+    assert len(r.market.sent) == 1 and "changed after it was approved" in r.market.asked["T2"]["detail"]
     r.decide("yes")
     assert len(r.market.sent) == 2
 

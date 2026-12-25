@@ -1,0 +1,13 @@
+id: list_owner
+version: 1
+tool: view
+args: {}
+items: personas
+where:
+  role: ^owner$
+result:
+  id: id
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: from the answers of practice run 01a2ad19; colleagues such as owner_ops are not the owner

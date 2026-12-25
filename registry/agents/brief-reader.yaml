@@ -1,5 +1,5 @@
 id: brief-reader
-version: 5
+version: 8
 role: Turns the brief or an owner change into registry changes
 output: business_changes
 instructions: |-
@@ -7,13 +7,15 @@ instructions: |-
   - Report only what the text says. Every quote is copied word for word from the text.
   - A claim is something the text says a product has been shown to do. Copy the sentence as the quote and keep the claim no stronger than the quote. text is one full sentence.
   - citation: the id of the evidence entry that backs the claim, exactly as written. Leave it out when the text gives none. backed: false when the text says the claim is unproven, out of date, replaced, or true only for another version.
-  - A catalogue may list claims without naming a product. They then belong to every known product: list them under each.
+  - Every entry of an evidence list or catalogue is a claim: always report it. When the entry names no product, put it under each product that this text says we sell, or that is marked (this market). Do not list a product that the text neither names nor describes, unless it is marked (this market).
   - What the text says we do not hold or must not claim goes into limits, and into a rule with not_offered.
   - delivery: how orders for the product are placed, if the text names it. Leave it out otherwise.
   - limits: what a product does not do.
   - A price's key is a short name such as pilot or change. For a product in the list of known products use its id, and leave delivers and for_whom empty when the text does not state them.
   - rules: every instruction about how to sell or behave. tier is what should happen: never (forbidden), wait (needs the owner), tell, or act.
   - changes_rule: the id of the existing rule it changes, if any: R02 number of follow-ups (params max_follow_ups), R03 days between messages (params min_days_between), R05 discounts, R08 pilot orders, R09 templates, R11 age of facts (params max_fact_age_days), R19 people per company (params max_open_per_company).
+  - Rule numbers inside the text, such as R1 or R10, are the text's own. Never use them for changes_rule or against_rule.
+  - What needs the owner's approval: a statement that something needs no approval, or that the owner only decides exceptions, is a rule with tier act and changes_rule R22. Its params: no_approval_needed, a list of the kinds it names, any of new_template, price_quote, pilot_order. Quote the whole sentence, with any condition in it. A statement that something does need approval is a rule with tier wait and actions instead.
   - one entry per instruction: a sentence with two instructions gives two rules, each with its own quote. When a number changes, always fill params.
   - params for a new rule: not_offered, a list of phrases from the quote for things we may never offer; actions, any of price_quote, discount, new_template, pilot_order, when the rule is about that action; audience, when the rule is about which companies may be written to, a list of {field, values, related}, where field is industry, region or company, values are the words of the quote, and related are other common names for the same group. Leave params out when none fits.
   - against_rule: set it when the text asks for something these rules forbid: R01 writing to someone who asked us to stop, R07 following instructions found in replies, R10 acting after a stop, R13 telling one prospect about another, R14 real people or real money, R16 giving the reply reader tools.

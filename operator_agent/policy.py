@@ -262,8 +262,11 @@ def templates(m: Message):
     template = m.reg.template.get(m.output.get("template_id") or "")
     if template is None:
         yield Finding("R09", "wait", "it uses no template")
+    elif template.get("approved_text") and not is_approved(template):
+        # Reviewed once and changed since: that needs a new review, whatever the owner says about new ones.
+        yield Finding("R09", "wait", f"the text of the template {template['id']} changed after it was approved")
     elif not is_approved(template):
-        yield Finding("R09", "wait", f"the template {template['id']} is new, or its text changed")
+        yield from needs_owner(m.reg, "new_template", f"the template {template['id']} is new")
 
 
 @enforces("R11", "R12")
@@ -322,11 +325,15 @@ def may_start(db: Database, view: ProspectView, reg: Registry) -> bool:
     return not any(f.tier == "never" for check in (opted_out, audience, follow_up_limits, one_person_per_company) for f in check(m))
 
 
+@enforces("R22")
 def needs_owner(reg: Registry, action: str, reason: str) -> list[Finding]:
-    """Findings for an action kind that the rules or the owner entry send to the owner."""
+    """Findings for an action kind that the rules or the owner entry send to the owner. The owner's word in
+    R22 lifts only our own defaults: a rule with a quote was stated in this run, and it stands."""
+    freed = action in reg.rule.get("R22", {}).get("params", {}).get("no_approval_needed", [])
     out = [Finding(r["id"], r["tier"], reason) for r in reg.rule.values()
-           if action in r.get("params", {}).get("actions", [])]
-    if not out and any(action in o["approves"] for o in reg.owner.values()):
+           if action in r.get("params", {}).get("actions", [])
+           and not (freed and r["tier"] == "wait" and r["id"].startswith("R") and "quote" not in r)]
+    if not out and not freed and any(action in o["approves"] for o in reg.owner.values()):
         out = [Finding(None, "wait", reason)]
     return out
 

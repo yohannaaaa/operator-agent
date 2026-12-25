@@ -1,0 +1,18 @@
+id: R22
+version: 1
+title: What needs the owner's yes
+text: >-
+  Everything a rule sends to the owner waits, unless the owner has said that kind of routine action needs no approval.
+  Only the owner can say so, and only for a new template, a price in force or an order at that price. Discounts, price
+  changes, new claims, public posts and anything else a rule holds back always go to the owner.
+owner: yohanna
+scope:
+  type: business
+tier: wait
+params:
+  no_approval_needed: []
+source: the owner, 25 December 2026
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-25'
+  reason: added by the owner

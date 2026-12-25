@@ -79,3 +79,11 @@ def test_an_agent_cannot_be_given_a_paid_budget():
 
 def test_rules_md_matches_the_registry():
     subprocess.run([sys.executable, ROOT / "scripts/make_docs.py", "--check"], check=True)
+
+
+def test_every_template_text_has_been_reviewed_by_the_owner():
+    """A changed text fails here until the owner has read it: approved_text and reviewed_version are then renewed."""
+    from operator_agent.render import is_approved
+    for t in registry.load().template.values():
+        assert is_approved(t) and t["lineage"]["reviewed_by"] == t["lineage"]["changed_by"], t["id"]
+        assert t["lineage"]["reviewed_version"] == t["version"], t["id"]

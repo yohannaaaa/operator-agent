@@ -10,6 +10,7 @@ Google project has billing turned on is charged by Google. Use a key from a free
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 import urllib.error
@@ -29,6 +30,7 @@ PROVIDERS = {
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
 }
 CALL_LIMIT_S = 30.0
+FIRST_PAUSE_S = 2.0  # after a refusal by a busy free tier; doubled each time
 _calls = ThreadPoolExecutor(12, "model")  # an abandoned call keeps its thread until its socket times out
 
 
@@ -66,10 +68,20 @@ def parse_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
+def _busy(e: urllib.error.HTTPError) -> tuple[str, float]:
+    """(which quota is used up, the seconds they ask us to wait) from a refusal, as far as it says so."""
+    try:
+        text = e.read(20_000).decode("utf-8", "replace")
+    except (OSError, ValueError, AttributeError):
+        text = ""
+    quotas = sorted(set(re.findall(r'"quotaId"\s*:\s*"([\w-]+)"', text)))
+    waits = re.findall(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', text)
+    return " ".join(quotas)[:200], max(map(float, waits), default=0.0)
+
+
 class Models:
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
-        """One call to the first route and, if that gives no valid answer in CALL_LIMIT_S, one to the
-        second. Then ModelError: the router puts it on the owner's list and tries the event again later."""
+        """CALL_LIMIT_S for the first route and, if that gives no valid answer, the same for the second. Then ModelError: the router puts it on the owner's list and tries the event again later."""
         errors, t0, tokens_in, tokens_out = [], time.monotonic(), 0, 0
         for provider, model in [check_free(r) for r in routes][:2]:
             try:
@@ -78,7 +90,7 @@ class Models:
                 answer = parse_json(text)
                 jsonschema.validate(answer, schema)
             except urllib.error.HTTPError as e:
-                errors.append(f"{provider}:{model} HTTP {e.code}")
+                errors.append(f"{provider}:{model} HTTP {e.code} {e.reason if e.code == 429 else ''}".strip())
             except (TimeoutError, FutureTimeout):
                 errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
             except jsonschema.ValidationError as e:
@@ -91,8 +103,21 @@ class Models:
         raise ModelError("; ".join(errors))
 
     def _within_limit(self, *call) -> tuple[str, int, int]:
-        """The limit is on the whole call. A socket time-out alone restarts with every byte received."""
-        return _calls.submit(self._call, *call).result(timeout=CALL_LIMIT_S)
+        """The limit is on the whole call. A socket time-out alone restarts with every byte received. A
+        refusal because the free tier is busy is no answer: it is tried again while there is time left."""
+        deadline, pause = time.monotonic() + CALL_LIMIT_S, FIRST_PAUSE_S
+        while True:
+            try:
+                return _calls.submit(self._call, *call).result(timeout=max(0.01, deadline - time.monotonic()))
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 503):
+                    raise
+                quota, asked = _busy(e)
+                wait = max(pause, asked) * random.uniform(1, 1.2)
+                if "PerDay" in quota or time.monotonic() + wait >= deadline:
+                    raise urllib.error.HTTPError(e.url, e.code, quota, e.headers, None) from None
+                time.sleep(wait)
+                pause *= 2
 
     def _call(self, provider: str, model: str, system: str, user: str) -> tuple[str, int, int]:
         base, key_name = PROVIDERS[provider]

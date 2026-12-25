@@ -41,7 +41,7 @@ OUTPUTS = {
         ["products", "rules"],
         goal={"anyOf": [{"type": "null"}, _object(["text", "measure", "quote"], text=_TEXT, measure=_TEXT, quote=_TEXT)]},
         products={"type": "array", "items": _object(
-            ["id", "name", "delivers", "for_whom", "prices", "claims", "limits"],
+            ["id", "name"],  # what is left out counts as empty: brief.py fills it in
             id={"type": "string", "pattern": "^[a-z0-9-]+$"}, name=_TEXT, delivers=_TEXT, for_whom=_TEXT, limits=_TEXTS,
             prices={"type": "array", "items": _object(
                 ["key", "amount", "currency", "unit", "quote"], key={"type": "string", "pattern": "^[a-z0-9_-]+$"},

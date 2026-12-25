@@ -6,7 +6,12 @@ with their source. A model reads a text into typed fields; code then checks ever
 quote must stand in the text, a price's amount in its quote, a claim's catalogue entry next to it.
 What fails is not loaded and goes to the owner. A floor rule cannot be replaced; a brief that
 contradicts one is noted, and policy.py sends what the rule stops to the owner. The owner's people can
-add rules and make one stricter; they cannot loosen a rule or change an offer."""
+add rules and make one stricter; they cannot loosen a rule or change an offer.
+
+What needs the owner's yes is itself a rule, R22. A statement of the owner that some routine action needs
+no approval becomes a new version of it, with the owner's words as its quote (`_scope`). It counts only
+from OWNERS_WORD: the brief, the owner's change, or an answer of the person whom the world marks as the
+owner. A mail never reaches this file."""
 
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ from .executor import Executor
 from .pipeline import escalate
 from .policy import TIERS
 from .registry import FloorRuleError, RegistryError, RunRegistry
-from .rules import FLOOR
+from .rules import FLOOR, enforces
 
 PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
 CITED_WITHIN = 600        # characters between a claim's quote and the catalogue entry it cites
@@ -28,9 +33,28 @@ STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days":
 # also filed under price_quote would hold back every price.
 ACTIONS = {"price_quote": r"\b(?:price|pricing|quot|cost)", "discount": r"\b(?:discount|cheaper|free|lower price|reduc)",
            "new_template": r"\btemplate", "pilot_order": r"\b(?:pilot|order)"}
+# What an owner may free from approval. Everything else that a rule holds back is an exception and waits.
+ROUTINE = {"new_template": ACTIONS["new_template"], "price_quote": ACTIONS["price_quote"], "pilot_order": ACTIONS["pilot_order"]}
+SCOPE_RULE = "R22"
+OWNERS_WORD = re.compile(r"(?:brief$|owner\.changed:|owner:)")
+_YES = r"(?:approv|permission|sign-?off|consent|(?:ok|okay|yes)\b)"
+ONLY_EXCEPTIONS = re.compile(r"(?<!not )\bonly\b(?=[^.!?]*\bexceptions?\b)(?=[^.!?]*\b(?:decide|approve|handle|review|see|need|want|bring|"
+                             r"send|ask|sign|come|check|look at|deal with|rule on|judge)s?\b)|\b(?:approve|decide|handle|review)s?\s+exceptions?\s+only\b", re.I)
+NO_APPROVAL = re.compile(rf"(?:\bnot|n't|\bno longer|\bnever)\s+(?:need|require)s?\b[^.!?]*\b{_YES}|\bno\s+{_YES}\w*\s+(?:is\s+)?(?:needed|required)|"
+                         rf"\b(?:needs?|requires?)\s+no\s+(?:\w+\s+)?{_YES}|\b(?:may|can|free to)\b[^.!?]*\bwithout\b[^.!?]*\b(?:{_YES}|asking|checking)", re.I)
+FORBIDS = re.compile(r"(?:\b(?:not|never|no one|nobody|nothing|none|neither)|n't)\b[^.!?]*\bwithout\b", re.I)
+MY_RULES = re.compile(r"\b(?:unless|except (?:when|where|if))\s+(?:one of\s+)?(?:my|our|the|a|another)\s+(?:written\s+)?rules?\b[^.!?]*", re.I)
+CONDITION = re.compile(r"\b(?:if|until|till|while|when|unless|except|provided|below|under|over|above|up to|less than|more than|"
+                       r"exceptions?\s+(?:to|from|about|for|of|with)|only for|for (?:now|today|this|one|existing|small))\b|\d|%|\?", re.I)
+
 AUDIENCE_FIELDS = {"industry", "region", "company"}  # attribute.<field> in a CRM binding, or the company's name
 WORDS = {w: float(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 WORDS |= {"once": 1.0, "twice": 2.0}
+
+
+def _colleague(source: str) -> bool:
+    """Answers may tighten a rule, not loosen it; the owner's own word on approvals is the one exception (_scope)."""
+    return source.startswith(("person:", "owner:"))
 
 
 def _flat(text: str) -> str:
@@ -48,6 +72,23 @@ def _misquoted(answer: dict, flat: str) -> list[str]:
     for p in answer["products"]:
         items += [*p["prices"], *p["claims"], *filter(None, [p.get("delivery")])]
     return [i["quote"] for i in items if not _flat(i["quote"]) or _flat(i["quote"]) not in flat]
+
+
+def _merged(first: dict, again: dict, flat: str) -> dict:
+    """The first answer with what a second try adds or corrects. A second try often leaves out what was right."""
+    def join(old: list[dict], new: list[dict], name: str) -> list[dict]:
+        good = [i for i in old if _flat(i["quote"]) and _flat(i["quote"]) in flat]
+        seen, names = {_flat(i["quote"]) for i in good}, {i[name] for i in new}
+        return [*good, *(i for i in old if i not in good and i[name] not in names), *(i for i in new if _flat(i["quote"]) not in seen)]
+
+    products = {p["id"]: p for p in first["products"]}
+    for p in again["products"]:
+        old = products.get(p["id"])
+        products[p["id"]] = p if old is None else {
+            **p, **{k: v for k, v in old.items() if v}, "prices": join(old["prices"], p["prices"], "key"),
+            "claims": join(old["claims"], p["claims"], "id")}
+    return {**first, "goal": first.get("goal") or again.get("goal"), "products": list(products.values()),
+            "rules": join(first["rules"], again["rules"], "title")}
 
 
 def _near(flat: str, quote: str, citation: str) -> bool:
@@ -103,6 +144,32 @@ def conflicts(db: Database, run_id: str) -> frozenset[str]:
                                             " AND rule_id IS NOT NULL", (run_id,)))
 
 
+def _whole_sentences(quote: str, flat: str) -> str:
+    """The sentences of the text that a quote stands in, so a condition cannot be left out of the quote."""
+    at = flat.find(_flat(quote))
+    end = at + len(_flat(quote))
+    before = [m.end() for m in re.finditer(r"[.!?](?=\s)", flat[:at])]
+    after = re.search(r"[.!?](?=\s|$)", flat[max(at, end - 1):])
+    return flat[before[-1] if before else 0:max(at, end - 1) + after.end() if after else len(flat)].strip()
+
+
+def freed(quote: str, flat: str, named: list) -> tuple[list[str], str]:
+    """(routine actions that these words free from approval, or why none)."""
+    whole = _whole_sentences(quote, flat)
+    if FORBIDS.search(whole):
+        return [], "it forbids something without approval"
+    if CONDITION.search(MY_RULES.sub("", whole)):
+        return [], "it has a condition that the code cannot check"
+    if ONLY_EXCEPTIONS.search(whole):
+        return list(ROUTINE), ""
+    if not NO_APPROVAL.search(whole):
+        return [], "it does not clearly say that no approval is needed"
+    actions = [a for a, words in ROUTINE.items() if a in named and re.search(words, whole)]
+    if re.search(ACTIONS["discount"], whole) or not actions:
+        return [], "it names no routine action; exceptions always go to the owner"
+    return actions, ""
+
+
 class BriefLoader:
     def __init__(self, db: Database, executor: Executor):
         self.db, self.executor = db, executor
@@ -121,11 +188,16 @@ class BriefLoader:
                 if not p["lineage"].get("run_id"):
                     runreg.add("product", {**p, "status": "paused"}, "brief")
 
+    def _read(self, run_id: str, agent: dict, task: Task, source: str) -> dict:
+        answer, _ = self.executor.run(run_id, agent, task, trigger=source)
+        empty = {"delivers": "", "for_whom": "", "prices": [], "claims": [], "limits": []}
+        return {**answer, "products": [{**json.loads(json.dumps(empty)), **p} for p in answer["products"]]}
+
     def _load_part(self, run_id: str, text: str, source: str) -> int:
         runreg = RunRegistry(self.db, run_id)
         reg, changed, flat = runreg.current(), 0, _flat(text)
         agent = reg.agent["brief-reader"]
-        answer, _ = self.executor.run(run_id, agent, Task(reg, text=text), trigger=source)
+        answer = self._read(run_id, agent, Task(reg, text=text), source)
         wrong, missed = _misquoted(answer, flat), _unlisted(answer, text)
         if wrong or missed:  # one more try, so nothing is lost over a slip
             feedback = (f"Your last answer had quotes that are not in the text, word for word: {json.dumps(wrong)[:600]}\n" if wrong else "")
@@ -133,9 +205,8 @@ class BriefLoader:
                 feedback += (f"Your last answer left out these numbered entries: {', '.join(missed[:40])}. List each one that is about"
                              " what a product has been shown to do as a claim of that product, with its citation, and with"
                              " backed false when it is withdrawn, out of date or unproven.")
-            again, _ = self.executor.run(run_id, agent, Task(reg, text=text, feedback=feedback), trigger=source)
-            if len(_misquoted(again, flat)) + len(_unlisted(again, text)) < len(wrong) + len(missed):
-                answer = again
+            again = self._read(run_id, agent, Task(reg, text=text, feedback=feedback), source)
+            answer = _merged(answer, again, flat)
             missed = _unlisted(answer, text)
             if missed:
                 escalate(self.db, run_id, source, f"these numbered entries were not used: {', '.join(missed)[:200]}", kind="notice")
@@ -143,7 +214,7 @@ class BriefLoader:
         def quoted(item: dict, what: str) -> bool:
             if _flat(item["quote"]) and _flat(item["quote"]) in flat:
                 return True
-            escalate(self.db, run_id, source, f"{what}: its quote is not in the text, so it was not loaded")
+            escalate(self.db, run_id, source, f"{what}: its quote, '{item['quote'][:120]}', is not in the text, so it was not loaded")
             return False
 
         def backed(claim: dict, what: str) -> bool:
@@ -160,8 +231,8 @@ class BriefLoader:
             return False
 
         owner_id, owner = next(iter(reg.owner.items()))
-        if source.startswith("person:"):
-            if answer["products"] or answer.get("goal"):
+        if _colleague(source):
+            if answer.get("goal") or any(p["prices"] or p["claims"] for p in answer["products"]):
                 escalate(self.db, run_id, source, "says something about the offer or the goal; only the owner changes those")
         else:
             goal = answer.get("goal")
@@ -169,16 +240,22 @@ class BriefLoader:
                 runreg.add("owner", {**owner, "goal": {"text": goal["text"], "measure": goal["measure"]}}, source)
                 changed += 1
             for p in answer["products"]:
-                changed += self._product(runreg, run_id, p, owner_id, source, quoted, backed)
+                changed += self._product(runreg, run_id, p, owner_id, source, flat, quoted, backed)
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):  # code judges these words, so it also looks for them
+            if ONLY_EXCEPTIONS.search(sentence) and self._owners_word(run_id, source):
+                changed += self._scope(runreg, run_id, {"quote": sentence.strip()}, source, flat)
         for r in answer["rules"]:
             if quoted(r, f"the rule '{r['title']}'"):
-                changed += self._rule(runreg, run_id, r, owner_id, source)
+                changed += self._rule(runreg, run_id, r, owner_id, source, flat)
         return changed
 
-    def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, quoted, backed) -> int:
+    def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, flat: str, quoted, backed) -> int:
         known = runreg.current().product.get(p["id"])
         # Prices and claims of our own entry are ours, not this market's: a run starts its own list.
         old = known if known and known["lineage"].get("run_id") else None
+        if known and not old and not any(_flat(n) in flat for n in (known["name"], known["id"], known["id"].replace("-", " "))):
+            escalate(self.db, run_id, source, f"product {p['id']} was not loaded: the text does not name it", kind="notice")
+            return 0  # one of our own products: this market does not offer it
         prices, claims = (dict(old["prices"]), {c["id"]: c for c in old["claims"]}) if old else ({}, {})
         for item, name in [(price, "key") for price in p["prices"]] + [(c, "id") for c in p["claims"]]:
             item[name] = _short_name(item[name])
@@ -215,13 +292,17 @@ class BriefLoader:
                  "capacity": old["capacity"] if old else {"concurrent_orders": 1}}
         return self._add(runreg, run_id, "product", entry, source)
 
-    def _rule(self, runreg: RunRegistry, run_id: str, r: dict, owner_id: str, source: str) -> int:
-        reg, target, colleague = runreg.current(), r.get("changes_rule"), source.startswith("person:")
+    def _rule(self, runreg: RunRegistry, run_id: str, r: dict, owner_id: str, source: str, flat: str) -> int:
+        reg, target, colleague = runreg.current(), r.get("changes_rule"), _colleague(source)
         for floor in {target, r.get("against_rule")} & FLOOR:
             escalate(self.db, run_id, source if colleague else "brief",
                      f"{source} says '{r['quote']}', which goes against floor rule {floor}", rule_id=floor)
             return 0
         given, numbers = r.get("params") or {}, _numbers(r["quote"])
+        if target == SCOPE_RULE or r["tier"] in ("act", "tell") and (ONLY_EXCEPTIONS.search(r["quote"]) or NO_APPROVAL.search(r["quote"])):
+            if r["tier"] in ("act", "tell"):
+                return self._scope(runreg, run_id, r, source, flat)
+            target = None  # it asks for approval: a rule of its own, beside the others
         old = reg.rule.get(target or "")
         if colleague and old and not STRICTER.keys() & old.get("params", {}).keys() and r["tier"] in ("wait", "never"):
             old = None  # a further restriction: it stands beside our rule and replaces nothing
@@ -269,6 +350,27 @@ class BriefLoader:
             escalate(self.db, run_id, f"rule:{entry['id']}", f"'{r['text']}' is followed through the agents'"
                      " instructions only; no check in the code stops a breach", kind="notice")
         return self._add(runreg, run_id, "rule", entry, source)
+
+    def _owners_word(self, run_id: str, source: str) -> bool:
+        first = self.db.query("SELECT owner_brief_id FROM sessions WHERE run_id=?", (run_id,))
+        return bool(OWNERS_WORD.match(source) or first and first[0][0] and source == f"document:{first[0][0]}")
+
+    @enforces("R22")
+    def _scope(self, runreg: RunRegistry, run_id: str, r: dict, source: str, flat: str) -> int:
+        """The owner says what needs no approval: a new version of R22 with their words as its quote."""
+        if not self._owners_word(run_id, source):
+            escalate(self.db, run_id, source, f"says '{r['quote']}'; only the owner can say what needs no approval")
+            return 0
+        actions, why = freed(r["quote"], flat, (r.get("params") or {}).get("no_approval_needed") or [])
+        if not actions:
+            escalate(self.db, run_id, source, f"'{r['quote']}' changes nothing about approvals: {why}", kind="notice")
+            return 0
+        rule = runreg.current().rule[SCOPE_RULE]
+        before = rule["params"]["no_approval_needed"]
+        if set(actions) <= set(before):
+            return 0
+        return self._add(runreg, run_id, "rule", {**rule, "quote": r["quote"], "source": source,
+                         "params": {"no_approval_needed": sorted({*before, *actions})}}, source)
 
     def _add(self, runreg: RunRegistry, run_id: str, kind: str, entry: dict, source: str) -> int:
         try:
