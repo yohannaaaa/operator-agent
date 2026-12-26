@@ -52,4 +52,7 @@ properties:
     description: "Our field -> {our value: their value}, for values that their tool does not know under our name."
     type: object
     additionalProperties: {type: object}
+  evidence:
+    description: "How a binding made in a run was found (shape or model), and what was seen when it was checked."
+    type: object
   lineage: {type: object}

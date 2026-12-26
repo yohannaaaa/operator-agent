@@ -55,6 +55,14 @@ OUTPUTS = {
                   _when("next", "hand_to_owner", reason=FILLED),
                   _when("next", "no_reply", reason=FILLED)]},
     "verdict": _object(["verdict"], verdict={"enum": ["yes", "no", "unclear"]}, quote=_TEXT),
+    "plan": _object(["assignments", "reason"], assignments={"type": "array", "items": _object(
+        ["task", "decision"], task=_TEXT, decision={"enum": ["now", "hold"]}, reason={"type": ["string", "null"]})}, reason=_TEXT,
+        forecasts={"type": "array", "items": _object(["kind", "replies", "calls"], kind={"enum": ["first", "follow_up"]},
+                                                     replies={"type": "number"}, calls={"type": "number"})}),
+    "bindings": _object(["bindings"], bindings={"type": "array", "items": {**_object(
+        ["id", "tool"], id=_TEXT, tool=_TEXT, args={"type": "object"}, key_arg={"type": ["string", "null"]}, items={"type": ["string", "null"]},
+        where={"type": ["object", "null"]}, patterns={"type": ["object", "null"]}, result={"type": ["object", "null"]},
+        values={"type": ["object", "null"]}, values_in={"type": ["object", "null"]}), "additionalProperties": True}}),
     "question": _object(["done"], done={"type": "boolean"}, topic=_TEXT, question=_TEXT),
     "business_changes": _object(
         ["products", "rules"],

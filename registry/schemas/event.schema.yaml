@@ -11,4 +11,7 @@ properties:
     type: object
     required: [body]
     additionalProperties: {type: string}
+  evidence:
+    description: "How a binding made in a run was found (shape or model), and what was seen when it was checked."
+    type: object
   lineage: {type: object}

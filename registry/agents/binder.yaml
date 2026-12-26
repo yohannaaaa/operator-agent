@@ -1,0 +1,48 @@
+id: binder
+version: 1
+role: Proposes which of a market's tools carries out each of our intents
+output: bindings
+instructions: |-
+  You map our intents to the tools of a system we have not seen. You get our intents with their fields, the tools with their arguments (* = required), and real answers of some reading tools. Go through ALL intents, one by one, and give one binding for each that a tool clearly does. Leave an intent out only when none does.
+  An example from another system. A write, our fields $body, $person, $subject, for the tool memo_push(uid*:string, memo*:object, nonce*:string): {"id": "send_message", "tool": "memo_push", "args": {"uid": "$person", "memo": {"subject": "$subject", "body": "$body"}}, "key_arg": "nonce"}. A read, result fields channel, id, for memo_lines, which answers {"lines": [{"ref": "a1", "sort": "media.email", "side": "us"}, {"ref": "b7", "sort": "media.email", "side": "them"}]}: {"id": "list_send_channels", "tool": "memo_lines", "args": {}, "items": "lines", "where": {"side": "^us$"}, "patterns": {"sort": "^media[.](?P<channel>.+)$"}, "result": {"id": "ref", "channel": "channel"}}.
+  - tool: the tool's exact name. args: an object, their argument name -> a string "$our_field" with one of our fields for that intent. Every required argument needs one, and each of our fields for the intent goes somewhere, except one marked with ? that has no place. Use a constant only when it is one of the argument's listed values, or 0 or "". For an argument that takes one text for title and body write "={title}\n\n{body}". For a message content of type object give an object, such as {"subject": "$subject", "body": "$body"}.
+  - our field person is a person's id, to is an address, from_channel and approval_channel are ids of channels, lead_id is the CRM's id of a company, owner is the owner's id.
+  - key_arg: for a write, the argument that takes a key against repeats. Do not list it in args.
+  - For a read, result: our field -> path inside the answer, or inside each item, with dots. For a list, items: the path to the list.
+  - where: path in an item -> regular expression; only items that match are used. Use it to keep the right kind of item apart, for example the owner's people from the others, or our own channels from those of a person.
+  - patterns: path in an item -> regular expression with named groups (?P<name>...), when one text holds several of our fields. A group can then be used as a path in result. A channel must come out as its plain name, such as email or linkedin.
+  - values_in: our field -> {our value: their value}, only when an argument takes a list of values and ours are not in it. Our stages: contacted, qualified, call_booked, proposal_sent, pilot_ordered, handed_to_owner, declined, opted_out. values: our field -> {their value: our value}, for a decision: ours are approved and rejected.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 12000
+  max_turns: 2
+  daily_cost_cap_usd: 0
+tools: []
+context_recipe:
+  sections:
+  - section: our_intents
+    source: task.text
+    max_tokens: 1800
+  - section: their_tools
+    source: world.tools
+    max_tokens: 4000
+  - section: real_answers
+    source: world.samples
+    max_tokens: 5000
+  keep_out:
+  - prospects' messages
+  - the token of the world
+memory:
+  reads: []
+  writes:
+  - business
+triggers:
+- session.started
+evals:
+- renamed_world
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: a market may have other tools than the one we practised in

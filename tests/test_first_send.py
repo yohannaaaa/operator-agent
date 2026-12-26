@@ -87,7 +87,7 @@ def test_first_messages_are_not_used_up_while_sending_is_on_hold(practice):  # n
     binding = RunRegistry(db, "run-1").current().binding["send_message"]
     with db.tx() as con:
         con.execute("INSERT INTO send_checks VALUES ('run-1', ?, 'bad', 'an error', '{}', 'now')", (send_check.format_of(binding),))
-    assert until(lambda: "run-1" not in door.router._asking)
+    assert until(lambda: db.query("SELECT 1 FROM team_messages WHERE done=1") and "run-1" not in door.router._asking)
     door.deliver(seen_event("p-tick"))
     assert db.query("SELECT COUNT(*) FROM drafts")[0][0] == 0
     with db.tx() as con:

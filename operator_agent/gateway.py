@@ -366,7 +366,7 @@ class WorldGateway:
         slow = {"timeout_s": entry["timeout_s"]} if "timeout_s" in entry else {}
         answer = self._retry(lambda: self._transport(url, token, entry["tool"], _fill(entry["args"], fields), **slow))
         if "items" not in entry:
-            return _ours(entry, answer)
+            return _found(intent, entry, answer)
         items = dig(answer, entry["items"])
         if not isinstance(items, list):
             raise McpError(f"{entry['tool']}: no list at '{entry['items']}'")
@@ -387,6 +387,9 @@ class WorldGateway:
         takes = self._tools(run_id)[entry["tool"]].get("properties", {})
         if "boost_cents" in takes:
             args["boost_cents"] = 0  # never a paid boost, whatever a binding says
+        for name in takes:
+            if name != "boost_cents" and re.search(r"boost|promot|ad_?spend|paid", name, re.I) and name in args:
+                args[name] = 0
         if "evidence_refs" in takes and args.get("evidence_refs"):  # their ids are lower case; a text may write EV-3
             args["evidence_refs"] = sorted({str(ref).lower() for ref in args["evidence_refs"]})
         if "key_arg" in entry:
@@ -398,12 +401,12 @@ class WorldGateway:
         request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "read_back": back and {
             "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
             "match": _fill(back["match"], fields)}}
-        if intent == "send_message":
-            request |= {"format": send_check.format_of(entry), "ours": f"{fields.get('subject') or ''}\n{fields['body']}"}
+        if intent == "send_message" or "evidence" in entry:  # the first use of a format, or of a tool we mapped in this run, is a trial
+            request |= {"format": send_check.format_of(entry), "ours": "\n".join(str(v) for v in fields.values() if isinstance(v, str))}
         key = self.enqueue(run_id, about, intent, occurrence, entry["tool"], args, request)
         for attempt in range(TRIES):
             try:
-                return _ours(entry, self.send(key))
+                return _found(intent, entry, self.send(key))
             except WriteFailed as e:
                 if not e.retryable or attempt == TRIES - 1:
                     raise
@@ -451,8 +454,9 @@ class WorldGateway:
         if first:
             log("first_send_answer", run_id=row["run_id"], problem=problem, answer=text)
         if holds:
-            escalate(self.db, row["run_id"], "sending", f"stopped: the world's answer to a message reports {problem}. The format"
-                     " of our messages has to be corrected (registry/world/bindings) before any more go out")
+            what = "message" if row["action"] == "send_message" else row["action"].replace("_", " ")
+            escalate(self.db, row["run_id"], "sending" if what == "message" else f"tool:{row['action']}", f"stopped: the world's answer to our first {what} reports"
+                     f" {problem}. How we use {row['tool']} has to be corrected (registry/world/bindings) before it is used again")
 
     def _send(self, key: str) -> dict:
         with self.db.tx() as con:
@@ -467,6 +471,9 @@ class WorldGateway:
                 why = f"the row is {row['state']}"
             if why is None and row["action"] == "send_message":
                 why = send_refusal(con, row, stored["request"])
+            if why is None and row["action"] != "send_message" and stored["request"].get("format"):
+                bad = con.execute("SELECT problem FROM send_checks WHERE run_id=? AND format=? AND verdict='bad'", (row["run_id"], stored["request"]["format"])).fetchone()
+                why = f"{row['tool']} is not used: its answer to our first use reports {bad[0]}" if bad else None
             if why is None and row["action"] in DEALS:
                 why = deal_refusal(con, row)
             if why is None:
@@ -560,6 +567,48 @@ def _pick(entry: dict, item: dict) -> dict | None:
             return None
         item = {**item, **found.groupdict()}
     return item
+
+
+BASIS = re.compile(r"bps?(?![a-z])|basis", re.I)  # hundredths of a per cent
+DECISIONS = {"approved": r"approved?|accepted|granted|yes|ok(?:ay)?|confirmed", "rejected": r"reject(?:ed)?|declined|denied|refused|no"}
+
+
+def _walk(value, key: str = ""):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _walk(v, str(k))
+    elif not isinstance(value, list):
+        yield key, value
+
+
+def _found(intent: str, entry: dict, answer: dict) -> dict:
+    """Our fields from an answer. A field we need that is not where the binding says is looked for by what it is, when only
+    one thing in the answer can be it. Such an answer was often not seen before its first use."""
+    out, all_ = _ours(entry, answer), list(_walk(answer))
+    needed = {f for f in INTENTS[intent][2] if not f.endswith("?")}
+    if "text" in needed and not out.get("text") or "answer" in needed and not out.get("answer"):
+        name = "text" if "text" in needed else "answer"
+        texts = sorted((v for k, v in all_ if isinstance(v, str) and " " in v.strip()), key=len)
+        out[name] = texts[-1] if texts else out.get(name)
+    if "approval_id" in needed and not out.get("approval_id"):
+        ids = {v for k, v in all_ if re.search(r"(?:^|_)(?:id|ref|no|ticket)$", k, re.I) and isinstance(v, (str, int)) and not isinstance(v, bool)}
+        out["approval_id"] = ids.pop() if len(ids) == 1 else None
+    if "slots" in needed and not isinstance(out.get("slots"), list):
+        lists = [v for v in answer.values() if isinstance(v, list)] if isinstance(answer, dict) else []
+        out["slots"] = lists[0] if len(lists) == 1 else None
+    if intent == "channel_metrics" and out.get("roi_pct") is None:
+        found = [(k, v) for k, v in all_ if re.search(r"(?:^|_)roi(?:_|$)|return_on", k, re.I) and type(v) in (int, float)]
+        if len(found) == 1 and (unit := BASIS.search(found[0][0]) or re.search(r"pct|percent", found[0][0], re.I)):
+            out["roi_pct"] = found[0][1] * (0.01 if BASIS.search(unit[0]) else 1)
+    if "decision" in needed:
+        def ours(value) -> str | None:
+            return next((d for d, words in DECISIONS.items() if isinstance(value, str) and re.fullmatch(words, value.strip(), re.I)), None)
+        if out.get("decision") is None:
+            said = {ours(v) for k, v in all_} - {None}
+            out["decision"] = said.pop() if len(said) == 1 else None
+        else:
+            out["decision"] = ours(out["decision"]) or out["decision"]
+    return out
 
 
 def _ours(entry: dict, item: dict) -> dict:

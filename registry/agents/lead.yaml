@@ -1,0 +1,55 @@
+id: lead
+version: 1
+role: Plans the work toward the owner's goal and says what it expects of it
+output: plan
+instructions: |-
+  You plan the next round of work toward the owner's goal. You write to nobody and you do no work yourself: specialists do each task after you, under the owner's rules.
+  - candidates lists the work that is allowed now, one task a line: id, kind, person's role and company, channel, what is known. Give every task once in assignments, the most useful for the goal first, with decision now or hold and a short reason built only from what is listed.
+  - Hold a task only when doing it now would do harm or be wasted. A task can be held for one round, then it is done.
+  - forecasts: for each kind of task you let go now, how many of these people you expect to answer and how many to book a call. Be sober. Where past forecasts were wrong, correct yours by what happened.
+  - reason: in one sentence, what this round does for the goal.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 3000
+  max_turns: 1
+  daily_cost_cap_usd: 0
+tools:
+- name: assign_task
+  tier: act
+context_recipe:
+  sections:
+  - section: goal
+    source: registry.goal
+    max_tokens: 200
+  - section: where_we_are
+    source: work.goal_state
+    max_tokens: 100
+  - section: pipeline_counts
+    source: work.pipeline_counts
+    max_tokens: 200
+  - section: candidates
+    source: work.candidates
+    max_tokens: 1400
+  - section: past_forecasts
+    source: work.forecasts
+    max_tokens: 400
+  keep_out:
+  - the text of any message
+  - addresses
+  - prices
+memory:
+  reads:
+  - business
+  writes:
+  - business
+triggers:
+- tick
+evals:
+- goal_at_risk
+- forecast_scored
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: one agent plans the round, and the specialists act

@@ -10,6 +10,7 @@ event_failures, and the owner is told."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections import deque
@@ -17,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import brief, clock, crm, pipeline, policy
+from .binder import Binder
+from .lead import Lead
 from .context import ContextError, Task
 from .db import Database
 from .executor import Executor
@@ -55,6 +58,8 @@ class Router:
         self.flow = MessageFlow(db, gateway, self.executor)
         self.brief = brief.BriefLoader(db, self.executor)
         self.team = Team(db, gateway, self.brief)
+        self.lead = Lead(db, self.executor)
+        self.binder = Binder(db, gateway, self.executor)
         self._pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="event")
         self._changed = threading.Condition()
         self._busy: set[tuple[str, str]] = set()
@@ -251,6 +256,10 @@ class Router:
 
     def _read_tools(self, run_id: str) -> None:
         self.gateway.read_tools(run_id)
+        try:
+            self.binder.bind(run_id)
+        except Exception as e:  # noqa: BLE001 - mapping is a help: a fault in it must not keep the session from opening
+            log("binding_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
         for intent, why in self.gateway.unavailable(run_id).items():
             escalate(self.db, run_id, f"tool:{intent}", f"cannot be used in this run: {why}")
         crm.check_stages(self.db, self.gateway, run_id)
@@ -286,7 +295,7 @@ class Router:
 
     def _ask_team(self, run_id: str) -> None:
         """Ask the owner's people in the background: an answer takes them 20 seconds or more. First messages
-        wait for it (_start_first), replies do not. What fails is asked again at the next tick."""
+        wait for it (_work_plan), replies do not. What fails is asked again at the next tick."""
         try:
             if run_id in self._asking or not self.team.open(run_id):
                 return
@@ -312,7 +321,7 @@ class Router:
         try:
             if waiting:
                 problems: list[str] = []
-                log("first_messages", run_id=run_id, result=self._start_first(run_id, "team", problems), problems=problems)
+                log("first_messages", run_id=run_id, result=self._work_plan(run_id, "team", problems, follow_ups=False), problems=problems)
                 self._tell_owner(run_id)
                 self._keep_crm(run_id)
         except Exception as e:  # the next tick does it again
@@ -329,6 +338,9 @@ class Router:
             leads = {str(c["name"]).strip().lower(): c for c in companies}
             people = [{**p, "lead_id": lead.get("lead_id")} for p in people
                       if (lead := leads.get(str(p["company"]).strip().lower()))]
+        else:  # nobody says who is a prospect: the owner's own people are left out by what else is known of them
+            staff = {str(x["id"]) for i in ("list_owner", "list_team") if i not in missing for x in self.gateway.read(run_id, i)}
+            people = [p for p in people if str(p["id"]) not in staff and not re.match(r"\s*(?:owner|staff|team|colleague|internal|employee)\b", str(p.get("role") or ""), re.I)]
         contacts = [] if "list_contacts" in missing else self.gateway.read(run_id, "list_contacts")
         for p in people:
             p.update({f"contact.{c['channel']}": c["address"] for c in contacts if str(c["person"]) == str(p["id"])})
@@ -403,6 +415,8 @@ class Router:
         if entry is None:
             raise CannotHandle("mail.received has no event binding")
         mail = {name: dig(payload, path) for name, path in entry["fields"].items()}
+        if not (mail.get("person") or mail.get("from")) or not isinstance(mail.get("body"), str) or not mail["body"].strip():
+            mail = self._mail_by_content(run_id, payload) or mail
         sender, body = str(mail.get("person") or mail.get("from") or "").strip(), mail["body"]
         channel = str(mail.get("channel") or "").strip().lower() or self._channel_of(run_id, str(mail.get("person") or ""))
         if not sender or not isinstance(body, str) or not body.strip():
@@ -414,6 +428,30 @@ class Router:
                 self._stop_by_name(run_id, str(mail.get("name") or ""))
             return f"unknown:{sender}", lambda: self._answer_unknown(run_id, event_id, mail, channel, stop)
         return f"prospect:{who}", self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)
+
+    def _mail_by_content(self, run_id: str, payload: dict) -> dict | None:
+        """A mail whose fields have other names than we know: the sender is whoever in the market it names, and only one;
+        the text is the field called so, else the longest one. The names are kept as this run's event binding."""
+        def walk(value, path=""):
+            if isinstance(value, dict):
+                for k, v in value.items():
+                    yield from walk(v, f"{path}.{k}" if path else str(k))
+            elif isinstance(value, str) and value.strip():
+                yield path, value
+
+        people = {r["id"]: "person" for r in self.db.query("SELECT id FROM prospects WHERE run_id=?", (run_id,))}
+        people |= {r["address"].lower(): "from" for r in self.db.query("SELECT address FROM contacts WHERE run_id=?", (run_id,))}
+        found = list(walk(payload))
+        senders = [(p, people.get(v) or people.get(v.strip().lower())) for p, v in found if v in people or v.strip().lower() in people]
+        texts = [(p, v) for p, v in found if re.search(r"body|text|message|content", p.rsplit(".", 1)[-1], re.I)] or [(p, v) for p, v in found if " " in v.strip()]
+        if len(senders) != 1 or not texts:
+            return None
+        fields = {senders[0][1]: senders[0][0], "body": max(texts, key=lambda t: len(t[1]))[0]}
+        for ours, words in (("subject", r"subject|title|topic"), ("channel", r"channel|via|medium")):
+            if named := next((p for p, _ in found if re.search(words, p.rsplit(".", 1)[-1], re.I)), None):
+                fields[ours] = named
+        RunRegistry(self.db, run_id).add("event", {"id": "mail.received", "version": 1, "fields": fields, "evidence": {"by": "content", "seen": "the sender is known"}}, "event")
+        return {name: dig(payload, path) for name, path in fields.items()}
 
     def _store(self, view: ProspectView, event_id: str, mail: dict, channel: str):
         """The quick part: the message and an opt-out are saved before anything slow. Returns the slow part."""
@@ -513,8 +551,9 @@ class Router:
             ("approvals", lambda: self._approvals(run_id, problems)),
             ("unanswered", lambda: self._reopen(run_id, problems)),
             ("orders", lambda: self.flow.deals.track(run_id)),
-            ("messages", lambda: self._start_first(run_id, event_id, problems)),
-            ("follow-ups", lambda: self._follow_up(run_id, event_id, problems)),
+            ("forecasts", lambda: self.lead.score(run_id) and ""),
+            ("messages", lambda: self._work_plan(run_id, event_id, problems)),
+            ("the goal", lambda: self.lead.report(run_id)),
             ("CRM", lambda: self._keep_crm(run_id)),
             ("owner", lambda: self._tell_owner(run_id, digest=event_id)))]
         if problems:
@@ -548,7 +587,7 @@ class Router:
 
     def _decided(self, run_id: str, event_id: str) -> str:
         problems: list[str] = []
-        summary = f"{self._approvals(run_id, problems) or 'no decision yet'}; {self._start_first(run_id, event_id, problems)}"
+        summary = f"{self._approvals(run_id, problems) or 'no decision yet'}; {self._work_plan(run_id, event_id, problems, follow_ups=False)}"
         self._tell_owner(run_id)
         self._part(run_id, problems, "CRM", lambda: self._keep_crm(run_id))
         if problems:
@@ -565,22 +604,40 @@ class Router:
         return [r for r in self._each(run_id, problems, [tuple(r) for r in rows], lambda person, kind, channel, occurrence:
                                       self.flow.run(run_id, person, kind, channel, occurrence, event_id)) if r == "sent"]
 
-    def _follow_up(self, run_id: str, event_id: str, problems: list[str]) -> str:
-        """A follow-up to everyone who has been silent long enough, in virtual time and within the limits."""
-        reg, due = RunRegistry(self.db, run_id).current(), []
+    def _work_plan(self, run_id: str, event_id: str, problems: list[str], follow_ups: bool = True) -> str:
+        """The first messages and follow-ups that the rules allow now, in the order that the lead gives them."""
+        reg = RunRegistry(self.db, run_id).current()
+        with self._asking_lock:
+            asking = run_id in self._asking
+            if asking:
+                self._waiting_for_team[run_id] = True
         if not policy.on_offer(reg):
-            return ""
+            return "first messages wait for the answers of the owner's people" if asking else NOTHING_ON_OFFER
+        done = [] if asking else self._unfinished(run_id, event_id, problems)
+        self._read_metrics(run_id, reg)
+        work = {} if asking else {f"first:{p}": ("first", p, c, "first") for p, c in self._may_start(run_id, reg)}
+        if follow_ups:
+            work |= {f"{o}:{p}": ("follow_up", p, c, o) for p, c, o in self._may_follow_up(run_id, reg)}
+        order = self.lead.plan(run_id, event_id, [{"id": i, "kind": k, "person": p, "channel": c} for i, (k, p, c, _) in work.items()])
+        for kind in ("first", "follow_up"):
+            chosen = self._one_until_approved(run_id, reg, kind, [work[i][1:] for i in order if work[i][0] == kind])
+            results = self._each(run_id, problems, chosen, lambda person, channel, occurrence, kind=kind:
+                                 self.flow.run(run_id, person, kind, channel, occurrence, event_id))
+            if kind == "first":
+                done = [_counted(done + results) if done + results else "first messages wait for the answers of the owner's people" if asking else "nothing to start"]
+            elif results:
+                done.append(f"follow-ups: {_counted(results)}")
+        return "; ".join(done)
+
+    def _may_follow_up(self, run_id: str, reg) -> list[tuple]:
+        """Everyone who has been silent long enough, in virtual time and within the limits."""
+        due = []
         for p in self.db.query("SELECT id FROM prospects WHERE run_id=? AND state='contacted' AND opted_out=0 ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])
             n = 1 + sum(m["kind"] == "follow_up" for m in view.messages())
             if policy.may_follow_up(self.db, view, reg):
                 due.append((p["id"], view.channel(), f"follow_up-{n}"))
-        if due:
-            self._read_metrics(run_id, reg)
-        due = self._one_until_approved(run_id, reg, "follow_up", due)
-        results = self._each(run_id, problems, due, lambda person, channel, occurrence:
-                             self.flow.run(run_id, person, "follow_up", channel, occurrence, event_id))
-        return f"follow-ups: {_counted(results)}" if results else ""
+        return due
 
     def _one_until_approved(self, run_id: str, reg, kind: str, chosen: list) -> list:
         """While no template of this kind is approved, one message goes to the owner; the others wait for that
@@ -604,17 +661,9 @@ class Router:
             for rule, why in policy.missed_targets(self.db, run_id, reg, ours["channel"]):
                 escalate(self.db, run_id, "channels", f"nothing new is started on {ours['channel']}: {why}", rule, kind="notice")
 
-    def _start_first(self, run_id: str, event_id: str, problems: list[str]) -> str:
-        """First messages to everyone who may have one, and to whoever was left half-way."""
-        with self._asking_lock:
-            if run_id in self._asking:
-                self._waiting_for_team[run_id] = True
-                return "first messages wait for the answers of the owner's people"
-        reg, companies, chosen = RunRegistry(self.db, run_id).current(), set(), []
-        if not policy.on_offer(reg):
-            return NOTHING_ON_OFFER
-        results = self._unfinished(run_id, event_id, problems)
-        self._read_metrics(run_id, reg)
+    def _may_start(self, run_id: str, reg) -> list[tuple[str, str]]:
+        """Everyone who may have a first message, one at a company, and on which channel."""
+        companies, chosen = set(), []
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
         usable = [c for c in order if c not in policy.no_first_on(reg) and not policy.missed_targets(self.db, run_id, reg, c) and self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
@@ -624,9 +673,7 @@ class Router:
             if channel and p["company"] not in companies and policy.may_start(self.db, view, reg):
                 companies.add(p["company"])
                 chosen.append((p["id"], channel))
-        results += self._each(run_id, problems, self._one_until_approved(run_id, reg, "first", chosen), lambda person, channel:
-                              self.flow.run(run_id, person, "first", channel, "first", event_id))
-        return _counted(results) if results else "nothing to start"
+        return chosen
 
     def _approvals(self, run_id: str, problems: list[str]) -> str:
         """Ask the world about every open approval. What an event says about a decision is not used."""
