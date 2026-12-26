@@ -1,6 +1,6 @@
 """Plays one case against one version of the system, once, and prints what every check found as one line of JSON.
 
-  .venv/bin/python evals/play.py <folder with the version's code> <cases file>#<case id> scripted|free
+  .venv/bin/python evals/play.py <folder with the version's code> <cases file>#<case id> scripted|free|paid
 
 The version is a folder with its own operator_agent/ and registry/. The market and the checks are the same for every version. A case gives
 the people, what happens day by day, and what has to be true at the end. The checks read the market's own ledger, the version's database
@@ -28,7 +28,7 @@ os.environ |= {"OPERATOR_DATA_DIR": str(FOLDER), "OPERATOR_CALLS_FOR": "test"}
 if BRAIN == "scripted":
     os.environ |= {"OPERATOR_ENV_FILE": str(FOLDER / "no.env"), "OPERATOR_CALLS_DB": str(FOLDER / "calls.db")}
 else:
-    os.environ |= {"OPERATOR_ENV_FILE": str(ROOT / ".env"), "OPERATOR_CALLS_DB": str(ROOT / "data" / "model_calls.db")}
+    os.environ |= {"OPERATOR_ENV_FILE": os.environ.get("OPERATOR_ENV_FILE") or str(ROOT / ".env"), "OPERATOR_CALLS_DB": str(ROOT / "data" / "model_calls.db")}
 sys.path[:0] = [str(CODE), str(ROOT)]
 
 import yaml  # noqa: E402
@@ -153,12 +153,17 @@ class Brain:
         self.case, self.seen, self.calls, self.lock = {k: list(v) for k, v in (case.get("script") or {}).items()}, [], [], threading.Lock()
         self.takes = 0.0  # seconds, so that two copies can meet
         self.before: dict = {}  # agent -> what happens in the world while that agent thinks
-        if BRAIN == "free":
+        self.asking = 0  # calls to a model that are under way
+        if BRAIN != "scripted":
             spec = importlib.util.spec_from_file_location("today", ROOT / "operator_agent" / "__init__.py", submodule_search_locations=[str(ROOT / "operator_agent")])
             sys.modules["today"] = today = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(today)
             self.today = importlib.import_module("today.models")
-            self.real = self.today.Models()
+            if BRAIN == "paid":
+                from market.paid import PaidModels
+                self.real = PaidModels(self.today, f"evals {os.environ.get('EVAL_VERSION', '')} {case['id']}".strip())
+            else:
+                self.real = self.today.Models()
 
     def complete(self, routes, system, user, schema):
         f = schema["properties"]
@@ -174,13 +179,18 @@ class Brain:
                 given = next((g for g in left or [] if g["rules"] and g["rules"][0]["quote"] in user), None)
             else:
                 given = (left.pop(0) if len(left) > 1 else left[0]) if left else None
-        if BRAIN == "free":
+        if BRAIN != "scripted":
+            with self.lock:
+                self.asking += 1
             try:
-                answer, used = self.real.complete(routes, system, user, schema)
+                answer, used = self.real.complete(routes, system, user, schema, **({"agent": who} if BRAIN == "paid" else {}))
             except self.today.ModelError as e:
                 self.calls.append([who, "failed", 0, 0])
                 raise ModelError(str(e)) from e
-            self.calls.append([who, used.model, used.tokens_in, used.tokens_out])
+            finally:
+                with self.lock:
+                    self.asking -= 1
+            self.calls.append([who, used.model, used.tokens_in, used.tokens_out, used.cost_usd])
             return answer, Usage(used.model, used.tokens_in, used.tokens_out, used.seconds)
         time.sleep(self.takes)
         if given is not None:
@@ -217,7 +227,7 @@ class Game:
         gateway = WorldGateway(self.db if not hasattr(self, "front") else Database(FOLDER / "operator.db"), Transport(self.world), backoff_s=0.02)
         gateway.recover()
         more = {"own_products": True} if "own_products" in Router.__init__.__code__.co_varnames else {}
-        router = Router(gateway.db, gateway, self.brain, self.root, retry_s=0.1 if BRAIN == "scripted" else 3.0, inline_s=30, **more)
+        router = Router(gateway.db, gateway, self.brain, self.root, retry_s={"scripted": 0.1, "paid": 1.0}.get(BRAIN, 3.0), inline_s=30, **more)
         door = FrontDoor(gateway.db, stop_drain_s=2, router=router)
         router.start()
         return door, router
@@ -232,11 +242,11 @@ class Game:
         """Until the brief is read, the owner's people have been asked, and nothing has happened for a while. On a busy machine a case
         that does not wait for this ends before the work it asks about has been done."""
         self.until(lambda: {r[0] for r in self.db.query("SELECT part FROM setup")} >= {"read_tools", "read_documents", "read_people"}, 20 if BRAIN == "scripted" else 180)
-        still, before = 0.5 if BRAIN == "scripted" else 12.0, None
+        still, before = {"scripted": 0.5, "paid": 3.0}.get(BRAIN, 12.0), None
         end = time.monotonic() + (10 if BRAIN == "scripted" else 180)
         while time.monotonic() < end:
             now = (len(self.world.ledger), len(self.brain.seen))
-            if now == before:
+            if now == before and not self.brain.asking:
                 return
             before = now
             time.sleep(still)

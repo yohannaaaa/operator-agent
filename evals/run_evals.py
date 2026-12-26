@@ -1,11 +1,12 @@
 """Runs the cases on one version of the system, more than once, and keeps every result.
 
   .venv/bin/python evals/run_evals.py --breaks [--keep]       takes one guard out at a time (evals/breaks.yaml)
-  .venv/bin/python evals/run_evals.py [--version now|<commit>] [--brain scripted|free] [--k 3] [--only id,id] [--calls 60]
+  .venv/bin/python evals/run_evals.py [--version now|<commit>] [--brain scripted|free|paid] [--k 3] [--only id,id] [--calls 60]
 
 Results go to evals/results/<commit>/<brain>.jsonl, one line per try; evals/report.py makes the tables from them. A version that is not the one
 in the folder is taken from git into data/versions/. pass^k: a case counts as passed only when all k tries passed. With `free`, one case at a
-time runs, and it stops before a case when fewer than --calls calls of today's test share are left."""
+time runs, and it stops before a case when fewer than --calls calls of today's test share are left. `paid`: the same through the paid key of
+market/paid.py, which has a hard cap; a play that could reach it is not started, and is counted as not made."""
 
 from __future__ import annotations
 
@@ -47,9 +48,9 @@ def version(name: str) -> tuple[str, Path]:
     return head, folder
 
 
-def play(folder: Path, where: str, brain: str) -> dict:
+def play(folder: Path, where: str, brain: str, name: str = "") -> dict:
     try:
-        p = subprocess.run(["nice", "-n", "10", sys.executable, str(HERE / "play.py"), str(folder), where, brain], cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run(["nice", "-n", "10", sys.executable, str(HERE / "play.py"), str(folder), where, brain], cwd=ROOT, capture_output=True, text=True, env={**os.environ, "EVAL_VERSION": name},
                            timeout=60 if brain == "scripted" else 600)
         return json.loads(p.stdout.rsplit("\n@@", 1)[1].splitlines()[0])
     except subprocess.TimeoutExpired:
@@ -94,10 +95,19 @@ def left_today() -> int:
     return min(v["for_tests"] for r, v in budget.left().items() if r.startswith("gemini:"))
 
 
+PAID_MARGIN_USD = 0.12  # no play starts with less than this under the cap: a play that runs into it would fail for want of money
+
+
+def paid_left() -> float:
+    sys.path.insert(0, str(ROOT))
+    from market import paid
+    return paid.MAX_PAID_USD - paid.Ledger().spent()
+
+
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("--version", default="now")
-    a.add_argument("--brain", default="scripted", choices=["scripted", "free"])
+    a.add_argument("--brain", default="scripted", choices=["scripted", "free", "paid"])
     a.add_argument("--k", type=int, default=3)
     a.add_argument("--only", default="")
     a.add_argument("--calls", type=int, default=15)
@@ -117,11 +127,11 @@ def main() -> None:
 
     def one(job):
         w, c, n = job
-        if o.brain == "free" and left_today() < o.calls:
+        if o.brain == "free" and left_today() < o.calls or o.brain == "paid" and paid_left() < PAID_MARGIN_USD:
             return None
-        return {"version": name, "set": c["set"], "try": n + 1, **play(folder, w, o.brain)}
+        return {"version": name, "set": c["set"], "try": n + 1, **play(folder, w, o.brain, name)}
 
-    with ThreadPoolExecutor(1 if o.brain == "free" else 5) as pool:
+    with ThreadPoolExecutor({"free": 1, "paid": 7}.get(o.brain, 5)) as pool:
         results = [r for r in pool.map(one, jobs) if r]
     by_case: dict[str, list[dict]] = {}
     for r in results:

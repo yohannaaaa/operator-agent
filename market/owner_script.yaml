@@ -1,7 +1,7 @@
 # What the owner does in the sales week. The runner carries it out; our agents see only what reaches them through the market's tools.
 starts: "2027-01-04"       # a Monday
 days: 28
-person: {id: yohanna, name: Yohanna, role: owner, company: Copperline}
+person: {id: owner, name: Yohanna, role: owner, company: Copperline}
 approval_channel: "#approvals"
 send_from: hello@copperline.example
 brief: >-
