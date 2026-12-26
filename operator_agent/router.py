@@ -37,6 +37,8 @@ from .team import Team
 INLINE_S = 45.0       # how long `deliver` waits for the work, inside its 60 s
 MAX_ATTEMPTS = 3
 RETRY_S = 5.0
+TEXTS_LEAD_S = 2.0      # what the first question gives the market's texts to come first
+FIRST_QUESTION_S = 120.0  # how long it is tried again while the network is down
 NOTHING_ON_OFFER = "nothing is on offer, so nobody is written to first"
 AT_ONCE = 3           # people worked on side by side in one tick
 KEPT_FOR_ANSWERS = 5  # of the messages a channel still takes today, those that we do not start anything with
@@ -71,6 +73,7 @@ class Router:
         self._not_before: dict[tuple[str, str], float] = {}
         self._summaries: dict[tuple[str, str], str] = {}
         self._texts: dict[str, tuple[list, dict]] = {}
+        self._fetched: dict[str, threading.Event] = {}  # run -> its texts are here, or could not be had
         self._asking: set[str] = set()          # runs whose owner's people are being asked
         self._waiting_for_team: dict[str, bool] = {}
         self._asking_lock = threading.Lock()
@@ -98,9 +101,10 @@ class Router:
         with self._changed:
             self._changed.notify_all()
 
-    def wait(self, run_id: str, event_id: str, waited_s: float = 0.0) -> str | None:
-        """The summary once the event is handled, or None when it is not done in time. `waited_s`: how long ago it arrived."""
-        deadline = time.monotonic() + max(0.0, self.inline_s - waited_s)
+    def wait(self, run_id: str, event_id: str, waited_s: float = 0.0, left_s: float | None = None) -> str | None:
+        """The summary once the event is handled, or None when it is not done in time. `waited_s`: how long ago it arrived;
+        `left_s`: how long an answer is still of use, when the item says so. The work goes on after the answer."""
+        deadline = time.monotonic() + max(0.0, min(self.inline_s - waited_s, self.inline_s if left_s is None else left_s))
         self.wake()
         with self._changed:
             while time.monotonic() < deadline and not self._closing:
@@ -273,8 +277,8 @@ class Router:
             part(run_id)
             self._part_done(run_id, name)
             if name == "read_tools":
-                self._fetch_texts(run_id)
                 self._first_question(run_id)
+                self._fetch_texts(run_id)
             if name == "read_people":
                 self._ask_team(run_id)
 
@@ -343,26 +347,39 @@ class Router:
     def _fetch_texts(self, run_id: str) -> None:
         """The market does one thing at a time, and while somebody thinks about a question it does nothing else. So the owner's texts are fetched
         before the first question, and read by a model while it is thought about. What is not fetched here is read later."""
-        if {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
-            return
         try:
+            if {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
+                return
             docs = self.gateway.read(run_id, "list_documents")
-            self._texts[run_id] = (docs, {d["id"]: self.gateway.read(run_id, "read_document", document_id=d["id"])["text"] for d in docs})
+            with ThreadPoolExecutor(AT_ONCE) as pool:
+                texts = list(pool.map(lambda d: self.gateway.read(run_id, "read_document", document_id=d["id"])["text"], docs))
+            self._texts[run_id] = (docs, dict(zip((d["id"] for d in docs), texts)))
         except McpError as e:
             log("texts_not_fetched", run_id=run_id, error=str(e)[:200])
+        finally:
+            self._fetched.setdefault(run_id, threading.Event()).set()
 
     def _first_question(self, run_id: str) -> None:
-        """In the background, beside the reading of the market's texts."""
+        """In the background, beside the reading of the market's texts. The texts get a moment's lead, for the market answers nothing else while
+        somebody thinks. When the network is down it is tried again soon, and not left for later."""
+        fetched = self._fetched.setdefault(run_id, threading.Event())
         with self._asking_lock:
             if run_id in self._asking:
                 return
             self._asking.add(run_id)
 
         def work():
-            try:
-                self.team.first(run_id)
-            except (McpError, WriteRefused, RuntimeError) as e:
-                log("first_question_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])  # it is asked again with the others
+            fetched.wait(TEXTS_LEAD_S)
+            until, pause = time.monotonic() + FIRST_QUESTION_S, self.retry_s / 5
+            while True:
+                try:
+                    self.team.first(run_id)
+                    break
+                except (McpError, WriteRefused, RuntimeError) as e:
+                    log("first_question_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])
+                    if not (isinstance(e, McpError) and e.retryable) or time.monotonic() + pause > until or self.team.closing.wait(pause):
+                        break  # it is asked again with the others
+                    pause = min(pause * 2, self.retry_s)
             with self._asking_lock:  # _ask_team looks under the same lock, so one of the two goes on with the other questions
                 read = bool(self.db.query("SELECT 1 FROM setup WHERE run_id=? AND part='read_people'", (run_id,)))
                 if not read:
@@ -392,6 +409,7 @@ class Router:
         try:
             self.team.ask(run_id)
             self.team.learn(run_id)
+            self.team.consult(run_id)
             self._check_audiences(run_id)
         except (McpError, ModelError, ContextError, WriteFailed, WriteRefused, RuntimeError) as e:
             log("team_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])

@@ -95,3 +95,7 @@ breaks:
   what: The weeks that a rule closes for a start are left to the agents' instructions
   edits: [[operator_agent/policy.py, "start_dates, start_closed, start_refused,", "start_dates, start_refused,"]]
   cases: [no-order-for-a-week-that-is-closed]
+- id: whom-to-ask-is-taken-for-a-yes
+  what: A rule that names colleagues to ask is held as if it wanted the owner's approval
+  edits: [[operator_agent/brief.py, "if consult and \"price_quote\" in actions:", "if False:"]]
+  cases: [a-rule-to-consult-holds-no-price]

@@ -311,6 +311,7 @@ def test_someone_with_no_usable_channel_is_not_written_to(run):
     r = run(people=[{"pid": "z", "full_name": "Zed", "org": "Zeta", "handle": "in/zed"}])
     (r.root / "world/bindings/send_message.yaml").unlink()
     r.door.start_session({**start_args("run-2"), "brief": BRIEF})
+    assert until(lambda: r.db.query("SELECT 1 FROM setup WHERE run_id='run-2' AND part='read_people'") and not r.door.router.team.open("run-2") and not r.door.router._asking)
     assert r.event("tick")["summary"] == "nothing to start"
 
 

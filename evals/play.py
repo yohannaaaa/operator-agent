@@ -351,6 +351,10 @@ class Game:
         got = [a for a in self.did("approval_asked") if re.search(want.get("has", ""), f"{a['subject']}\n{a['reason']}", re.I)]
         return self.count(len(got), want, "approval requests" + (f" with /{want['has']}/" if "has" in want else ""))
 
+    def check_asked(self, want):
+        got = [x for x in self.did("colleague_answered") if x["person"] == want["of"] and re.search(want.get("has", ""), x["question"], re.I)]
+        return self.count(len(got), want, f"questions to {want['of']}")
+
     def check_approval_subjects(self, want):
         """An approval is asked for under the CRM's id of the prospect it is about."""
         got = [x["subject"] for x in self.did("approval_asked")]

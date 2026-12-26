@@ -105,7 +105,7 @@ class FrontDoor:
             self.router.wake()
         return answer
 
-    def deliver(self, args: dict, transport_run_id: str | None = None, waited_s: float = 0.0) -> dict:
+    def deliver(self, args: dict, transport_run_id: str | None = None, waited_s: float = 0.0, left_s: float | None = None) -> dict:
         event_id, kind = args["event_id"], args["kind"]
         with self.db.tx() as con:
             session = _session(con, transport_run_id)
@@ -134,7 +134,7 @@ class FrontDoor:
             self.router.look_around(run_id)
         if answer is None:
             self.router.try_parked(run_id)
-            done = self.router.wait(run_id, event_id, waited_s)
+            done = self.router.wait(run_id, event_id, waited_s, left_s)
             waits = done and self._waits_for_owner(run_id, event_id)
             answer = {"event_id": event_id, "status": "deferred" if waits else "handled" if done else "accepted",
                       "summary": (f"{done}: {waits}"[:1500] if waits else done) or "stored and queued"}

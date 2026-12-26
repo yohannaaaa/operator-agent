@@ -28,12 +28,13 @@ from .mcp_client import McpClient, McpError
 DEFAULT_URL = "https://simhours.10academy.org/api/mcp/relay"
 POLLERS = 3
 REPLY_TRIES = 4
+REPLY_MARGIN_S = 4.0  # kept of an item's time for the way back and one new try; a reply takes about 0.6 s
 WORKERS = 24  # deliveries that wait for their answer at the same time: a burst from everybody in a market
 WARM = 6      # of these have their connection from the start; the others open one when they are needed
 
 
-def handle(front_door: FrontDoor, item: dict, waited_s: float = 0.0) -> tuple[dict | None, dict | None]:
-    """(output, error) for one inbox item."""
+def handle(front_door: FrontDoor, item: dict, waited_s: float = 0.0, left_s: float | None = None) -> tuple[dict | None, dict | None]:
+    """(output, error) for one inbox item. `left_s`: how long its reply is still of use; an item that lay waiting has less than a fresh one."""
     kind, tool, args = item.get("kind"), item.get("tool"), item.get("args") or {}
     if kind == "health":
         tool = "describe"
@@ -49,6 +50,8 @@ def handle(front_door: FrontDoor, item: dict, waited_s: float = 0.0) -> tuple[di
         # The path only: the message can quote the value, which may be a token.
         return None, {"code": "invalid_input", "message": f"{tool}: {e.validator} at {e.json_path}"}
     more = {"waited_s": waited_s} if tool == "deliver" and waited_s > 0.5 else {}
+    if tool == "deliver" and left_s is not None:
+        more["left_s"] = left_s - REPLY_MARGIN_S
     return getattr(front_door, tool)(args, transport_run_id=item.get("run_id"), **more), None
 
 
@@ -69,9 +72,14 @@ class Timing:
     def __init__(self, item: dict | None):
         self._start = self._last = time.monotonic()
         self.ms: dict[str, int] = {}
+        self._deadline = None
         deadline = (item or {}).get("deadline_ms")
         if type(deadline) in (int, float):
             self.ms["left_at_poll"] = round(deadline - time.time() * 1000)
+            self._deadline = self._start + self.ms["left_at_poll"] / 1000
+
+    def left_s(self) -> float | None:
+        return None if self._deadline is None else self._deadline - time.monotonic()
 
     def mark(self, step: str) -> None:
         now = time.monotonic()
@@ -147,7 +155,7 @@ class Relay:
         mid, tool = item.get("message_id"), item.get("tool")
         try:
             try:
-                output, error = handle(self.front_door, item, time.monotonic() - timing._start)
+                output, error = handle(self.front_door, item, time.monotonic() - timing._start, timing.left_s())
             except Exception as e:
                 log("tool_error", tool=tool, message_id=mid, error=f"{type(e).__name__}: {e}"[:200])
                 output, error = None, {"code": "internal_error"}

@@ -20,7 +20,7 @@ from .db import Database
 from .gateway import WorldGateway
 from .log import log
 from .models import ModelError
-from .people import staff
+from .people import named_in, staff
 from .pipeline import unanswered
 from .registry import RunRegistry
 
@@ -28,6 +28,7 @@ MAX_QUESTION = 200   # characters
 MAX_WORDS = 28
 MOST_PER_PERSON = 6  # when the entry does not say
 PATIENCE_S = 60      # how long one question lets the people who wait for an answer go first
+CONSULT_QUESTION = "We are told to ask you before we quote. Which rules of yours must a quote or an order keep to?"
 SAME = 0.6           # share of the telling words that two questions have in common
 
 
@@ -86,7 +87,7 @@ class Team:
 
     def open(self, run_id: str) -> bool:
         """Is there a question to ask, or an answer not yet turned into rules?"""
-        return bool(self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND done=0", (run_id,)) or self._people(run_id))
+        return bool(self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND done=0", (run_id,)) or self._people(run_id) or self._to_consult(run_id))
 
     def ask(self, run_id: str) -> None:
         entry = self._entry(run_id)
@@ -103,6 +104,22 @@ class Team:
             if self._asked(run_id, str(p["id"])):
                 return
             self._put(self._next(run_id, entry, p, []))
+
+    def _to_consult(self, run_id: str) -> list[str]:
+        """A rule may say whom to ask before we quote or sell. Of the people it names: those who have told us no rule of theirs and were not asked for one."""
+        rules = RunRegistry(self.db, run_id).current().rule.values()
+        texts = [r["quote"] for r in rules if r.get("params", {}).get("consult")]
+        if not texts or {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
+            return []
+        told = {r.get("source", "").partition(":")[2] for r in rules} | {q["person"] for q in self._asked(run_id) if q["topic"] == "consult" and q["answer"] is not None}
+        return [p for p in named_in(" ".join(texts), staff(self.db, self.gateway, run_id))[0] if p not in told]
+
+    def consult(self, run_id: str) -> None:
+        """Each of them is asked once, in general: what a customer wrote is not passed on."""
+        for person in self._to_consult(run_id):
+            self._customers_first(run_id)
+            self._put({"run_id": run_id, "id": f"consult:{person}", "person": person, "n": len(self._asked(run_id, person)), "topic": "consult", "question": CONSULT_QUESTION, "built_by": "entry"})
+        self.learn(run_id)
 
     def _put(self, question: dict) -> None:
         """Ask it, and keep the question before and the answer after."""

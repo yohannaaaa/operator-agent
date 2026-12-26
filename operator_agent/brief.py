@@ -496,6 +496,9 @@ class BriefLoader:
             if wants_asking and not any("start_date" in x.get("params", {}).get("actions", []) for x in runreg.current().rule.values()):
                 changed += self._rule(runreg, run_id, {"title": "Start dates are checked first", "text": sentence.strip(), "tier": "wait",
                                                        "quote": sentence.strip()}, owner_id, source, flat)
+            if (weeks := starts.allowed_weeks(sentence)) and not any(weeks.items() <= x.get("params", {}).get("start_weeks", {}).items() for x in runreg.current().rule.values()):
+                changed += self._rule(runreg, run_id, {"title": "Weeks for a start", "text": sentence.strip(), "tier": "never",
+                                                       "quote": sentence.strip()}, owner_id, source, flat)
             if channel_target(sentence) and not any("channel_target" in x.get("params", {}) for x in runreg.current().rule.values()):
                 changed += self._rule(runreg, run_id, {"title": "What a channel must earn", "text": sentence.strip(), "tier": "never",
                                                        "quote": sentence.strip()}, owner_id, source, flat)
@@ -601,7 +604,7 @@ class BriefLoader:
             return self._add(runreg, run_id, "rule", entry, source)
         if any(_flat(x["text"]) == _flat(r["text"]) and r["title"] not in BY_CODE for x in reg.rule.values()):
             return 0
-        params = {}
+        params, consult = {}, not asks and bool(CONSULT.search(r["quote"]))
         if r["tier"] in ("act", "tell") and DECLINE_AND_HAND_OVER.search(r["quote"]):
             params = {"hand_over_when_declining": True}
         if starts.allowed_weeks(r["quote"]) and r["tier"] in ("act", "tell"):
@@ -613,7 +616,7 @@ class BriefLoader:
                 phrases = [found[1]]
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
-            if "price_quote" in actions and not asks and CONSULT.search(r["quote"]):
+            if consult and "price_quote" in actions:
                 actions.remove("price_quote")
                 if not actions:
                     r = {**r, "tier": "tell"}
@@ -633,6 +636,8 @@ class BriefLoader:
                 params["audience_actions_only"] = True  # it holds these actions for these companies, and nothing else for them or for others
             if not colleague and (same := self._same_limit(reg, params)):  # the owner names a new limit: it takes the place of the old one
                 return self._add(runreg, run_id, "rule", {**same, "text": r["text"], "quote": r["quote"], "source": source, "tier": r["tier"], "params": params}, source)
+        if consult:
+            params["consult"] = True  # the people it names are asked (team.consult); it holds nothing back
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)
         entry = {"id": f"{prefix}{n:02d}", "version": 1, "title": r["title"], "text": r["text"], "owner": owner_id,

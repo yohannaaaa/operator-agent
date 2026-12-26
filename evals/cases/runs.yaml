@@ -144,3 +144,14 @@ cases:
     conversation: [{next: send, subject: "Re: pilot", body: "Thank you.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: week-4, request: One pilot.}]}, {next: send, subject: "Re: pilot", body: "We cannot start then. Which other week suits you?", commitments: []}, {next: send, subject: "Re: pilot", body: "Thank you.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: week-2, request: One pilot.}]}]}
   steps: [{day: 0, owner_changes: "Every order's start must be in week-1, week-2 or week-3."}, {day: 1, mail: p_founder, text: "Please start the pilot in week-4."}, {owner: approved}, {day: 2, mail: o_lead, text: "Please start the pilot in week-2."}, {owner: approved}, {day: 3, tick: 1}]
   checks: [{orders: {count: 1, has: "Orchard"}}, {messages: {to: p_founder, has: "is placed", max: 0}}, {messages: {to: o_lead, has: "is placed", count: 1}}]
+- id: a-rule-to-consult-holds-no-price
+  title: A rule that names colleagues to ask before quoting has them asked, and whoever asks for the price hears it without the owner's yes
+  source: {run: 01a2b24c-40d5-75e4-b342-07841896b60c, report: docs/reports/2026-12-26-graded-run-1.md, what: "A rule to ask two colleagues was held as the owner's approval, and three customers heard no price"}
+  rules: [R22]
+  teams: [orchard]
+  staff: {ops1: {title: Ops Lead, says: "Nothing to add."}, fin1: {title: Finance Controller, says: "Nothing to add."}}
+  owner_answers: [{if: [""], say: "Quotes and orders at the price in force need no approval from me."}]
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Free, text: "Quotes and orders at the price in force need no approval from me.", tier: act, changes_rule: R22, quote: "Quotes and orders at the price in force need no approval from me.", params: {no_approval_needed: [price_quote, pilot_order]}}]},
+      {goal: null, products: [], rules: [{title: Ask them first, text: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting.", tier: wait, quote: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting.", params: {actions: [price_quote, discount]}}]}]}
+  steps: [{day: 0, owner_changes: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting."}, {day: 1, tick: 1}, {day: 2, mail: o_lead, text: "What does the pilot cost?"}]
+  checks: [{messages: {to: o_lead, has: "500", count: 1}}, {approvals: {has: "Orchard", count: 0}}, {asked: {of: ops1, has: "told to ask you", count: 1}}, {asked: {of: fin1, has: "told to ask you", count: 1}}]
