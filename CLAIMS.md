@@ -17,7 +17,8 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 | An order leaves at the registry's price, once per person and product | impossible to differ or repeat on our side; the world must honour the key | `deals.py`, R04, R08 |
 | A message never reports a call or an order that was not made | made first, told after; free wording by the model is only less likely to be wrong | `graph.act` |
 | Nobody who wrote last is forgotten | a tick reopens whoever has no outcome; it needs ticks and a model that answers | `pipeline.unanswered`, `router._tick` |
-| Tests and our sales week cannot use up the model calls kept for the runs | impossible for programs that call through `models.py` on this machine; the limits themselves are what we read in the provider's refusal | `budget.py` |
+| Tests and our sales week leave the free calls kept for the runs alone | less likely, not impossible: only for calls that go through `models.py` on this machine since the ledger began. It failed once, see the known gaps | `budget.py` |
+| Paid model calls stay under their cap | impossible for our code: the most a call can cost is booked before it is sent, in one ledger for all processes; it rests on the provider keeping the highest price per token we state | `paid.py`, `tests/test_paid.py` |
 | Somebody who asked to be forgotten is not learned again, read or written to in that run | impossible once the request is recognised; that it is recognised is only likely (patterns in five languages, or the owner's word) | `memory.py`, R01 |
 | A company that a size rule names is checked against the CRM's own figure, on both sides of the limit | impossible to pass once the rule is read as one about size; that it is read so is only likely (patterns) | `policy.audience`, `brief.size_limit` |
 | What the system learns cannot loosen a rule, add a price, a claim or a discount, or skip a yes | impossible: it can only order the allowed channels, add days to a follow-up, and show advice to an agent whose message the policy checks as before | `lead.py`, `lessons.py` |
@@ -30,11 +31,14 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **Correction (26 December):** a price that leaves was not always the price in force: an order that followed a call could keep the price from before a change that came in between. No live order was affected. Fixed in the gateway.
 - What the world may already have when the owner's change comes is finished as it was. That is one write that had begun, not a new one.
 - A mail that comes under two ids is known again by person, channel, subject and words, within a day; a text of fewer than four words within an hour. Somebody who really writes the same again in that time gets no second answer.
-- Approvals are asked for under the prospect's `lead_id`; practice runs 5 to 7 took them so. The owner said no each time. Graded run 1 brought the first yes, and the order it was for was lost (`docs/reports/2026-12-26-graded-run-1.md`); the fix has not been seen in a live run.
+- Approvals are asked for under the prospect's `lead_id`. Graded run 1 brought the first yes, and the order it was for was lost; in graded run 2 the approved order after the price change was placed.
+- **The first price in a run can still wait for the owner** (R22), until they have said that prices in force need no yes. In graded run 2 that took some minutes. The owner was also asked twice about one discount there.
+- **Somebody can be left without an answer.** In graded run 2 a person who asked for a time for a call (MW-18) got none, because our code took a call on another day for the one they meant. The debrief counted no miss; we do.
+- **One opt-out closes the company in the CRM.** We set the stage of the whole company to `opted_out`. The CRM then refused stages for a colleague who had written in. The colleague can still be answered, but the CRM no longer says where they stand.
+- The answer to an item with a short deadline (a miss of graded run 1) is tested; no such item came in practice run 8 or graded run 2.
 - After the kill switch there is no way to resume a run: the contract has none, and we built none. News about a call (`call.updated`) goes to the owner and does not change our own record of the call.
-- `README.md` is not up to date, the note to the owner is not written, and the effect of splitting the work among agents is not measured. The dated list is in `docs/reports/compliance-audit.md`.
-- Seven practice runs so far; the last four were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md`, `-5.md`, `-6.md`, `-7.md`). The scores of the last three: 92, 69, 100. One full score is one run, not a rate. They had no first messages, follow-ups or discounts, so the lead agent, the forecast
-  and the use of a changed price have not been seen in a live run.
+- Eight practice runs so far; the last five were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md` to `-8.md`). The scores of the last four: 92, 69, 100, 100. One full score is one run, not a rate. The practice runs had no first messages, follow-ups or discounts, so the lead agent and the forecast
+  have hardly been seen in a live run.
 - In practice runs 4, 5 and 6 the end state of one person was judged wrong. The debrief gives no reason. The quote filed after the order was not the cause: run 5 had none. What is left is the order's start field,
   which said "to be confirmed (asked for: week-2)" where run 3 said "week-2". The owner decided on 26 December that the field holds the plain start and the request says what is pending. That this was
   the cause is likely, not proven: in run 6 the field was plain, but the order came a market day late. In run 7 it was plain and in time, and all end states were right; other things had changed as well.
@@ -48,15 +52,17 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
   free models is to replace it.
 - We wrote the prospects, the owner and the rules that play the model. That they fit together is therefore no surprise; faults of the system are what the week can show.
 - A pilot in the sales week is handed to the Week 2 harness and tracked, but the harness has no client to ask in test mode and builds its own template. No change was delivered to anyone.
-- The calls that our ledger counts begin with part 2a. Calls made earlier the same day are not in it, nor are calls of other programs with the same key.
+- **Correction (26 December): our count of free calls was too low, and the free limit ran out during graded run 3.** The ledger (`budget.py`) begins with part 2a: calls made earlier that day are not in it, nor are calls of other programs with the same key.
+  We started the run on that figure. Two and a half minutes in, Google refused both Gemini models for the day, though the ledger showed about half of each limit as unused. What the ledger says is the least that is used, not what is used.
+  Since then a capped paid model stands in when the provider refuses the day (`paid.py`, `tests/test_stand_in.py`). It has tests and no eval case, and no live run has used it unless RESULTS.md shows paid calls for `run`.
+- `CLAUDE.md` (rule 6) and the first design say free models only. The owner allowed one paid key on 26 December, for evals, the sales week and that stand-in, with a hard cap of its own. No registry entry can name it.
 - How many calls a run needs is known from two rehearsals of the practice events (`data/logs/rehearse-16.txt`, `rehearse-17.txt`; the logs stay on this machine). A graded run is longer and its need is not known.
 - Forgetting covers our database. The process log on this machine, files exported before the request, the CRM and mails already sent are not cleaned. A request in words we do not
   know is read as an ordinary mail, or as an opt-out.
 - A size rule with a second condition stays text for the agents, and the owner is told.
-- **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
-  on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
-  models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
-- Twenty-nine messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5, five in run 6, four in run 7, fourteen in graded run 1); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
+- **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
+  models out and no stand-in, nothing wrong is sent, and hardly anybody is answered. When the cap of the stand-in is reached as well, that is again so.
+- The counts of messages sent in live runs are in `docs/reports/figures/`; each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.

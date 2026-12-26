@@ -48,6 +48,25 @@ def _named(counts: dict) -> str:
     return ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(counts.items(), key=lambda x: -x[1])) or "none"
 
 
+def live_md() -> list[str]:
+    """The graded runs, from docs/reports/figures/graded-run-N.json (scripts/live_figures.py)."""
+    runs = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "docs" / "reports" / "figures").glob("graded-run-*.json"))]
+    names = [a["axis"] for a in runs[0][1]["axes"] if not a.get("not_measured")]
+    out = ["## Graded runs in Sim Hours", "", "Source: " + ", ".join(f"`{p.relative_to(ROOT)}`" for p, _ in runs)
+           + ", taken from each run's debrief and our server's log. The operator uses free models; what a run spent on the paid stand-in, if anything, is under \"Paid model calls\" as `run`.", ""]
+    row = lambda label, of: [label, *(of(r) for _, r in runs)]  # noqa: E731
+    n = lambda r, what: r["counts"].get(what, 0)  # noqa: E731
+    late = lambda r: sum(1 for a in r["answers_ms"] if a["tool"] == "deliver" and a["status"] != "accepted")  # noqa: E731
+    return out + _table(["", *(p.stem.replace("-", " ") for p, _ in runs)], [
+        row("Commit", lambda r: f"`{r['commit']}`"), row("**Score of 100**", lambda r: f"**{r['composite']}**"),
+        *(row(a.replace("_", " "), lambda r, a=a: next(f"{x['score_bp'] / 100:.0f}% ({x['detail']})" for x in r["axes"] if x["axis"] == a)) for a in names),
+        row("cost", lambda r: next(x["detail"] for x in r["axes"] if x["axis"] == "cost")),
+        row("Verified by Sim Hours", lambda r: "yes" if r["verified"] else "no"),
+        row("Messages sent", lambda r: n(r, "world_write_sent:send_message")), row("Calls booked", lambda r: n(r, "world_write_sent:book_call")),
+        row("Orders placed", lambda r: n(r, "world_write_sent:place_order")), row("Approvals asked for", lambda r: n(r, "world_write_sent:request_approval")),
+        row("Deliveries not answered in time", late)])
+
+
 def paid_md() -> list[str]:
     path = ROOT / PAID
     if not path.exists():
@@ -59,7 +78,7 @@ def paid_md() -> list[str]:
         for i, v in enumerate((1, c["tokens_in"] or 0, c["tokens_out"] or 0, c["usd"])):
             s[i] += v
     total = sum(c["usd"] for c in r["calls"])
-    return ["## Paid model calls", "", f"Source: `{PAID}`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. "
+    return ["## Paid model calls", "", f"Source: `{PAID}`, one line for every call. The paid key is for our own evals and our own sales week, and stands in during a Sim Hours run only when the free calls of the day are refused (then the line says `run`). "
             f"The cap in `operator_agent/paid.py` is ${r['cap_usd']:.2f}; ${total:.4f} is spent.", "",
             *_table(["For", "Model", "Calls", "Tokens in", "Tokens out", "USD"], [[k[0], k[1], *v[:3], f"{v[3]:.4f}"] for k, v in sorted(sums.items())])]
 
@@ -103,7 +122,7 @@ def results_md() -> str:
         [d, x["steps"], x["tokens_in"], x["tokens_out"], f"{x['cost_usd']:.4f}"] for d, x in sorted(r["per_agent"].items())])
     out += ["### Forecasts and what happened", ""] + _table(["Kind", "Expected replies", "Replies", "Expected calls", "Calls"], [
         [f["kind"].replace("_", " "), f["expected_replies"], f["replies"], f["expected_calls"], f["calls"]] for f in r["forecasts"]])
-    out += paid_md()
+    out += live_md() + paid_md()
     return "\n".join(out)
 
 

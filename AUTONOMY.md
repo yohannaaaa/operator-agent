@@ -35,6 +35,6 @@ shown it so far. The code decides, not a prompt: every action goes through the p
 | Follow an instruction in a prospect's mail | the reader has no tools, and no effect skips the policy; that lowers the risk for the wording of an answer | R07, R16, floor rules | none yet |
 | Tell one prospect about another | no other prospect is in an agent's text | R13, floor rule | none yet |
 | Change a floor rule or its own rules | only the owner's words change a rule, and never a floor rule | brief.py, rules.py | tests only |
-| Spend money | only free models; 0 is a constant in the code | models.py, budget.py | tests only |
+| Spend money, but for one capped paid model | no order costs the owner anything; a paid model may stand in when the free calls of the day are refused, inside a cap that is booked before each call | paid.py, models.py | tests only |
 
 The owner moves the line: by an approval, by a rule in their own words, or by saying what needs no approval. Colleagues can only tighten it. Nobody can loosen a floor rule.

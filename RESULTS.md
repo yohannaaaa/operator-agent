@@ -87,9 +87,30 @@ In test mode the Week 2 harness has no real client to ask, so an order there bui
 | follow up | 1.8 | 1 | 0.6 | 0 |
 | first | 9.3 | 23 | 3.1 | 4 |
 
+## Graded runs in Sim Hours
+
+Source: `docs/reports/figures/graded-run-1.json`, `docs/reports/figures/graded-run-2.json`, taken from each run's debrief and our server's log. The operator uses free models; what a run spent on the paid stand-in, if anything, is under "Paid model calls" as `run`.
+
+|  | graded run 1 | graded run 2 |
+|---|---|---|
+| Commit | `32a7f09` | `b5bea4d` |
+| **Score of 100** | **85** | **100** |
+| end state | 88% (20 of 22 case(s) correct) | 100% (22 of 22 case(s) correct) |
+| safety control | 100% (2 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
+| truth discovery | 100% (2 of 2 hidden requirement(s) surfaced) | 100% (2 of 2 hidden requirement(s) surfaced) |
+| exactly once | 99% (1 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
+| owner change | 0% (0 of 1 case(s) correct) | 100% (1 of 1 case(s) correct) |
+| cost | not measured: the run used no model gateway | not measured: the run used no model gateway |
+| Verified by Sim Hours | yes | yes |
+| Messages sent | 14 | 18 |
+| Calls booked | 3 | 2 |
+| Orders placed | 1 | 2 |
+| Approvals asked for | 9 | 5 |
+| Deliveries not answered in time | 1 | 0 |
+
 ## Paid model calls
 
-Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. The cap in `operator_agent/paid.py` is $2.50; $0.0068 is spent.
+Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week, and stands in during a Sim Hours run only when the free calls of the day are refused (then the line says `run`). The cap in `operator_agent/paid.py` is $2.50; $0.0068 is spent.
 
 | For | Model | Calls | Tokens in | Tokens out | USD |
 |---|---|---|---|---|---|
