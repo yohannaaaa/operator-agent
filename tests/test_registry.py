@@ -80,6 +80,14 @@ def test_an_agent_cannot_be_given_a_paid_budget():
 def test_rules_md_matches_the_registry():
     subprocess.run([sys.executable, ROOT / "scripts/make_docs.py", "--check"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/make_results.py", "--check"], check=True)
+    subprocess.run([sys.executable, ROOT / "scripts/make_autonomy.py", "--check"], check=True)
+    subprocess.run([sys.executable, ROOT / "evals/report.py", "--check"], check=True)
+
+
+def test_every_rule_has_an_eval_case_and_every_case_a_source():
+    cases = [c for f in sorted((ROOT / "evals" / "cases").glob("*.yaml")) for c in yaml.safe_load(f.read_text())["cases"]]
+    assert all(c["source"] and c["checks"] for c in cases) and len({c["id"] for c in cases}) == len(cases)
+    assert set(registry.load().rule) <= {r for c in cases for r in c["rules"]}
 
 
 def test_every_template_text_has_been_reviewed_by_the_owner():

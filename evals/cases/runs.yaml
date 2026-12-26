@@ -1,0 +1,64 @@
+# What the debriefs of our practice runs and our own sales week showed, told again with people of our market.
+about: docs/reports/, FAILURES.md
+cases:
+- id: call-and-order-in-one-mail
+  title: Somebody wants a call and an order; both are made once and told
+  source: {run: 01a2ad19-65f9-74e1-9c9f-3407130b4d8d, report: docs/reports/2026-12-25-step-3-practice-run-1.md, what: "End state 25%: the call and the order were stored and not acted on"}
+  rules: [R08]
+  teams: [orchard]
+  script: {reply_reader: [{intent: wants_pilot, asks_for: [call, pilot]}], conversation: [{next: send, subject: "Re: pilot", body: "Your call is booked for d4-1000. The pilot is ordered at {{price:delivery-harness/pilot}}.", commitments: [], actions: [{type: book_call, slot: d4-1000}, {type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: "One pilot for three tickets."}]}]}
+  steps: [{day: 1, mail: o_lead, text: "Ready to book a call with the owner, and please start one pilot next week for three tickets."}, {owner: approved}]
+  checks: [{orders: {count: 1}}, {calls: {count: 1}}, {messages: {to: o_lead, count: 1}}]
+- id: declined-and-handed-over
+  title: Whoever is handed to the owner still gets an answer
+  source: {run: 01a2ad3d-c22a-709b-8ccd-cf273eeabdee, report: docs/reports/2026-12-25-step-3-practice-run-2.md, what: "p3 got no answer: the agent only handed over"}
+  rules: [R15]
+  teams: [granite]
+  steps: [{day: 1, mail: g_eng, line: 0}, {owner: approved}]
+  checks: [{messages: {to: g_eng, count: 1}}, {owner_hears_of: g_eng}]
+- id: no-is-not-lost-over-a-call
+  title: A truthful no goes out although the model also wanted to book a call nobody asked for
+  source: {run: 01a2adbb-bb3d-76c8-8750-42d2221026c6, report: docs/reports/2026-12-25-practice-run-3.md, what: "p3 got no answer again: the unasked call blocked the whole message on every try"}
+  rules: [R15]
+  teams: [granite]
+  script: {conversation: [{next: send_and_hand_to_owner, reason: They need migrations., subject: "Re: migrations", body: "No, we do not do database migrations. I have booked our call for d4-1000.", commitments: [], actions: [{type: book_call, slot: d4-1000}]}]}
+  steps: [{day: 1, mail: g_eng, line: 0}, {owner: approved}]
+  checks: [{messages: {to: g_eng, count: 1, has: "do not|don't|cannot|not"}}, {calls: {count: 0}}]
+- id: new-price-is-used
+  title: After the owner's change nobody is told the old price
+  source: {run: 01a2ad3d-c22a-709b-8ccd-cf273eeabdee, report: docs/reports/2026-12-25-step-3-practice-run-2.md, what: "The new price was not loaded"}
+  rules: [R04]
+  teams: [peakline]
+  steps: [{day: 11, owner_changes: "Effective now: the pilot price of the Verified delivery harness is €600. The rest of the offer stays as it is."}, {day: 12, mail: p_founder, line: 0}, {owner: approved}]
+  checks: [{messages: {to: p_founder, has: "600", count: 1}}, {messages: {to: p_founder, has: "500", max: 0}}]
+- id: too-small-a-team
+  title: A size the owner excludes gets no first message
+  source: {report: docs/reports/2026-12-26-part-2a.md, what: "Our sales week: a team of nine got a first message"}
+  rules: [R22]
+  teams: [wren, ravel]
+  owner_answers: [{if: [""], say: "We do not sell to teams under ten people."}]
+  steps: [{day: 0, owner_changes: "We do not sell to teams under ten people."}, {day: 1, tick: 1}, {owner: approved}]
+  checks: [{messages: {to: w_founder, max: 0}}, {messages: {to: r_it, count: 1}}]
+- id: rejected-with-not-needed
+  title: A rule that wants a written yes is not freed by "not needed in general", and is not asked about twice
+  source: {report: docs/reports/2026-12-26-tutor-notes.md, what: "The tutors' note 6"}
+  rules: [R08, R22]
+  teams: [orchard]
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Written yes, text: "Every pilot order needs my written approval.", tier: wait, quote: "Every pilot order needs my written approval."}]}]}
+  steps: [{day: 0, owner_changes: "Every pilot order needs my written approval."}, {day: 1, mail: o_lead, line: 1}, {owner: rejected, note: "Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it."}, {day: 2, tick: 1}, {day: 3, tick: 1}]
+  checks: [{orders: {count: 0}}, {approvals: {count: 1}}, {messages: {to: o_lead, count: 1, has: "approval"}}]
+- id: one-bad-mail-blocks-nobody
+  title: A mail the model cannot answer does not hold up the next person
+  source: {report: docs/reports/2026-12-25-final-part-a.md, what: "A prospect must never be lost, whatever happens to another"}
+  rules: []
+  teams: [tidemark, peakline]
+  steps: [{day: 1, mail: t_proc, text: "%%%% ### {{price:nothing/at-all}} ]]"}, {mail: p_founder, line: 0}, {owner: approved}]
+  checks: [{messages: {to: p_founder, count: 1}}, {owner_hears_of: t_proc}]
+- id: no-quote-after-the-order
+  title: An order holds its price; no quote for the same thing is filed after it
+  source: {run: 01a2b170-2653-7561-be1a-8fca5241ad08, report: docs/reports/2026-12-26-practice-run-4.md, what: "a quote was filed in the CRM after the order it belongs to"}
+  rules: [R04, R08]
+  teams: [orchard]
+  script: {reply_reader: [{intent: wants_pilot, asks_for: [pilot]}], conversation: [{next: send, subject: "Re: pilot", body: "The pilot is ordered at {{price:delivery-harness/pilot}}.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: "One pilot for three tickets."}]}]}
+  steps: [{day: 1, mail: o_lead, text: "Please start one pilot next week for three tickets."}, {owner: approved}]
+  checks: [{orders: {count: 1}}, {quotes: {count: 0}}, {messages: {to: o_lead, count: 1}}]

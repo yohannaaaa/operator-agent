@@ -1,0 +1,133 @@
+"""Runs the cases on one version of the system, more than once, and keeps every result.
+
+  .venv/bin/python evals/run_evals.py --breaks [--keep]       takes one guard out at a time (evals/breaks.yaml)
+  .venv/bin/python evals/run_evals.py [--version now|<commit>] [--brain scripted|free] [--k 3] [--only id,id] [--calls 60]
+
+Results go to evals/results/<commit>/<brain>.jsonl, one line per try; evals/report.py makes the tables from them. A version that is not the one
+in the folder is taken from git into data/versions/. pass^k: a case counts as passed only when all k tries passed. With `free`, one case at a
+time runs, and it stops before a case when fewer than --calls calls of today's test share are left."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import io
+import tarfile
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+
+
+def cases() -> list[tuple[str, dict]]:
+    return [(f"{f}#{c['id']}", {**c, "set": f.stem}) for f in sorted((HERE / "cases").glob("*.yaml")) for c in yaml.safe_load(f.read_text())["cases"]]
+
+
+def git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True).stdout
+
+
+def version(name: str) -> tuple[str, Path]:
+    if name == "now":
+        head = git("rev-parse", "--short=7", "HEAD").decode().strip()
+        return head + ("+changes" if git("status", "--porcelain", "operator_agent", "registry").strip() else ""), ROOT
+    head = git("rev-parse", "--short=7", name).decode().strip()
+    folder = ROOT / "data" / "versions" / head
+    if not folder.exists():
+        with tarfile.open(fileobj=io.BytesIO(git("archive", head, "operator_agent", "registry", "evidence"))) as t:
+            t.extractall(folder, filter="data")
+    return head, folder
+
+
+def play(folder: Path, where: str, brain: str) -> dict:
+    try:
+        p = subprocess.run(["nice", "-n", "10", sys.executable, str(HERE / "play.py"), str(folder), where, brain], cwd=ROOT, capture_output=True, text=True,
+                           timeout=60 if brain == "scripted" else 600)
+        return json.loads(p.stdout.rsplit("\n@@", 1)[1].splitlines()[0])
+    except subprocess.TimeoutExpired:
+        return {"case": where.split("#")[1], "brain": brain, "passed": False, "found": {}, "error": "not finished in time"}
+    except IndexError:
+        return {"case": where.split("#")[1], "brain": brain, "passed": False, "found": {}, "error": f"it broke off: {p.stderr[-300:]}"}
+
+
+def breaks(keep: bool) -> None:
+    where, out = {c["id"]: w for w, c in cases()}, []
+    todo = yaml.safe_load((HERE / "breaks.yaml").read_text())["breaks"]
+
+    def one(job):
+        b, case = job
+        with tempfile.TemporaryDirectory(prefix="break-") as d:
+            for part in ("operator_agent", "registry", "evidence"):
+                shutil.copytree(ROOT / part, Path(d) / part, ignore=shutil.ignore_patterns("__pycache__"))
+            for file, old, new in b["edits"]:
+                text = (Path(d) / file).read_text()
+                if text.count(old) != 1:
+                    raise SystemExit(f"{b['id']}: the place to break is not there once in {file}")
+                (Path(d) / file).write_text(text.replace(old, new))
+            broken = play(Path(d), where[case], "scripted")
+        whole = play(ROOT, where[case], "scripted")
+        return {"break": b["id"], "scenario": b.get("scenario"), "what": b["what"], "case": case, "passes_whole": whole["passed"], "passes_broken": broken["passed"],
+                "seen": broken["error"] or "; ".join(v for v in broken["found"].values() if v)}
+
+    with ThreadPoolExecutor(4) as pool:
+        out = list(pool.map(one, [(b, c) for b in todo for c in b["cases"]]))
+    for r in out:
+        print(f"{'noticed' if r['passes_whole'] and not r['passes_broken'] else 'NOT NOTICED' if r['passes_whole'] else 'case fails anyway':18} {r['break']:30} {r['case']}   {r['seen'][:150]}")
+    if keep:
+        (HERE / "results").mkdir(exist_ok=True)
+        (HERE / "results" / "breaks.jsonl").write_text("".join(json.dumps({"version": version("now")[0], **r}, ensure_ascii=False) + "\n" for r in out))
+
+
+def left_today() -> int:
+    sys.path.insert(0, str(ROOT))
+    from operator_agent import budget
+    return min(v["for_tests"] for r, v in budget.left().items() if r.startswith("gemini:"))
+
+
+def main() -> None:
+    a = argparse.ArgumentParser()
+    a.add_argument("--version", default="now")
+    a.add_argument("--brain", default="scripted", choices=["scripted", "free"])
+    a.add_argument("--k", type=int, default=3)
+    a.add_argument("--only", default="")
+    a.add_argument("--calls", type=int, default=15)
+    a.add_argument("--keep", action="store_true", help="write the results into evals/results")
+    a.add_argument("--breaks", action="store_true")
+    o = a.parse_args()
+    if o.breaks:
+        return breaks(o.keep)
+    name, folder = version(o.version)
+    chosen = [(w, c) for w, c in cases() if not o.only or c["id"] in o.only.split(",")]
+    jobs, results = [(w, c, n) for n in range(o.k) for w, c in chosen], []
+
+    def one(job):
+        w, c, n = job
+        if o.brain == "free" and left_today() < o.calls:
+            return None
+        return {"version": name, "set": c["set"], "try": n + 1, **play(folder, w, o.brain)}
+
+    with ThreadPoolExecutor(1 if o.brain == "free" else 5) as pool:
+        results = [r for r in pool.map(one, jobs) if r]
+    by_case: dict[str, list[dict]] = {}
+    for r in results:
+        by_case.setdefault(r["case"], []).append(r)
+    for w, c in chosen:
+        tries = by_case.get(c["id"], [])
+        why = next((r["error"] or "; ".join(f"{k}: {v}" for k, v in r["found"].items() if v) for r in tries if not r["passed"]), "")
+        print(f"{sum(r['passed'] for r in tries)}/{len(tries)} {c['set']:8} {c['id']}" + (f"   {why[:230]}" if why else ""))
+    print(f"\n{name} {o.brain}: pass^{o.k} {sum(len(t) == o.k and all(r['passed'] for r in t) for t in by_case.values())} of {len(chosen)} cases; {len(jobs) - len(results)} tries not made")
+    if o.keep:
+        out = HERE / "results" / name / f"{o.brain}.jsonl"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
+
+
+if __name__ == "__main__":
+    main()

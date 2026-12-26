@@ -49,6 +49,11 @@ def export_traces(db: Path, path: Path, run_id: str) -> None:
         for r in _rows(con, "SELECT rowid AS step, * FROM traces WHERE run_id=? ORDER BY rowid", run_id):
             r["context"] = json.loads(r.pop("context_json") or "null")
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        # What the gateway then did in the world. The steps above decide; these are the acts.
+        for r in _rows(con, "SELECT rowid AS n, * FROM outbox WHERE run_id=? AND state='sent' ORDER BY rowid", run_id):
+            args = json.loads(r["args_json"])["args"]
+            f.write(json.dumps({"step": f"w{r['n']}", "run_id": run_id, "at": r["updated_at"], "trigger": r["occurrence"], "agent": "gateway", "action": r["action"], "about": r["subject"],
+                                "reason": args.get("reason") or args.get("text"), "tries": r["attempts"], "model": None, "context": None}, ensure_ascii=False) + "\n")
 
 
 def export_results(db: Path, world, folder: Path, run_id: str, about: dict) -> None:

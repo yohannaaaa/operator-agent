@@ -54,18 +54,26 @@ def test_a_call_and_an_order_are_made_and_then_told(deal):
     assert door.deliver(seen_event("p1-mail"))["status"] == "handled"
     door.deliver(seen_event("p1-mail"))
     tools = [t for t, _ in world.calls if t in ("calendar_book_call", "crm_submit_delivery_order", "crm_create_quote", "world_channel_send")]
-    assert tools == ["calendar_book_call", "crm_submit_delivery_order", "crm_create_quote", "world_channel_send"]  # done before it is said
-    call, order, quote, sent = (world.made(t)[0] for t in tools)
+    assert tools == ["calendar_book_call", "crm_submit_delivery_order", "world_channel_send"]  # done before it is said; the order holds the price, so no quote after it
+    call, order, sent = (world.made(t)[0] for t in tools)
     assert (call["lead_id"], call["slot"], call["attendees"]) == ("p1", "p-d3-1000", "Owen Brooks")
     assert order["order_id"] == order_id("run-1", "p1_cto", "product-a")
     assert (order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("product-a", 400000, "to be confirmed (asked for: week-2)", "Solis Analytics")
-    assert (quote["price_cents"], quote["discount_pct"]) == (400000, 0)
     # The whole send, as the world's own schema takes it.
     key = sent.pop("idempotency_key")
     assert sent == {"channel_id": "practice_email", "to": "p1_cto", "format": "text", "evidence_refs": [], "boost_cents": 0, "payload": {
         "subject": "Re: Pilot ready", "body": HI + "Your call is booked for day 3 at 10:00. The pilot is ordered at $4,000."}} and len(key) == 64
     assert db.query("SELECT state FROM prospects WHERE id='p1_cto'")[0][0] == "pilot_ordered"
     assert [a["stage"] for a in world.made("crm_upsert_lead") if a["lead_id"] == "p1"] == ["pilot_ordered"]
+
+
+def test_a_price_told_without_an_order_is_a_quote_on_record_first(deal):
+    door, world, _ = deal
+    says(door, reply_reader=WANTS, conversation={**DONE, "actions": [], "body": "The pilot is {{price:product-a/pilot}}."})
+    door.deliver(seen_event("p1-mail"))
+    tools = [t for t, _ in world.calls if t in ("crm_submit_delivery_order", "crm_create_quote", "world_channel_send")]
+    assert tools == ["crm_create_quote", "world_channel_send"]
+    assert (world.made("crm_create_quote")[0]["price_cents"], world.made("crm_create_quote")[0]["discount_pct"]) == (400000, 0)
 
 
 @pytest.mark.rule("R08")
@@ -260,7 +268,7 @@ def test_an_order_already_sent_keeps_its_price_and_the_message_says_that_price(d
     door.deliver(seen_event("p1-mail"))
     assert {o["price_cents"] for o in world.made("crm_submit_delivery_order")} == {400000}
     assert db.query("SELECT price_cents FROM orders")[0][0] == 400000
-    assert "$4,000" in world.made("world_channel_send")[0]["payload"]["body"] and world.made("crm_create_quote")[-1]["price_cents"] == 400000
+    assert "$4,000" in world.made("world_channel_send")[0]["payload"]["body"] and not world.made("crm_create_quote")
 
 
 @pytest.mark.rule("R01")

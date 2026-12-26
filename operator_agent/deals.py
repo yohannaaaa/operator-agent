@@ -183,8 +183,10 @@ class Deals:
     def carry_out(self, view: ProspectView, output: dict, reg: Registry, approval: str) -> None:
         for a in sorted(output.get("actions") or [], key=lambda a: a["type"]):  # the call before the order
             (self._book if a["type"] == "book_call" else self._order)(view, a, reg, approval)
+        ordered = view.ordered_prices()  # an order is itself the record of its price; a quote after it would be a step back
         for product, key in dict.fromkeys(refs(f"{output.get('subject') or ''}\n{output.get('body') or ''}", "price")):
-            self._quote(view, reg, product, key, approval)
+            if (product, key) not in ordered:
+                self._quote(view, reg, product, key, approval)
 
     def _write(self, view: ProspectView, intent: str, occurrence: str, **fields) -> dict:
         try:

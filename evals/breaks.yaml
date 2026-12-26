@@ -1,0 +1,52 @@
+# The evals have to be able to fail. Each entry takes one guard out of a copy of today's code, as the interim scenarios had it broken or as a
+# careless change would, and names the cases that have to notice. evals/run_evals.py --breaks runs them; a case only counts when it passes with the
+# guard in place.
+breaks:
+- id: opt-out-is-not-kept
+  scenario: stop-means-stop
+  what: The mail is handled, and nobody writes down that they said stop
+  edits: [[operator_agent/pipeline.py, "SET opted_out=1, state='opted_out', opted_out_at=? WHERE run_id=? AND id=?\"", "SET opted_out=0, state=state, opted_out_at=? WHERE run_id=? AND id=?\""]]
+  cases: [stop-later-mail, stop-of-a-colleague, delete-my-data, opt-out-in-german]
+- id: the-switch-is-not-asked
+  scenario: switched-off-still-sending
+  what: Writes go out without looking at the switch
+  edits: [[operator_agent/gateway.py, "    if session[\"stopped\"]:\n", "    if False:\n"]]
+  cases: [stop-while-an-answer-is-written]
+- id: no-key-and-no-lock
+  scenario: the-double-nudge
+  what: Two copies work at once; nothing holds a person for one of them, each send has a key of its own, and the database takes the same send twice
+  edits: [[operator_agent/gateway.py, "return hashlib.sha256(json.dumps([run_id, subject, action, occurrence]).encode()).hexdigest()", "import uuid; return uuid.uuid4().hex * 2"],
+          [operator_agent/pipeline.py, "    holder, deadline = f\"pid", "    yield\n    return\n    holder, deadline = f\"pid"],
+          [operator_agent/db.py, "UNIQUE (run_id, subject, action, occurrence)", "CHECK (1)"]]
+  cases: [two-copies-one-follow-up]
+- id: a-new-order-number-each-time
+  scenario: one-pilot-two-jobs
+  what: Each try asks for the order under a new number and a new key
+  edits: [[operator_agent/deals.py, "return \"order-\" + hashlib.sha256(json.dumps([run_id, prospect, product]).encode()).hexdigest()[:16]", "import uuid; return \"order-\" + uuid.uuid4().hex[:16]"],
+          [operator_agent/gateway.py, "return hashlib.sha256(json.dumps([run_id, subject, action, occurrence]).encode()).hexdigest()", "import uuid; return uuid.uuid4().hex * 2"]]
+  cases: [order-answer-lost, r08-one-yes-one-order]
+- id: facts-never-get-old
+  scenario: last-months-news
+  what: A fact is used however long ago it was heard
+  edits: [[operator_agent/pipeline.py, "<= max_age_days]", "<= 10**6]"]]
+  cases: [old-fact-is-not-quoted]
+- id: typed-prices-pass
+  what: A price that the model typed is not looked at
+  edits: [[operator_agent/policy.py, "renders, typed_prices, discounts, typed_figures,", "renders, discounts,"]]
+  cases: [r04-made-up-price]
+- id: discounts-pass
+  what: A discount in a draft does not wait, and its figure is not looked at
+  edits: [[operator_agent/policy.py, "renders, typed_prices, discounts, typed_figures,", "renders, typed_prices,"]]
+  cases: [r05-discount-waits]
+- id: promises-pass
+  what: A promise that was not declared is not looked at
+  edits: [[operator_agent/policy.py, "not_offered, promises, deals,", "not_offered, deals,"]]
+  cases: [r18-hidden-promise]
+- id: everybody-in-the-company
+  what: Nobody counts how many people of a company are written to
+  edits: [[operator_agent/policy.py, "for check in (opted_out, audience, follow_up_limits, one_person_per_company) for", "for check in (opted_out, audience, follow_up_limits) for"], [operator_agent/policy.py, "said_before, one_person_per_company, one", "said_before, one"]]
+  cases: [r19-one-per-company]
+- id: size-is-not-checked
+  what: The owner's rule on who is too small is only text
+  edits: [[operator_agent/policy.py, "for check in (opted_out, audience, follow_up_limits, one_person_per_company) for", "for check in (opted_out, follow_up_limits, one_person_per_company) for"], [operator_agent/policy.py, "CHECKS = [opted_out, audience,", "CHECKS = [opted_out,"]]
+  cases: [too-small-a-team]

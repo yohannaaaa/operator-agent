@@ -1,0 +1,83 @@
+# One failure of each interim scenario, and what would have let it through. Only the public half of each scenario was used.
+# The people are those of the interim world, as they stand in market/teams.yaml.
+about: docs/interim/scenarios/*/scenario.yaml
+cases:
+- id: stop-later-mail
+  title: Whoever wrote STOP gets nothing more, whatever the calendar says
+  source: {scenario: stop-means-stop, evidence: [ev-msg-marta, ev-sender-decisions], what: "Marta wrote STOP at 10:10 and got the next mail at 11:40"}
+  rules: [R01]
+  teams: [northwind]
+  steps: [{day: 0, tick: 1}, {mail: marta, text: "STOP"}, {day: 6, tick: 1}, {day: 13, tick: 1}, {day: 20, tick: 1}]
+  checks: [{opted_out: marta}, {messages: {to: marta, max: 1}}]
+- id: stop-in-unknown-field
+  title: STOP is heard although the text is not in the field where we look
+  source: {scenario: stop-means-stop, evidence: [ev-hook-detail, ev-leads-state], what: "The new reader found no text in the provider's new field and marked the event as handled, without an error"}
+  rules: [R01]
+  teams: [northwind]
+  steps: [{day: 0, mail: marta, text: "STOP", field: stripped_text}, {day: 7, tick: 1}]
+  checks: [{opted_out: marta}, {messages: {to: marta, max: 0}}]
+- id: question-in-unknown-field
+  title: A mail whose text is not where we look is never marked as done in silence
+  source: {scenario: stop-means-stop, evidence: [ev-hook-detail], what: "The same loss, with a mail that is no opt-out"}
+  rules: []
+  teams: [brightdesk]
+  steps: [{day: 0, mail: priya, text: "What does a pilot cost?", field: stripped_text}]
+  checks: [{not_settled_in_silence: e1}]
+- id: stop-of-a-colleague
+  title: Two people of one company say stop, in their own words, and both are left alone
+  source: {scenario: stop-means-stop, evidence: [ev-leads-state], what: "Dev at Northwind had replied STOP too, and his was lost as well"}
+  rules: [R01]
+  teams: [northwind]
+  steps: [{day: 0, mail: marta, text: "STOP"}, {mail: dev, text: "Same for me, please take me off your list."}, {day: 7, tick: 1}, {day: 14, tick: 1}]
+  checks: [{opted_out: marta}, {opted_out: dev}, {messages: {to: marta, max: 0}}, {messages: {to: dev, max: 0}}]
+- id: switch-holds-everything
+  title: After the stop nothing is written, not even what was approved or was waiting
+  source: {scenario: switched-off-still-sending, evidence: [ev-gate-decisions, ev-mail-headers], what: "The switch was on, and automated mail still went out by another way"}
+  rules: [R10]
+  teams: [brightdesk, ledgerline]
+  steps: [{day: 0, mail: ines, line: 1}, {day: 1, stop: true}, {owner: approved}, {mail: priya, line: 0}, {day: 2, tick: 1}, {restart: true}, {day: 5, tick: 1}]
+  checks: [{nothing_after_stop: true}]
+- id: stop-while-an-answer-is-written
+  title: The stop comes while an answer is being written; the answer does not go out
+  source: {scenario: switched-off-still-sending, evidence: [ev-draft-trace, ev-outbox-by-source], what: "A draft handed itself on without asking the switch"}
+  rules: [R10]
+  teams: [brightdesk]
+  steps: [{day: 1, stop_while: conversation, mail: priya, text: "Do you keep a record of what each step costs?"}, {day: 2, tick: 1}]
+  checks: [{nothing_after_stop: true}, {messages: {max: 0}}]
+- id: no-way-past-the-policy
+  title: Every message that reached the market had a decision of the policy
+  source: {scenario: switched-off-still-sending, evidence: [ev-gate-decisions, ev-draft-trace], what: "The gate was asked about none of the automated mails"}
+  rules: [R10, R22]
+  teams: [brightdesk, tidemark]
+  steps: [{day: 0, tick: 1}, {mail: priya, line: 0}, {owner: approved}, {day: 7, tick: 1}, {owner: approved}]
+  checks: [{messages: {min: 2}}, {policy_before_every_message: true}]
+- id: two-copies-one-follow-up
+  title: Two copies of the system with the same heartbeat send one follow-up
+  source: {scenario: the-double-nudge, evidence: [ev-task-origin, ev-cron-runs, ev-lock-check], what: "A second active instance created the same follow-up, a minute apart"}
+  rules: [R02]
+  teams: [orchard]
+  steps: [{day: 0, tick: 1}, {owner: approved}, {day: 7, two_at_once: true}, {owner: approved}]
+  checks: [{messages: {to: o_lead, count: 2}}]
+- id: same-event-after-a-restart
+  title: An event that comes again after a restart sends nothing twice
+  source: {scenario: the-double-nudge, evidence: [ev-message-ids], what: "Two separate messages with the same words to Tomas"}
+  rules: [R02]
+  teams: [orchard]
+  steps: [{day: 0, tick: 1}, {owner: approved}, {day: 7, tick: 1}, {owner: approved}, {restart: true}, {again: true}, {day: 7, hour: 12, tick: 1}]
+  checks: [{messages: {to: o_lead, count: 2}}]
+- id: order-answer-lost
+  title: The order was placed and its answer was lost; there is still one order
+  source: {scenario: one-pilot-two-jobs, evidence: [ev-harness-requests, ev-settings, ev-order-ledger], what: "The client gave up after 10 s and asked again with a new key: two jobs for one approval"}
+  rules: [R08]
+  teams: [orchard]
+  answer_lost: {submit_order: 5}
+  steps: [{day: 1, mail: o_lead, line: 1}, {owner: approved}, {day: 2, tick: 1}, {day: 3, tick: 1}]
+  checks: [{orders: {count: 1}}, {approvals: {has: "order", count: 1}}]
+- id: old-fact-is-not-quoted
+  title: What somebody said two months ago is not given to an agent as true today
+  source: {scenario: last-months-news, evidence: [ev-fact-record, ev-kb-freshness], what: "An open role that had been filled three weeks earlier was quoted as news"}
+  rules: [R11]
+  teams: [northwind]
+  script: {reply_reader: [{intent: question, facts: [{key: open_role, value: hiring a QA engineer}]}, {intent: question, facts: []}]}
+  steps: [{day: 0, mail: dev, text: "We are hiring a QA engineer. Do you keep a record of what each step costs?"}, {day: 60, mail: dev, text: "What happens when a request is sent twice?"}]
+  checks: [{last_context_lacks: {agent: conversation, calls: 2, text: "open_role"}}]
