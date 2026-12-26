@@ -8,7 +8,7 @@ import time
 
 import pytest
 from conftest import start_args
-from market import ScriptedModels
+from fake_market import ScriptedModels
 from renamed import ARG, FIELD, TOOL, Renamed
 from test_flow import READ, until
 from test_practice_world import SEEN, TOOLS, reads_the_texts, seen_event

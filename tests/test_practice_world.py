@@ -10,7 +10,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 from conftest import start_args
-from market import ScriptedModels, unreviewed
+from fake_market import ScriptedModels, unreviewed
 from test_flow import ANSWER, FIRST, NO_CHANGES, READ, until
 
 from operator_agent import config, registry

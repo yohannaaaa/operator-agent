@@ -4,7 +4,7 @@ import json
 
 import pytest
 from conftest import start_args
-from market import ScriptedModels, person
+from fake_market import ScriptedModels, person
 from test_flow import NEUTRAL, READ, THREE, run, until  # noqa: F401 (run is a fixture)
 
 from operator_agent.lead import target_of

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from market import person
+from fake_market import person
 from test_flow import ANSWER, FIRST, NEUTRAL, READ, THREE, run, until  # noqa: F401 (run is a fixture)
 
 from operator_agent import brief, evidence, policy, registry

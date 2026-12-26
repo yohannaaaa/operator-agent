@@ -3,7 +3,7 @@
 import sqlite3
 
 import pytest
-from market import person
+from fake_market import person
 from test_flow import ANSWER, NEUTRAL, READ, THREE, run, until  # noqa: F401 (run is a fixture)
 
 from operator_agent import memory

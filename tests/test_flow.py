@@ -4,7 +4,7 @@ import time
 
 import pytest
 from conftest import start_args
-from market import BUSY, LOST, Market, ScriptedModels, person, registry_with_bindings
+from fake_market import BUSY, LOST, Market, ScriptedModels, person, registry_with_bindings
 
 from operator_agent.front_door import FrontDoor
 from operator_agent.gateway import WorldGateway

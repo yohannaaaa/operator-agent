@@ -5,7 +5,7 @@ import threading
 import time
 
 import pytest
-from market import BUSY
+from fake_market import BUSY
 from test_flow import ANSWER, NEUTRAL, READ, THREE, run, until  # noqa: F401 (run is a fixture)
 
 from operator_agent import pipeline

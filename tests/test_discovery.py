@@ -1,7 +1,7 @@
 """The owner's people are asked one short question at a time, each about something still unknown."""
 
 import pytest
-from market import person
+from fake_market import person
 from test_flow import NO_CHANGES, run, until  # noqa: F401 (run is a fixture)
 from test_practice_world import SEEN, practice, seen_event  # noqa: F401 (practice is a fixture)
 

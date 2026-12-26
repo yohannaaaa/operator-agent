@@ -1,7 +1,7 @@
 """The owner's edits and refusals are shown to whoever writes the next message of that kind, and permit nothing."""
 
 import pytest
-from market import person
+from fake_market import person
 from test_flow import ANSWER, NEUTRAL, THREE, run, until  # noqa: F401 (run is a fixture)
 
 from operator_agent import learning

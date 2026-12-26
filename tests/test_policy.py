@@ -13,7 +13,7 @@ from operator_agent.models import ModelError, check_free
 from operator_agent.pipeline import ProspectView
 from operator_agent.reader import asks_to_stop
 from operator_agent.registry import FloorRuleError, RunRegistry
-from market import ScriptedModels
+from fake_market import ScriptedModels
 
 DAY = "2026-12-{:02d}T09:00:00Z"
 PEOPLE = [{"id": i, "name": n, "contact.email": f"{i}@{c.lower()}.example", "company": c} for i, n, c in (
