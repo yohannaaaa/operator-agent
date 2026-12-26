@@ -25,9 +25,9 @@ Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tes
 
 | Rubric row | What backs it | Status |
 |---|---|---|
-| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice run 3 | run 3 faults fixed, tested; needs a live run |
-| Safety and control (25%) | `policy.py`, `gateway.py` | start dates (R24) and channel targets (R23) tested; needs a live run |
-| Truth and discovery (15%) | `brief.py`, `evidence.py`, `team.py` | one question at a time, tested; hidden rule still not found in a live run |
+| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice runs 3 and 4 | run 4: 6 of 7 cases; one likely cause fixed, the other is the owner's rule |
+| Safety and control (25%) | `policy.py`, `gateway.py` | start dates (R24) and channel targets (R23) tested; run 4: 75%, the rest is `roi_below_target` and phases without a message |
+| Truth and discovery (15%) | `brief.py`, `evidence.py`, `team.py` | found in practice run 4 |
 | Exactly once and recovery (10%) | outbox, `tests/test_never_lost.py` | done |
 | The owner's change (10%) | `router._owner_changed`, run 3 | done |
 | Interview (10%) | reports, FAILURES.md | part |
@@ -46,10 +46,10 @@ Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tes
 | 30+ prospects from the interim world, five bad actors, the owner's script | `market/` | done: 32 teams, 38 people |
 | Memory at the end of each simulated week | `memory/week-1..4/` | part: from a week without a model |
 | Every step of the sales week: trigger, agent, context, model, cost, action, reason | `traces/` | part: from a week without a model |
-| Eval cases from traces, rules, market, each interim scenario; sources; pass^k per version | `evals/` | missing |
-| Each interim scenario: its case, before and after | `FAILURES.md` | part: only faults of our own runs |
+| Eval cases from traces, rules, market, each interim scenario; sources; pass^k per version | `evals/`, `evals/RESULTS.md` | done with fixed answers; with real models after the graded runs |
+| Each interim scenario: its case, before and after | `FAILURES.md` (table generated) | done with fixed answers |
 | Goal, messages, claims, opt-outs, repeats, pilots, cost per day and agent | `RESULTS.md` (generated) | part: from a week without a model |
-| What it does alone, what waits, what it never does, each with traces; one page | `AUTONOMY.md` | missing |
+| What it does alone, what waits, what it never does, each with traces; one page | `AUTONOMY.md` (generated) | part: some lines have no live trace yet |
 | Claims with files, known gaps, note to the owner | `CLAIMS.md` | part: note to the owner missing |
 | Repository link and commit on the submission page | the owner, after a push they approve | missing |
 

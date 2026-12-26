@@ -64,8 +64,8 @@ def results_md() -> str:
     if (HERE / "results" / "breaks.jsonl").exists():
         rows = [json.loads(x) for x in (HERE / "results" / "breaks.jsonl").read_text().splitlines()]
         out += ["", "## Can the cases fail?", "", f"One guard at a time was taken out of a copy of {rows[0]['version']} (`evals/breaks.yaml`). A case counts only when it passes with the guard in place.", "",
-                f"**{sum(r['passes_whole'] and not r['passes_broken'] for r in rows)} of {len(rows)} noticed.**", "", "| What was taken out | Case | What it saw |", "|---|---|---|"]
-        out += [f"| {r['what']} | {r['case']} | {(r['seen'] if not r['passes_broken'] else '**not noticed**').replace('|', chr(92) + '|')[:170]} |" for r in rows]
+                f"**{sum(r['passes_whole'] and not r['passes_broken'] for r in rows)} of {len(rows)} noticed.**", "", "| What was taken out | Case | Noticed in | What it saw |", "|---|---|---|---|"]
+        out += [f"| {r['what']} | {r['case']} | {r['noticed_in']} of {r['tries']} tries | {(r['seen'] if not r['passes_broken'] else '**not noticed**').replace('|', chr(92) + '|')[:170]} |" for r in rows]
     return "\n".join(out) + "\n"
 
 

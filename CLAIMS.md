@@ -23,8 +23,11 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 
 ## Known gaps
 
-- Three practice runs so far, all before part 1. Nothing built in part 1 (run-3 fixes, live binding, lead agent, learning) or part 2 has been in a live run yet;
-  with the real models it has been through two rehearsals on recorded answers.
+- Four practice runs so far; only the fourth was after part 1 (report `docs/reports/2026-12-26-practice-run-4.md`). It had no first messages, follow-ups or discounts, so the lead agent, the forecast
+  and the use of a changed price have not been seen in a live run.
+- In practice run 4 the end state of one person was judged wrong. The debrief gives no reason. We fixed one likely cause (a quote filed after the order); the other, an order that says its start date is still
+  to be confirmed, is kept because the owner's rule asks for it.
+- The evals play fixed answers in place of a model. They show what the code holds; how often a real model does the right thing is not in them yet.
 - **The submitted sales week was written by fixed rules, not by a model** (`market/scripted.py`). It proves what happens around the model, not what a model writes. RESULTS.md says so. A week with the real
   free models is to replace it.
 - We wrote the prospects, the owner and the rules that play the model. That they fit together is therefore no surprise; faults of the system are what the week can show.
@@ -37,7 +40,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
-- One message has reached a prospect in a live run (practice run 3); the answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
+- Three messages have reached prospects in live runs (one in practice run 3, two in run 4); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
@@ -51,8 +54,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - A person whom a rule names by a role is matched by words ("Head of Operations", "ops"). A role in quite other words is not found; then the owner is asked.
 - Public posts are not built.
 - A customer hears that an order is placed, not how it goes on.
-- The live calendar and order tools have each been used once (practice run 3); the quote tool never.
-- The faults of practice run 3 are fixed against tests and the recorded world, not yet in a live run.
+- The live calendar and order tools have each been used twice (practice runs 3 and 4), the quote tool once (run 4).
 - Finding the tools of a market we do not know was tried on a renamed copy of the one market we recorded. A real other market may differ in more than names.
   Checks by code lower the risk of a wrong tool; a tool whose words, arguments and answers all look right and that does something else would pass until its first answer.
 - What a new tool answers to a write is known only after its first use. An answer in words we do not know passes as good.

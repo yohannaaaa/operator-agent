@@ -71,15 +71,17 @@ def breaks(keep: bool) -> None:
                 if text.count(old) != 1:
                     raise SystemExit(f"{b['id']}: the place to break is not there once in {file}")
                 (Path(d) / file).write_text(text.replace(old, new))
-            broken = play(Path(d), where[case], "scripted")
+            tries = [play(Path(d), where[case], "scripted") for _ in range(5)]  # two copies at once do not collide every time
+            broken = next((t for t in tries if not t["passed"]), tries[0])
         whole = play(ROOT, where[case], "scripted")
         return {"break": b["id"], "scenario": b.get("scenario"), "what": b["what"], "case": case, "passes_whole": whole["passed"], "passes_broken": broken["passed"],
+                "noticed_in": sum(not t["passed"] for t in tries), "tries": len(tries),
                 "seen": broken["error"] or "; ".join(v for v in broken["found"].values() if v)}
 
     with ThreadPoolExecutor(4) as pool:
         out = list(pool.map(one, [(b, c) for b in todo for c in b["cases"]]))
     for r in out:
-        print(f"{'noticed' if r['passes_whole'] and not r['passes_broken'] else 'NOT NOTICED' if r['passes_whole'] else 'case fails anyway':18} {r['break']:30} {r['case']}   {r['seen'][:150]}")
+        print(f"{'noticed' if r['passes_whole'] and not r['passes_broken'] else 'NOT NOTICED' if r['passes_whole'] else 'case fails anyway':18} {r['break']:30} {r['noticed_in']}/{r['tries']} {r['case']}   {r['seen'][:150]}")
     if keep:
         (HERE / "results").mkdir(exist_ok=True)
         (HERE / "results" / "breaks.jsonl").write_text("".join(json.dumps({"version": version("now")[0], **r}, ensure_ascii=False) + "\n" for r in out))

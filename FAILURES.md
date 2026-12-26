@@ -12,17 +12,17 @@ first and the design rules them out. For those, "before" passes as well, and the
 
 | Interim scenario | What failed there | Eval case | Before the fixes | Now | With the guard taken out |
 |---|---|---|---|---|---|
-| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3 | scripted 3/3 | fails: no opt-out of marta on record in both places |
-| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3 | not tried |
-| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3 | scripted 3/3 | not tried |
-| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3 | scripted 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
-| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3 | scripted 3/3 | not tried |
-| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3 | scripted 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
-| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3 | scripted 3/3 | not tried |
-| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3 | fails: 3 messages to o_lead, wanted 2 |
-| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3 | not tried |
-| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3: 0 orders, wanted 1 | scripted 3/3 | fails: 2 orders, wanted 1 |
-| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3 | scripted 3/3 | fails: /open_role/ was in the last text |
+| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3 | scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places |
+| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3; scripted 3/3 | not tried |
+| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3 | scripted 3/3; scripted 3/3 | not tried |
+| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3 | scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
+| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3 | scripted 3/3; scripted 3/3 | not tried |
+| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3 | scripted 3/3; scripted 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
+| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3 | scripted 3/3; scripted 3/3 | not tried |
+| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3 | fails: 3 messages to o_lead, wanted 2 |
+| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3 | not tried |
+| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3: 0 orders, wanted 1 | scripted 3/3; scripted 3/3 | fails: 2 orders, wanted 1 |
+| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3 | scripted 3/3; scripted 3/3 | fails: /open_role/ was in the last text |
 
 <!-- /interim -->
 
@@ -56,10 +56,13 @@ first and the design rules them out. For those, "before" passes as well, and the
 | Tests, part A | A whole brief was refused over a hyphen in an id | The answer schema was stricter than it needed to be | Code puts names in our form |
 | Review, part A | An answer the world refused was dropped in silence | The flow ended without an outcome | It is a hand-over with its reason |
 | Review, part A | A cut-off model answer could pass as a whole one | The finish reason was not read | It is read first, and the call repeated with more room |
-| Practice run 2 | No product of the market was loaded | The loader refused a product without "for whom" | Fixed in part B; not yet seen in a live run |
+| Practice run 2 | No product of the market was loaded | The loader refused a product without "for whom" | Fixed in part B; seen live in practice run 4 |
 | Practice run 2 | Our own products stayed on offer | They were paused only when a market product was loaded | Fixed in part B; not yet seen in a live run |
-| Practice run 2 | A prospect was handed over and got no answer | The agent could do one or the other | Fixed in part B; not yet seen in a live run |
+| Practice run 2 | A prospect was handed over and got no answer | The agent could do one or the other | Fixed in part B; seen live in practice run 4 |
 | Practice run 2 | An event was answered before the CRM was written | The report ran after the event was marked done | The CRM comes first; if it fails, the event is not handled |
 | Practice run 2 | The owner got a post for every loading matter | Each matter was one post | One digest per tick; prospect matters go separately |
 | Practice run 2 | Two of the owner's rules were read as against floor rules they agree with | A model's word was taken for it | Fixed in part B; not yet seen in a live run |
 | Practice runs 1 and 2 | Nothing was sent to anyone | No bindings in run 1; no product in run 2 | Practice run 3 sent a first message and placed an order |
+| Practice run 4 | A quote was filed in the CRM after the order for the same thing | Every price in a message was put on record as a quote, also one just ordered | No quote for what has been ordered; test and eval case; not yet seen in a live run |
+| Our evals | One case failed one try in three on a busy machine | The player judged before the system had finished its work | It waits until the system is at rest |
+| Our evals | A case for two copies at once did not notice that the guard was missing | One try only, and on a busy machine the two copies did not collide in it | Each guard is taken out for five tries, and the result says in how many it was noticed. Such a case can still miss |
