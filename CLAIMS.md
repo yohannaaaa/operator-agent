@@ -49,6 +49,9 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Checks on wording (promises, discounts, typed figures, names) can miss a phrase.
 - Free models share one limit per minute. Calls wait for their turn, so in a busy hour answers are late rather than lost: with the limits we set, about fourteen calls a minute for everybody. A call that is
   refused for four minutes on end is given back and made again at the next heartbeat. The limits are read from one rehearsal and from the provider's refusals; Google shows the real ones only in its console.
+- The busy market of 18 people was played to the end with fixed answers only. With the real models seven of them were (`docs/reports/2026-12-26-hardening.md`); the last change to the conversation agent's
+  instructions came after that and has not been tried with a real model.
+- An evidence entry that the reader skips is taken from the page by code for every product this market sells. When a page means only one of them without saying so, the claim is attached too widely.
 - No inbox of a live world has been read yet. The practice world had no message in one while we recorded it, so the shape of a message there is not known; `inboxes.py` reads it by its content.
   A reply that comes both as an event and in an inbox more than a day apart, with no id in common, would be answered twice.
 - Discovery stops when somebody gives the same answer three times, so up to two repeats can still be counted against us.

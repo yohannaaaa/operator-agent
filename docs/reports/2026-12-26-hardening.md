@@ -26,15 +26,31 @@ No Sim Hours run and no push was made. Everything below is general: no person, t
 
 ## The busy market with the real models
 
-REHEARSAL
+Four starts, all on this machine, with the free models, in the share kept for tests. Nothing was sent anywhere.
+
+| Try | Log in `data/logs/` | What it showed |
+|---|---|---|
+| 1, 18 people | `rehearse-final-1-old-queue.txt` | Refusals for a full minute counted as failed tries; ten calls went to the slow third route, and none of them brought an answer. Fixed; stopped by us |
+| 2, 18 people | `rehearse-final-2-long-pauses.txt` | A model that is overloaded for a moment (503) was paused for everybody, longer each time. Fixed; stopped by us |
+| 3, 18 people | `rehearse-final-3.txt` | Two real faults. The evidence page became one rule and no claim, so somebody who asked how we stop bad changes read that we do not. And a company of ten was told that it has under ten people. Both fixed; stopped by us, because the calls would not have lasted |
+| 4, seven of the 18 | `rehearse-final-4-seven-people.txt` | Ran to the end: 35 calls in 290 seconds, and none of the checks of `tests/final_like.py` found a fault. The company of nine waited for the owner's written yes, the company of ten did not, and a stop that lay only in the LinkedIn inbox was kept |
+
+**The 18 people have not been played to the end with the real models.** With fixed answers they have (`tests/test_final_like.py`).
+After try 4 we changed the instructions of the conversation agent once more (a claim only where it answers the question) and took out two clumsy phrases by code. The code is tested; the instruction has not been tried with a real model.
 
 ## Tested
 
-TESTED
+- The full suite: 773 of 773 tests (`data/logs/suite-hardening-final`).
+- Evals with fixed answers, three tries each: 55 of 55 cases; the version before the fixes 28 of 55 (`evals/RESULTS.md`). Four cases are new. They show what the code holds, not how a model writes.
+- With one guard taken out at a time: all 17 are noticed (`evals/results/breaks.jsonl`).
+- 37 further deliberate breaks of the new code: 34 were caught at first; the tests for the other three were made stricter, and then they were caught too.
+- The upgrade of the live database (version 11 to 13) on a copy: no row lost.
 
 ## Open
 
 - No live inbox has been seen with a message in it. The shape is a guess that `inboxes.py` tries to be independent of.
 - p1's wrong end state in run 4 is still not explained. The quote after the order is fixed. The order still says `to be confirmed (asked for: week-2)`, because the owner's rule wants a start date checked first. Whether to write the plain
   week instead is the owner's decision.
+- About fourteen calls a minute for everybody is little for a market in which 18 people write at once: answers then take one to three minutes. `deliver` still answers in time, with `accepted`.
+- The test share of today's calls is used up. The 400 calls for each Gemini model that are kept for the runs are untouched by this round.
 - The rest is in CLAIMS.md, known gaps.
