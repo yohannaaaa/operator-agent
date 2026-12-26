@@ -104,7 +104,7 @@ class FrontDoor:
             self.router.wake()
         return answer
 
-    def deliver(self, args: dict, transport_run_id: str | None = None) -> dict:
+    def deliver(self, args: dict, transport_run_id: str | None = None, waited_s: float = 0.0) -> dict:
         event_id, kind = args["event_id"], args["kind"]
         with self.db.tx() as con:
             session = _session(con, transport_run_id)
@@ -130,7 +130,7 @@ class FrontDoor:
                     virtual_now=args.get("virtual_now"), payload=args.get("payload"))
         log("event_received", run_id=run_id, event_id=event_id, kind=kind, status=status)
         if answer is None:
-            done = self.router.wait(run_id, event_id)
+            done = self.router.wait(run_id, event_id, waited_s)
             answer = {"event_id": event_id, "status": "handled" if done else "accepted",
                       "summary": done or "stored and queued"}
             with self.db.tx() as con:

@@ -12,9 +12,11 @@ from __future__ import annotations
 import json
 import random
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -34,8 +36,9 @@ OUTPUT_TOKENS = 6000
 MORE_OUTPUT_TOKENS = 16000  # for the call after an answer that was cut off
 CUT_OFF = {"length", "max_tokens"}         # OpenAI's word and Gemini's
 ENDED_WELL = {"stop", "end_turn", "eos", ""}  # "": a provider that does not say; the schema still decides
+SOONER_S = 3.0  # a route may keep us waiting this long before the next one goes first
 FIRST_PAUSE_S = 2.0  # after a refusal by a busy free tier; doubled each time
-_calls = ThreadPoolExecutor(24, "model")  # an abandoned call keeps its thread until its socket times out
+_calls = ThreadPoolExecutor(40, "model")  # an abandoned call keeps its thread until its socket times out
 
 
 class ModelError(Exception):
@@ -44,6 +47,42 @@ class ModelError(Exception):
     def __init__(self, msg: str = "", calls: list[tuple[str, str]] | None = None):
         super().__init__(msg)
         self.calls = calls or []
+
+
+class Pace:
+    """Keeps the calls to each route within its limit a minute. Whoever asks gets the next free moment, in the order of asking, and is
+    never refused for being one too many. While a route is taken, everybody else goes on: only the one who asked waits."""
+
+    def __init__(self, window_s: float = 60.0):
+        self.window_s, self._given, self._not_before, self._lock = window_s, {}, {}, threading.Lock()
+
+    def _next(self, route: str, now: float) -> float:
+        most = (budget.settings()["routes"].get(route) or {}).get("per_minute")
+        given = self._given.setdefault(route, deque())
+        while given and given[0] <= now - self.window_s:
+            given.popleft()
+        free = max(now, self._not_before.get(route, 0.0))
+        return max(free, given[-most] + self.window_s) if most and len(given) >= most else free
+
+    def wait_for(self, route: str) -> float:
+        """How long a call to this route would have to wait now."""
+        with self._lock:
+            now = time.monotonic()
+            return self._next(route, now) - now
+
+    def take(self, route: str) -> None:
+        with self._lock:
+            now = time.monotonic()
+            at = self._next(route, now)
+            self._given[route].append(at)
+        if at - now > 1:
+            log("model_queue", route=route, wait_s=round(at - now, 1))
+        time.sleep(max(0.0, at - now))
+
+    def busy(self, route: str, wait_s: float) -> None:
+        """The provider itself says that it is too much: nobody asks this route before then."""
+        with self._lock:
+            self._not_before[route] = max(self._not_before.get(route, 0.0), time.monotonic() + wait_s)
 
 
 class NoneLeft(Exception):
@@ -124,6 +163,7 @@ def check_answer(text: str, finish: str | None, schema: dict) -> dict:
 
 class Models:
     def __init__(self):
+        self.pace = Pace()
         self._out: dict[tuple[str, str], float] = {}  # a route whose free calls of the day are used up -> when to ask it again
 
     def _usable(self, routes: list[str]) -> list[tuple[str, str]]:
@@ -134,7 +174,10 @@ class Models:
             if n and r.partition(":")[0] in PROVIDERS and not config.get(PROVIDERS[r.partition(":")[0]][1]):
                 continue
             known.append(check_free(r))
-        return [r for r in known if self._out.get(r, 0) <= now]
+        left = [r for r in known if self._out.get(r, 0) <= now]
+        waits = {r: self.pace.wait_for(f"{r[0]}:{r[1]}") for r in left}
+        # In their own order, unless the first is full for now and another could answer clearly sooner.
+        return sorted(left, key=lambda r: max(0.0, waits[r] - SOONER_S))
 
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
         """At most two routes, two calls each, not counting a route that is out for the day; CALL_LIMIT_S a call. A second call always changes something:
@@ -183,6 +226,7 @@ class Models:
     def _within_limit(self, *call) -> tuple[str, str | None, int, int]:
         """The limit is on the whole call. A socket time-out alone restarts with every byte received. A
         refusal because the free tier is busy is no answer: it is tried again while there is time left."""
+        self.pace.take(f"{call[0]}:{call[1]}")  # waiting for our turn is no fault of the call, so its time starts after it
         deadline, pause = time.monotonic() + CALL_LIMIT_S, FIRST_PAUSE_S
         while True:
             row = budget.begin(f"{call[0]}:{call[1]}")
@@ -200,6 +244,7 @@ class Models:
                     self._out[call[:2]] = time.monotonic() + (asked or 1800.0)
                 if "PerDay" in quota or time.monotonic() + wait >= deadline:
                     raise urllib.error.HTTPError(e.url, e.code, quota, e.headers, None) from None
+                self.pace.busy(f"{call[0]}:{call[1]}", wait)
                 time.sleep(wait)
                 pause *= 2
 

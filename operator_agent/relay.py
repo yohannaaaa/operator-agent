@@ -28,10 +28,11 @@ from .mcp_client import McpClient, McpError
 DEFAULT_URL = "https://simhours.10academy.org/api/mcp/relay"
 POLLERS = 3
 REPLY_TRIES = 4
-WORKERS = 6
+WORKERS = 24  # deliveries that wait for their answer at the same time: a burst from everybody in a market
+WARM = 6      # of these have their connection from the start; the others open one when they are needed
 
 
-def handle(front_door: FrontDoor, item: dict) -> tuple[dict | None, dict | None]:
+def handle(front_door: FrontDoor, item: dict, waited_s: float = 0.0) -> tuple[dict | None, dict | None]:
     """(output, error) for one inbox item."""
     kind, tool, args = item.get("kind"), item.get("tool"), item.get("args") or {}
     if kind == "health":
@@ -47,7 +48,8 @@ def handle(front_door: FrontDoor, item: dict) -> tuple[dict | None, dict | None]
     except jsonschema.ValidationError as e:
         # The path only: the message can quote the value, which may be a token.
         return None, {"code": "invalid_input", "message": f"{tool}: {e.validator} at {e.json_path}"}
-    return getattr(front_door, tool)(args, transport_run_id=item.get("run_id")), None
+    more = {"waited_s": waited_s} if tool == "deliver" and waited_s > 0.5 else {}
+    return getattr(front_door, tool)(args, transport_run_id=item.get("run_id"), **more), None
 
 
 def storable(value):
@@ -106,8 +108,8 @@ class Relay:
             pass
 
     def start(self) -> None:
-        all_here = threading.Barrier(WORKERS)
-        for _ in range(WORKERS):
+        all_here = threading.Barrier(WARM)
+        for _ in range(WARM):
             self._events.submit(self._warm_up, all_here)
         for n in range(POLLERS):
             threading.Thread(target=self._poll, args=(n,), name=f"relay-poll-{n}", daemon=True).start()
@@ -145,7 +147,7 @@ class Relay:
         mid, tool = item.get("message_id"), item.get("tool")
         try:
             try:
-                output, error = handle(self.front_door, item)
+                output, error = handle(self.front_door, item, time.monotonic() - timing._start)
             except Exception as e:
                 log("tool_error", tool=tool, message_id=mid, error=f"{type(e).__name__}: {e}"[:200])
                 output, error = None, {"code": "internal_error"}

@@ -89,4 +89,5 @@ def test_a_page_that_the_change_only_points_to_is_read_again(practice):  # noqa:
     assert door.deliver(change)["status"] == "handled"
     from operator_agent.registry import RunRegistry
     assert RunRegistry(db, "run-1").current().product["product-a"]["prices"]["pilot"]["amount_cents"] == 450000
-    assert len(door.router.executor.models.contexts("brief_reader")) == before + 2  # the change and the one page that is new
+    read = door.router.executor.models.contexts("brief_reader")[before:]
+    assert {("GOAL" in t, "Every capability claim" in t, "R1. Only quote" in t) for t in read} == {(False, False, False), (True, False, False)}  # the change and the one new page

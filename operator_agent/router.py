@@ -40,7 +40,7 @@ RETRY_S = 5.0
 NOTHING_ON_OFFER = "nothing is on offer, so nobody is written to first"
 AT_ONCE = 3           # people worked on side by side in one tick
 LOOK_AGAIN_S = 30.0   # between two looks into the inboxes, when it is not a tick that looks
-WORKERS = 16          # lanes at work at the same time
+WORKERS = 40          # lanes at work at the same time; most of them wait for a model
 
 
 class CannotHandle(Exception):
@@ -92,9 +92,9 @@ class Router:
         with self._changed:
             self._changed.notify_all()
 
-    def wait(self, run_id: str, event_id: str) -> str | None:
-        """The summary once the event is handled, or None when it is not done in time."""
-        deadline = time.monotonic() + self.inline_s
+    def wait(self, run_id: str, event_id: str, waited_s: float = 0.0) -> str | None:
+        """The summary once the event is handled, or None when it is not done in time. `waited_s`: how long ago it arrived."""
+        deadline = time.monotonic() + max(0.0, self.inline_s - waited_s)
         self.wake()
         with self._changed:
             while time.monotonic() < deadline and not self._closing:

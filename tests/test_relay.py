@@ -12,7 +12,7 @@ from conftest import event, start_args
 
 from operator_agent import config
 from operator_agent.mcp_client import McpClient, McpError
-from operator_agent.relay import WORKERS, Relay, handle
+from operator_agent.relay import WARM, WORKERS, Relay, handle
 from operator_agent.server import single_instance
 
 
@@ -202,13 +202,13 @@ def test_describe_is_well_inside_its_deadline_on_a_slow_network(fake, door):
 def test_every_thread_is_warm_before_its_first_item(running):
     """All sessions exist soon after start, so a burst of events opens no connection."""
     deadline = time.monotonic() + 5
-    while running.connections < 3 + WORKERS and time.monotonic() < deadline:
+    while running.connections < 3 + WARM and time.monotonic() < deadline:
         time.sleep(0.02)
-    for n in range(WORKERS):
+    for n in range(WARM):
         running.items.put({"message_id": f"b{n}", "kind": "call", "tool": "deliver", "args": event(f"b{n}")})
-    for _ in range(WORKERS):
+    for _ in range(WARM):
         running.replies.get(timeout=5)
-    assert running.connections == 3 + WORKERS
+    assert running.connections == 3 + WARM
 
 
 def test_each_reply_logs_its_steps(running):
