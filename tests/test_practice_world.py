@@ -272,7 +272,7 @@ def test_the_owners_note_beside_a_no_settles_what_needs_a_yes(practice):
     door, world, db = practice
     door.router.brief.executor.models.answers["brief_reader"] = reads_the_note
     door.deliver(seen_event("p-tick"))
-    assert until(lambda: world.made("teamchat_request_approval"))
+    assert until(lambda: db.query("SELECT 1 FROM approvals WHERE world_id IS NOT NULL"))
     world.approval = {"status": "rejected", "note": NOTE}
     door.deliver({**seen_event("p-tick"), "event_id": "decided", "kind": "approval.decided"})
     rule = exempt(db)
