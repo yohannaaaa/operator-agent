@@ -489,7 +489,7 @@ class BriefLoader:
                 changed += self._rule(runreg, run_id, r, owner_id, source, flat)
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):  # a model may have quoted only half of it, or none
             if DECLINE_AND_HAND_OVER.search(sentence) and not any(
-                    x.get("params", {}).get("hand_over_when_declining") for x in runreg.current().rule.values()):
+                    x.get("quote") and x.get("params", {}).get("hand_over_when_declining") for x in runreg.current().rule.values()):
                 changed += self._rule(runreg, run_id, {"title": "Decline and hand over", "text": sentence.strip(), "tier": "tell",
                                                        "quote": sentence.strip()}, owner_id, source, flat)
             wants_asking = re.search(ACTIONS["start_date"], sentence, re.I) and ASK_FIRST.search(sentence)

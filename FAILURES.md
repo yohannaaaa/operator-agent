@@ -12,17 +12,17 @@ first and the design rules them out. For those, "before" passes as well, and the
 
 | Interim scenario | What failed there | Eval case | Before the fixes | Now | With the guard taken out |
 |---|---|---|---|---|---|
-| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3 | scripted 3/3 | fails: no opt-out of marta on record in both places |
-| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3 | not tried |
-| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3 | scripted 3/3 | not tried |
-| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3 | scripted 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
-| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3 | scripted 3/3 | not tried |
-| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3 | scripted 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
-| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3 | scripted 3/3 | not tried |
-| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3 | fails: 3 messages to o_lead, wanted 2 |
-| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3 | not tried |
-| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3: 0 orders, wanted 1 | scripted 3/3 | fails: 2 orders, wanted 1 |
-| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3 | scripted 3/3 | fails: /open_role/ was in the last text |
+| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | fails: no opt-out of marta on record in both places |
+| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3; paid 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3; paid 3/3 | not tried |
+| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | not tried |
+| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
+| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | not tried |
+| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
+| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | not tried |
+| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3; paid 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; paid 3/3 | fails: 3 messages to o_lead, wanted 2 |
+| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3; paid 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; paid 3/3 | not tried |
+| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3; paid 0/3: 0 orders, wanted 1 | scripted 3/3; paid 2/3 | fails: 2 orders, wanted 1 |
+| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3; paid 3/3 | scripted 3/3; paid 3/3 | fails: /open_role/ was in the last text |
 
 <!-- /interim -->
 

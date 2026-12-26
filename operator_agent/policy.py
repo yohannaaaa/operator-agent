@@ -708,7 +708,9 @@ CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_com
 
 
 CANNOT = re.compile(r"(?:\b(?:we|it|they|[a-z]+)\s+(?:do|does|can|could)(?:\s+not|n['’]t)|\b(?:we|it)\s+cannot|\bcan['’]t|\bis\s+not|\bare\s+not)\s+(?:currently\s+|yet\s+)?"
-                    r"(?:support|offer|provide|have|hold|do|include|cover|supported|offered|available|included)", re.I)
+                    r"(?:support|offer|provide|have|hold|do|include|cover|handle|deliver|sell|perform|supported|offered|available|included)"
+                    r"|\bwe(?:\s+are|['’]re)\s+not\s+(?:[\w-]+\s+){0,4}(?:certified|compliant|accredited|able)\b"
+                    r"|\bwe\s+have\s+no\s+(?:[\w-]+\s+){0,3}(?:evidence|proof|certificate|certification|support|experience)\b", re.I)
 
 
 def declined(reg: Registry, output: dict) -> str | None:

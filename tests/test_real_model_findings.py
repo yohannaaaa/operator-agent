@@ -23,9 +23,14 @@ def test_any_other_answer_is_left_alone(mail, output, asked):
     assert policy.asks_when_told(mail, output, asked) is None
 
 
-def test_a_no_reaches_the_owner_in_every_market():
-    said = policy.declined(registry.load(), {"next": "send", "body": "Hi Ada. We do not support on-premise installation."})
-    assert said and "on-premise" in said
+@pytest.mark.parametrize("no", ["We do not support on-premise installation.", "We are not SOC 2 certified.", "We have no evidence that it works on mobile apps.", "We do not handle database migrations."])
+def test_a_no_reaches_the_owner_in_every_market(no):
+    assert policy.declined(registry.load(), {"next": "send", "body": f"Hi Ada. {no} Shall we talk?"}) == no
+
+
+@pytest.mark.parametrize("no_no", ["We are not in a hurry.", "We have no free time on Monday.", "Your order is not late.", "We have the evidence for that."])
+def test_what_is_no_refusal_of_a_need_is_not_taken_for_one(no_no):
+    assert policy.declined(registry.load(), {"next": "send", "body": f"Hi Ada. {no_no}"}) is None
 
 
 @pytest.mark.parametrize("name", ["message", "templated_message"])
