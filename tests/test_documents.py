@@ -27,7 +27,7 @@ def documents() -> list[str]:
 
 
 @pytest.mark.parametrize("text,gap", [
-    ("- Suite: @SUITE@.", True), ("Evals: `@EVALS@`", True), ("It took TBD seconds", True), ("XX% of them", True), ("N of 63 cases", True), ("[fill in] cases", True), ("We saw ?? of them", True), ("{{figure}}", True),
+    ("- Suite: @SUITE@.", True), ("- Suite: @suite count@.", True), ("Evals: `@EVALS@`", True), ("It took TBD seconds", True), ("XX% of them", True), ("N of 63 cases", True), ("[fill in] cases", True), ("We saw ?? of them", True), ("{{figure}}", True),
     ("Suite: 848 of 848", False), ("a todo list", False), ("A message carries `{{price:...}}`", False), ("Write to ops@firm.example or sales@firm.example", False), ("[figures](RESULTS.md)", False), ("Is that so?", False)])
 def test_a_gap_is_seen_and_ordinary_text_is_not(text, gap):
     assert bool(gaps(text)) is gap

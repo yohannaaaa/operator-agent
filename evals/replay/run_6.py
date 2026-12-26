@@ -1,6 +1,6 @@
 """Practice run 6 again, with its delays at a tenth, in a market that does one thing at a time. The mail comes when start_session has answered.
 
-  .venv/bin/python evals/replay/run_6.py old:cd1d8be new:HEAD > docs/reports/data/run-6-timing.jsonl
+  .venv/bin/python evals/replay/run_6.py old:cd1d8be new:HEAD > docs/reports/figures/run-6-timing.jsonl
 
 Each version is taken from git and played three times. The answers of the models are fixed; only the waiting is measured. The delays: 20 seconds for a
 question to a person, 7 for a text read by a model, 2 for a mail read or written. pytest finds the part below in the copy of each version."""

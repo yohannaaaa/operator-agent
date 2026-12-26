@@ -1,7 +1,8 @@
-"""Runs every test file, eight at a time, each in a process of its own:  .venv/bin/python scripts/suite.py [<name>]
-The output goes to data/logs/suite-<name>/, and the counts to docs/reports/data/<name>-suite.json, from where a report takes them."""
+"""Runs every test file, eight at a time (SUITE_WORKERS), each in a process of its own:  .venv/bin/python scripts/suite.py [<name>]
+The output goes to data/logs/suite-<name>/, and the counts to docs/reports/figures/<name>-suite.json, from where a report takes them."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,6 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def passed(texts: list[str]) -> int:
+    return sum(int(n) for t in texts for n in re.findall(r"(\d+) passed", t))
 
 
 def main() -> int:
@@ -26,16 +31,26 @@ def main() -> int:
         (logs / f"{file.stem}.txt").write_text(text)
         return text
 
-    with ThreadPoolExecutor(8) as pool:
-        texts = list(pool.map(one, sorted((ROOT / "tests").glob("test_*.py"))))
+    documents = ROOT / "tests" / "test_documents.py"  # comes last: it compares a report with the count that this script writes
+    with ThreadPoolExecutor(int(os.environ.get("SUITE_WORKERS", 8))) as pool:
+        texts = list(pool.map(one, sorted(f for f in (ROOT / "tests").glob("test_*.py") if f != documents)))
     there = subprocess.run([*pytest, "--collect-only", "tests"], cwd=ROOT, capture_output=True, text=True).stdout
-    count = {"tests": int(re.search(r"(\d+) tests collected", there)[1]), "passed": sum(int(n) for t in texts for n in re.findall(r"(\d+) passed", t)),
+    last = len(re.findall(r"^tests/test_documents\.py::", there, re.M))
+    count = {"tests": int(re.search(r"(\d+) tests collected", there)[1]), "passed": passed(texts) + last,
              "commit": subprocess.run(["git", "describe", "--always", "--dirty=+changes"], cwd=ROOT, capture_output=True, text=True).stdout.strip()}
+
+    def write() -> None:
+        if name != "last":
+            (ROOT / "docs" / "reports" / "figures" / f"{name}-suite.json").write_text(json.dumps(count) + "\n")
+            subprocess.run([sys.executable, ROOT / "scripts" / "report_figures.py"], cwd=ROOT, check=True)
+
+    write()
+    texts.append(one(documents))
+    if (really := passed(texts)) != count["passed"]:
+        count["passed"] = really
+        write()
     for line in (x for t in texts for x in t.splitlines() if re.match(r"(E  |FAILED|ERROR)", x)):
         print(line[:300])
-    if name != "last":
-        (ROOT / "docs" / "reports" / "data").mkdir(exist_ok=True)
-        (ROOT / "docs" / "reports" / "data" / f"{name}-suite.json").write_text(json.dumps(count) + "\n")
     print(count)
     return count["tests"] != count["passed"]
 

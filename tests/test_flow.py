@@ -80,6 +80,8 @@ def run(db, tmp_path, monkeypatch):
         made.append(r)
         if start:
             r.door.start_session({**start_args(), "brief": brief})
+            # On a busy machine a heartbeat could come while the first question is still open; the first messages then rightly follow a moment later.
+            until(lambda: r.db.query("SELECT 1 FROM setup WHERE part='read_people'") and not r.router._asking, 1.5)
         return r
 
     yield make

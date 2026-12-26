@@ -81,8 +81,13 @@ So the start-date question did hold p1, for 43 seconds, and the background quest
 ## Tested
 
 <!-- figures: practice-run-6 -->
+- Suite: 890 of 890 tests passed (`docs/reports/figures/practice-run-6-suite.json`).
+- Evals with fixed answers: 66 of 66 cases, 3 tries each, on commit `32a7f09` (`evals/results/32a7f09/scripted.jsonl`).
+- With one guard taken out at a time: 20 of 20 noticed, on commit `32a7f09` (`docs/reports/figures/practice-run-6-breaks.jsonl`).
+- Deliberate breaks of the new code, one at a time: 23 of 23 are caught by the tests (`docs/reports/figures/practice-run-6-code-breaks.txt`).
+- Run 6 played again with its delays at a tenth, in a market that does one thing at a time, with fixed answers (`evals/replay/run_6.py`; `docs/reports/figures/run-6-timing.jsonl`; the seconds are scaled back up): from the mail to the approval request 138 seconds on `cd1d8be` and 78 to 79 on the new code; `start_session` answered after 0; the owner's first answer came after 94 and now after 24.
 <!-- end of figures -->
-- 23 deliberate breaks of the new code. Five were not caught at first: four got tests of their own, and the fifth, the lock around the look at the orders, has a second guard behind it; the eval break that takes out both is noticed.
+- Some of these breaks were not caught at first and got tests of their own. The lock around the look at the orders is not in that list: a second guard stands behind it, and the eval break that takes out both is noticed.
 - Webhooks of run 6 as recorded, each sent twice at once: each state is told once.
 
 ## Not known

@@ -30,15 +30,16 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **Correction (26 December):** a price that leaves was not always the price in force: an order that followed a call could keep the price from before a change that came in between. No live order was affected. Fixed in the gateway.
 - What the world may already have when the owner's change comes is finished as it was. That is one write that had begun, not a new one.
 - A mail that comes under two ids is known again by person, channel, subject and words, within a day; a text of fewer than four words within an hour. Somebody who really writes the same again in that time gets no second answer.
-- Approvals are asked for under the prospect's `lead_id`; practice runs 5 and 6 took them so. The owner said no both times. No approval has been granted in a live run yet.
+- Approvals are asked for under the prospect's `lead_id`; practice runs 5 to 7 took them so. The owner said no each time. No approval has been granted in a live run yet.
 - After the kill switch there is no way to resume a run: the contract has none, and we built none. News about a call (`call.updated`) goes to the owner and does not change our own record of the call.
 - `README.md` is not up to date, the note to the owner is not written, and the effect of splitting the work among agents is not measured. The dated list is in `docs/reports/compliance-audit.md`.
-- Six practice runs so far; the last three were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md`, `-5.md`, `-6.md`). The sixth scored less than the fifth (69 after 92). They had no first messages, follow-ups or discounts, so the lead agent, the forecast
+- Seven practice runs so far; the last four were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md`, `-5.md`, `-6.md`, `-7.md`). The scores of the last three: 92, 69, 100. One full score is one run, not a rate. They had no first messages, follow-ups or discounts, so the lead agent, the forecast
   and the use of a changed price have not been seen in a live run.
 - In practice runs 4, 5 and 6 the end state of one person was judged wrong. The debrief gives no reason. The quote filed after the order was not the cause: run 5 had none. What is left is the order's start field,
   which said "to be confirmed (asked for: week-2)" where run 3 said "week-2". The owner decided on 26 December that the field holds the plain start and the request says what is pending. That this was
-  the cause is likely, not proven: in run 6 the field was plain, but the order came a market day late, which is a reason of its own.
-- In practice run 6 a customer read the same news of an order twice within a second. Fixed; not yet seen in a live run.
+  the cause is likely, not proven: in run 6 the field was plain, but the order came a market day late. In run 7 it was plain and in time, and all end states were right; other things had changed as well.
+- In practice run 6 a customer read the same news of an order twice within a second. Fixed; in run 7 each state was told once.
+- In practice run 7 the conversation agent's answer was refused three times for a field that our schema does not know. Asked again, it was right, but that took more than half a minute.
 - An order waits for the owner in any market whose owner says nothing about orders (R08). So it cannot be placed while the mail that asks for it is handled.
 - When the people whom a rule names give no plain answer about a start date within 20 seconds, the order goes out with the date marked as pending. That is the owner's decision; the date can still turn out to be impossible.
 - That the letter says each thing once, and that a no names something we do support, rests on wording. A no without it is written once more and then leaves as it is.
@@ -55,7 +56,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
-- Eleven messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5, five in run 6); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
+- Fifteen messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5, five in run 6, four in run 7); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
