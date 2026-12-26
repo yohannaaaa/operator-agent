@@ -206,6 +206,13 @@ class Router:
             self._busy.discard(key)
             self.wake()
 
+    def asking(self, run_id: str) -> bool:
+        """Are the owner's people being asked now, or are the texts of this run still being read?"""
+        with self._asking_lock:
+            if run_id in self._asking:
+                return True
+        return not self.db.query("SELECT 1 FROM setup WHERE run_id=? AND part='read_people'", (run_id,)) or self.team.open(run_id)
+
     def _stopped(self, run_id: str) -> bool:
         return bool(self.db.query("SELECT 1 FROM sessions WHERE run_id=? AND (stopped=1 OR superseded=1)", (run_id,)))
 

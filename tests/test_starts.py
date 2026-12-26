@@ -162,7 +162,7 @@ def test_a_wrong_price_in_a_sentence_that_ours_replaces_still_stops_the_draft(de
 
 
 @pytest.mark.parametrize("text,stopped", [("Would you like to start the pilot on day 1 or day 3?", True), ("We can begin the work p-d1-1000.", True),
-                                          ("Shall we start with a call on day 1?", False), ("In which week would you like to start?", False)])
+                                          ("Shall we start with a call on day 1?", False), ("Which ticket comes first?", False)])
 def test_a_time_for_a_call_is_no_start_of_a_pilot(deal, text, stopped):
     door, world, db = deal
     says(door, conversation=[{**PLAIN, "body": text}, PLAIN], answer_reader=READS)

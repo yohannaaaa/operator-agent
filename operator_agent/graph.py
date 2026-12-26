@@ -210,6 +210,9 @@ class MessageFlow:
                     needless := policy.needless_hand_over(output, asked_for, policy.covered_by(self.db, view, reg))):
                 self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", needless)
                 return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {needless}. Write a new one."})
+            if tries == 1 and not given and last and (told := policy.asks_when_told(own_words(last["body"]), output, asked_for)):
+                self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", told)
+                return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {told}. Write a new one."})
             unwanted = unasked(view, output, bool(no) or output["next"] == "send_and_hand_to_owner")
             if unwanted:  # nobody asked for it: the answer goes without
                 output = dropped(output, unwanted)

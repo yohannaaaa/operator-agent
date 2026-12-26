@@ -1,0 +1,36 @@
+"""What the evals with a real model showed on 26 December: an order asked for again and again, and a no that the owner never heard of."""
+
+import jsonschema
+import pytest
+
+from operator_agent import policy, registry
+from operator_agent.executor import OUTPUTS
+
+WHEN = {"next": "send", "body": "Hi Ada. When next week would you like to start?", "commitments": []}
+
+
+@pytest.mark.parametrize("mail", ["We order the pilot. Start next week, please.", "Please start on Monday.", "Go ahead, as soon as you can.", "Start it on 2027-02-01.", "We want week 2."])
+def test_a_start_that_was_given_is_not_asked_for_again(mail):
+    assert "already said when" in policy.asks_when_told(mail, WHEN, ["pilot"])
+
+
+@pytest.mark.parametrize("mail,output,asked", [
+    ("We order the pilot.", WHEN, ["pilot"]),                                                             # they did not say when
+    ("Can we talk next week?", WHEN, ["call"]),                                                           # they did not order
+    ("We order. Start next week.", {**WHEN, "actions": [{"type": "order_pilot"}]}, ["pilot"]),            # the order is there
+    ("We order. Start next week.", {**WHEN, "body": "Hi Ada. Which ticket comes first?"}, ["pilot"])])    # another question
+def test_any_other_answer_is_left_alone(mail, output, asked):
+    assert policy.asks_when_told(mail, output, asked) is None
+
+
+def test_a_no_reaches_the_owner_in_every_market():
+    said = policy.declined(registry.load(), {"next": "send", "body": "Hi Ada. We do not support on-premise installation."})
+    assert said and "on-premise" in said
+
+
+@pytest.mark.parametrize("name", ["message", "templated_message"])
+def test_promises_are_listed_when_something_is_sent_and_only_then(name):
+    check = jsonschema.Draft202012Validator(OUTPUTS[name]).is_valid
+    nothing = {"next": "does_not_fit" if name == "templated_message" else "no_reply", "reason": "they build no software"}
+    sent = {"next": "send", "body": "Hi."} if name == "message" else {"next": "send", "template_id": "t", "slots": {"a": "b"}}
+    assert check(nothing) and not check(sent) and check({**sent, "commitments": []})

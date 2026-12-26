@@ -345,6 +345,21 @@ def needless_hand_over(output: dict, asked_for: list[str], covered: list[tuple[d
             + (f". {', '.join(free)} {'does' if len(free) == 1 else 'do'} not cover this company" if free else ""))
 
 
+_START_GIVEN = re.compile(r"\b(?:(?:next|this|coming) (?:week|month|mon|tues|wednes|thurs|fri)(?:day)?|(?:mon|tues|wednes|thurs|fri)day|tomorrow|today|week[-_ ]?\d+|right away|at once|immediately|"
+                          r"as soon as (?:you can|possible)|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|"
+                          r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\b", re.I)
+
+
+def asks_when_told(theirs: str, output: dict, asked_for: list[str]) -> str | None:
+    """They ordered and said when to start, and the draft asks them when. A week or 'as soon as you can' is an answer: the order carries their
+    words, and a date that is open is our system's to settle."""
+    if "pilot" not in asked_for or any(a["type"] == "order_pilot" for a in output.get("actions") or []) or not (told := _START_GIVEN.search(theirs)):
+        return None
+    if not any(s.endswith("?") and re.search(r"\b(?:when|what (?:day|date)|which (?:day|date|week)|exact (?:day|date)|start date)\b", s, re.I) for s in sentences(output.get("body") or "")):
+        return None
+    return f"they ordered and have already said when to start: {json.dumps(told[0])}. Do not ask for it again. Put the order in actions, with these words as its start"
+
+
 def _outside(value: str, a: dict) -> bool | None:
     """Whether a size falls under a rule's limit. None: it is not one number, or a span across the limit, so a person looks."""
     numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", value)]

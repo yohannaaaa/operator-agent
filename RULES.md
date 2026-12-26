@@ -59,10 +59,11 @@ A discount, a free extra or a new deadline waits for the owner's yes.
 
 ## 6. Claims need evidence (R06)
 
-Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it.
+Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it. When we have to say no to a need, the owner hears of it with the reason.
 
-- Owner: Yohanna. Scope: business. Version 2.
+- Owner: Yohanna. Scope: business. Version 3.
 - What it catches: never allowed.
+- Settings: `hand_over_when_declining` = True.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_figures`.
 - Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_final_like.py: test_a_busy_market_from_start_to_end`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`; `tests/test_policy.py: test_an_entry_is_unbacked_only_when_the_text_says_so`; `tests/test_policy.py: test_only_an_evidence_page_is_evidence_by_itself`.

@@ -43,15 +43,15 @@ OUTPUTS = {
         opt_out={"type": "boolean"}, injected_instruction_suspected={"type": "boolean"}, questions=_TEXTS,
         facts={"type": "array", "items": _object(["key", "value"], key=_TEXT, value=_TEXT)},
         asks_for={"type": "array", "items": {"enum": ["call", "quote", "pilot", "discount"]}}, requested_price={"type": ["string", "null"]}, referred_to={"type": ["string", "null"]}),
-    "templated_message": {**_object(
-        ["next", "commitments"], next={"enum": ["send", "hand_to_owner", "does_not_fit"]}, template_id=_TEXT,
+    "templated_message": {**_object(  # the list of promises must be there, if only empty, when something is sent
+        ["next"], next={"enum": ["send", "hand_to_owner", "does_not_fit"]}, template_id=_TEXT,
         slots={"type": "object", "additionalProperties": _TEXT}, commitments=COMMITMENTS, **REASON),
-        "allOf": [_when("next", "send", template_id=FILLED, slots={"type": "object", "minProperties": 1}),
+        "allOf": [_when("next", "send", template_id=FILLED, slots={"type": "object", "minProperties": 1}, commitments=COMMITMENTS),
                   _when("next", "hand_to_owner", reason=FILLED), _when("next", "does_not_fit", reason=FILLED)]},
     "message": {**_object(
-        ["next", "commitments"], next={"enum": ["send", "send_and_hand_to_owner", "hand_to_owner", "no_reply"]}, subject=_TEXT, body=_TEXT,
+        ["next"], next={"enum": ["send", "send_and_hand_to_owner", "hand_to_owner", "no_reply"]}, subject=_TEXT, body=_TEXT,
         commitments=COMMITMENTS, discount={"type": ["string", "null"]}, actions={"type": "array", "items": ACTION}, **REASON),
-        "allOf": [_when("next", "send", body=FILLED), _when("next", "send_and_hand_to_owner", body=FILLED, reason=FILLED),
+        "allOf": [_when("next", "send", body=FILLED, commitments=COMMITMENTS), _when("next", "send_and_hand_to_owner", body=FILLED, reason=FILLED, commitments=COMMITMENTS),
                   _when("next", "hand_to_owner", reason=FILLED),
                   _when("next", "no_reply", reason=FILLED)]},
     "verdict": _object(["verdict"], verdict={"enum": ["yes", "no", "unclear"]}, quote=_TEXT),

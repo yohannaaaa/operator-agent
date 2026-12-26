@@ -722,7 +722,8 @@ def test_a_rule_about_dates_is_not_one_about_orders(db, run, quote, orders):
 def test_a_rule_to_decline_and_hand_over_is_kept_in_code(db, run, quote, wanted, read):
     load(db, run, quote, "document:rules", rules=[{"title": "t", "text": quote, "tier": "tell", "quote": quote}] if read else [])
     reg = RunRegistry(db, run).current()
-    assert bool(policy.declined(reg, {"body": "Thanks. We do not offer that."})) == wanted
+    assert any(r.get("quote") and r.get("params", {}).get("hand_over_when_declining") for r in reg.rule.values()) == wanted
+    assert policy.declined(reg, {"body": "Thanks. We do not offer that."})  # our own rule R06 asks for it in every market
     assert policy.declined(reg, {"body": "Thanks. We can do that."}) is None
 
 

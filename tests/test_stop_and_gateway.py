@@ -123,7 +123,7 @@ def test_a_write_cut_off_by_a_crash_becomes_uncertain(db, door, gateway):
     assert door.stop({"stop_id": "s1"}) == {"stopped": True, "open_actions": 1}
 
 
-def test_only_four_files_can_reach_the_network():
+def test_only_five_files_can_reach_the_network():
     """The interim 'switched off, still sending' failure was a second path around the gate."""
     network = {"mcp_client", "urllib", "http", "socket", "requests", "httpx", "smtplib", "aiohttp", "urllib3", "subprocess"}
     users = set()
@@ -136,7 +136,7 @@ def test_only_four_files_can_reach_the_network():
                 names = [node.module or "", *(a.name for a in node.names)]
             if any(n.split(".")[0] in network for n in names):
                 users.add(path.name)
-    assert users == {"mcp_client.py", "gateway.py", "relay.py", "models.py"}
+    assert users == {"mcp_client.py", "gateway.py", "relay.py", "models.py", "paid.py"}  # paid.py asks the model provider, and nobody else
 
 
 def test_a_new_run_can_write_after_an_earlier_run_was_stopped(door, gateway, world):

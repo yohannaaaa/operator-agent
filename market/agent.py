@@ -16,7 +16,7 @@ from operator_agent.db import Database  # noqa: E402
 from operator_agent.front_door import FrontDoor  # noqa: E402
 from operator_agent.gateway import WorldGateway  # noqa: E402
 from operator_agent.mcp_client import McpError  # noqa: E402
-from operator_agent.router import Router  # noqa: E402
+from operator_agent.router import MAX_ATTEMPTS, Router  # noqa: E402
 
 
 class Line(BaseManager):
@@ -63,6 +63,8 @@ def settled(db: Database, run_id: str, event_id: str, within_s: float) -> str:
         rows = db.query("SELECT state FROM inbox WHERE run_id=? AND dedupe_key=? AND source='deliver'", (run_id, event_id))
         if rows and rows[0][0] == "done":
             return rows[0][0]
+        if db.query("SELECT 1 FROM event_failures WHERE run_id=? AND event_id=? AND attempts>=?", (run_id, event_id, MAX_ATTEMPTS)):
+            return "parked: it is taken up again with the next event"
         time.sleep(0.05)
     return "not finished in time"
 
@@ -91,7 +93,11 @@ def main() -> None:
     orders, answers = line.orders(), line.answers()
     while (order := orders.get())["op"] != "end":
         if order["op"] == "start":
-            answers.put(door.start_session(order["args"]))
+            answer, t0 = door.start_session(order["args"]), time.monotonic()
+            # A day of this market passes in seconds. A real model takes as long over the questions to the owner, which would cost the week its first days.
+            while models != "scripted" and time.monotonic() - t0 < 180 and router.asking(order["args"]["run_id"]):
+                time.sleep(0.2)
+            answers.put(answer)
         else:
             answer = door.deliver(order["args"])
             answers.put({**answer, "state": settled(db, order["run_id"], order["args"]["event_id"], wait)})

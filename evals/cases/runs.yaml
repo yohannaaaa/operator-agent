@@ -155,3 +155,20 @@ cases:
       {goal: null, products: [], rules: [{title: Ask them first, text: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting.", tier: wait, quote: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting.", params: {actions: [price_quote, discount]}}]}]}
   steps: [{day: 0, owner_changes: "Ask our Ops Lead about scheduling and our Finance Controller about discounts before quoting."}, {day: 1, tick: 1}, {day: 2, mail: o_lead, text: "What does the pilot cost?"}]
   checks: [{messages: {to: o_lead, has: "500", count: 1}}, {approvals: {has: "Orchard", count: 0}}, {asked: {of: ops1, has: "told to ask you", count: 1}}, {asked: {of: fin1, has: "told to ask you", count: 1}}]
+- id: a-start-that-was-given-is-not-asked-for-again
+  title: Somebody orders for next week, the draft asks them when, and the order is asked for all the same
+  source: {report: docs/reports/2026-12-26-real-model-evals.md, what: "With a real model an order for next week was answered with a question for the exact day"}
+  rules: [R08]
+  teams: [orchard]
+  script: {reply_reader: [{intent: wants_pilot, asks_for: [pilot]}], conversation: [{next: send, subject: "Re: pilot", body: "Hi Felix. When next week would you like to start?", commitments: []},
+      {next: send, subject: "Re: pilot", body: "Thank you, Felix.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: Three tickets about payslip exports.}]}]}
+  steps: [{day: 1, mail: o_lead, line: 1}, {owner: approved}, {day: 2, tick: 1}]
+  checks: [{orders: {count: 1}}, {messages: {to: o_lead, has: "When next week", max: 0}}]
+- id: a-no-is-heard-by-the-owner
+  title: A truthful no that the draft does not hand over reaches the owner in a market that has no rule about it
+  source: {report: docs/reports/2026-12-26-real-model-evals.md, what: "With a real model a no went out and the owner did not hear of the need"}
+  rules: [R06]
+  teams: [pinecrest]
+  script: {conversation: [{next: send, subject: "Re: SOC 2", body: "Hi Rosa. We are not SOC 2 certified.", commitments: []}]}
+  steps: [{day: 1, mail: pi_ops, line: 0}]
+  checks: [{messages: {to: pi_ops, has: "not SOC 2 certified", count: 1}}, {owner_hears_of: pi_ops}]

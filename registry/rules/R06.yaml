@@ -1,13 +1,15 @@
 id: R06
-version: 2
+version: 3
 title: Claims need evidence
-text: Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it.
+text: Say what a product can do only when the claim has evidence. For our own product entries that is a check at the live commit. In a run it is an entry of the market's evidence catalogue, and the message cites it. When we have to say no to a need, the owner hears of it with the reason.
 owner: yohanna
 scope:
   type: business
 tier: never
+params:
+  hand_over_when_declining: true
 source: docs/interim/world.yaml (RULES)
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: evidence catalogue, docs/MARKET_WORLD.md (b)
+  changed_at: '2026-12-26'
+  reason: with a real model a truthful no went out and the owner did not hear of the need (evals/results/b83f05c/paid.jsonl)
