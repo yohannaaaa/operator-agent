@@ -42,7 +42,7 @@ MEANS = {
     "list_prospects": ("everyone in the market: id, name, company (a display text may hold all three: use patterns)", ""),
     "list_companies": ("the CRM's list of prospect companies: name and lead_id (the CRM's record id), stage if shown", ""),
     "list_contacts": ("how people can be reached: person (id), channel (such as email), address. One row per person and channel", ""),
-    "list_send_channels": ("our own channels to write to single people from: id, channel. Not the channels that belong to a person, and no broadcast", ""),
+    "list_send_channels": ("our own channels to write to single people from: id, channel, left (how many messages it still takes today, if shown). Not the channels that belong to a person, and no broadcast", ""),
     "list_inboxes": ("all our own channels, also those we only post on: id, channel. Not the channels that belong to a person", ""),
     "read_inbox": ("the messages that came in on one of our channels: messages (the list)", ""),
     "list_approval_channels": ("the channel on which the owner decides: id, channel, person (the owner's id)", ""),

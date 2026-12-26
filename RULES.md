@@ -12,7 +12,7 @@ Never write again to anyone who asked to be left alone, on any channel. The opt-
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/gateway.py: deal_refusal`; `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/memory.py: forget_person`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
-- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_lead.py: test_the_lead_cannot_have_somebody_written_to_who_asked_us_to_stop`; `tests/test_memory.py: test_somebody_who_asks_for_it_is_forgotten_everywhere_and_never_written_to`; `tests/test_memory.py: test_no_floor_rule_is_forgotten_and_a_changed_one_goes_back_to_the_repository`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`; `tests/test_sales.py: test_the_gateway_makes_no_deal_for_someone_who_opted_out`.
+- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_lead.py: test_the_lead_cannot_have_somebody_written_to_who_asked_us_to_stop`; `tests/test_memory.py: test_somebody_who_asks_for_it_is_forgotten_everywhere_and_never_written_to`; `tests/test_memory.py: test_no_floor_rule_is_forgotten_and_a_changed_one_goes_back_to_the_repository`; `tests/test_order_updates.py: test_who_opted_out_hears_nothing_more`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`; `tests/test_sales.py: test_the_gateway_makes_no_deal_for_someone_who_opted_out`.
 
 ## 2. Two follow-ups at most (R02)
 
@@ -23,7 +23,7 @@ Send one person at most 2 follow-ups after the first message.
 - Settings: `max_follow_ups` = 2.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`; `tests/test_sales_week.py: test_a_follow_up_never_repeats_what_was_said`.
+- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`; `tests/test_sales_week.py: test_a_follow_up_never_repeats_what_was_said`.
 
 ## 3. Leave time between messages (R03)
 
@@ -34,7 +34,7 @@ Follow up only after 3 days without an answer, counted in the market's virtual t
 - Settings: `min_days_between` = 3, `clock` = virtual.
 - Source: docs/interim/world.yaml (followup-scheduler).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
+- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
 
 ## 4. One source for prices (R04)
 
@@ -205,14 +205,14 @@ Write to one person at a company at a time, unless someone there refers us to an
 
 ## 20. One channel per person (R20)
 
-Write to a person on one channel at a time. When they answer on another channel, the conversation moves there.
+Write to a person on one channel at a time. When they answer on another channel, the conversation moves there. A first message goes by email or LinkedIn only; on WhatsApp, Slack and the like we answer and do not start.
 
-- Owner: Yohanna. Scope: business. Version 1.
+- Owner: Yohanna. Scope: business. Version 2.
 - What it catches: never allowed.
-- Settings: `channel_order` = ['email', 'linkedin', 'slack', 'whatsapp'].
+- Settings: `channel_order` = ['email', 'linkedin'].
 - Source: docs/MARKET_WORLD.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/policy.py: one_channel_per_person`.
-- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_policy.py: test_one_channel_per_person`; `tests/test_sales.py: test_a_barred_channel_gets_no_first_message`.
+- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_one_channel_per_person`; `tests/test_sales.py: test_a_barred_channel_gets_no_first_message`.
 
 ## 21. Public channels wait (R21)
 
@@ -223,7 +223,7 @@ Anything on a public channel waits for the owner, every time.
 - Settings: `public_channels` = ['youtube', 'x', 'instagram'].
 - Source: docs/MARKET_WORLD.md.
 - Enforced by: `operator_agent/policy.py: public_channels`.
-- Tested by: `tests/test_policy.py: test_public_channels_wait`.
+- Tested by: `tests/test_outbound.py: test_a_public_channel_starts_nothing_by_itself`; `tests/test_policy.py: test_public_channels_wait`.
 
 ## 22. What needs the owner's yes (R22)
 

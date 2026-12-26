@@ -31,6 +31,7 @@ MEASURES = (("calls", "calls booked", r"calls?|meetings?|demos?|appointments?"),
 NUMBERS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 PERIOD = re.compile(r"(\d+|" + "|".join(NUMBERS) + r")[\s-]*(day|week|month)s?\b", re.I)
 START = {"first": (0.15, 0.05), "follow_up": (0.10, 0.03)}  # replies and calls a message; only until there are figures of our own
+EXTRA_STEP, EXTRA_MOST = 2, 4  # days that a follow-up waits longer than R03 asks, one step a wrong forecast
 ENOUGH = 5  # people written to, before our own figures bound a forecast
 
 
@@ -196,14 +197,74 @@ class Lead:
             with self.db.tx() as con:
                 con.execute("UPDATE forecasts SET replies=?, calls=?, scored_at=?, change=? WHERE run_id=? AND trigger=? AND kind=?",
                             (len(answered), calls, now, change, run_id, f["trigger"], f["kind"]))
+            if wrong:
+                self._adapt(run_id, f, len(answered) - f["expected_replies"] * share, change.split(". From")[0], now)
             log("forecast_scored", run_id=run_id, kind=f["kind"], expected=f["expected_replies"], replies=len(answered), calls=calls, sent=len(sent), change=change)
             scored += 1
         return scored
 
+    # ---- what we do differently -------------------------------------------------------------------
+    def answered(self, run_id: str) -> dict[tuple[str, str], tuple[int, int]]:
+        """(channel, kind of message) -> (sent, answered), for first messages and follow-ups whose time to be answered is over, or that were answered."""
+        now, out, wait = pipeline.virtual_now(self.db, run_id), {}, self._least_days(run_id)
+        for m in self.db.query("SELECT channel, kind, virtual_at, (SELECT n.direction FROM messages n WHERE n.run_id=m.run_id AND n.prospect_id=m.prospect_id AND n.seq>m.seq"
+                               " ORDER BY n.seq LIMIT 1) AS next FROM messages m WHERE run_id=? AND direction='out' AND kind IN ('first', 'follow_up')", (run_id,)):
+            if m["next"] or clock.days_between(m["virtual_at"], now) >= wait:
+                sent, got = out.get((m["channel"], m["kind"]), (0, 0))
+                out[m["channel"], m["kind"]] = (sent + 1, got + (m["next"] == "in"))
+        return out
+
+    def _least_days(self, run_id: str) -> float:
+        return RunRegistry(self.db, run_id).current().rule.get("R03", {}).get("params", {}).get("min_days_between", 3)
+
+    def _learned(self, run_id: str, what: str):
+        rows = self.db.query("SELECT after FROM adaptations WHERE run_id=? AND what=? ORDER BY seq DESC LIMIT 1", (run_id, what))
+        return json.loads(rows[0][0]) if rows else None
+
+    def channel_order(self, run_id: str, allowed: list[str]) -> list[str]:
+        """The allowed channels, the one that brings answers first. It only puts them in order: none is added and none is taken away."""
+        learned = self._learned(run_id, "channel_order") or []
+        return sorted(allowed, key=lambda c: learned.index(c) if c in learned else len(learned))
+
+    def extra_days(self, run_id: str) -> int:
+        """How much longer than the rule asks a follow-up waits. Never less than none, so R03 always holds."""
+        return min(max(int(self._learned(run_id, "extra_days") or 0), 0), EXTRA_MOST)
+
+    def waited(self, view, run_id: str) -> bool:
+        """On top of what the rules ask (policy.may_follow_up): have the extra days gone by as well?"""
+        extra = self.extra_days(run_id)
+        ours = [m for m in view.messages() if m["direction"] == "out"]
+        return not extra or not ours or clock.days_between(ours[-1]["virtual_at"], view.now) >= self._least_days(run_id) + extra
+
+    def _adapt(self, run_id: str, f, by: float, because: str, now: str) -> None:
+        """A wrong forecast changes the order of the channels for first messages, or how long a follow-up waits. Nothing else can be changed from here."""
+        counts = self.answered(run_id)
+        if f["kind"] == "first":
+            what, params = "channel_order", RunRegistry(self.db, run_id).current().rule.get("R20", {}).get("params", {})
+            before = self.channel_order(run_id, params.get("channel_order", ["email"]))
+            expect = START["first"][0]
+
+            def rate(channel):  # few messages say little, so each channel starts from what we expect of one we have not tried
+                sent, got = counts.get((channel, "first"), (0, 0))
+                return (got + expect * ENOUGH) / (sent + ENOUGH)
+            after = sorted(before, key=lambda c: -rate(c))
+        else:
+            what, before = "extra_days", self.extra_days(run_id)
+            after = min(before + EXTRA_STEP, EXTRA_MOST) if by < 0 else max(before - EXTRA_STEP, 0)
+        if after == before:
+            return
+        figures = {f"{c} {k}": f"{got} of {sent}" for (c, k), (sent, got) in sorted(counts.items())}
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO adaptations (run_id, trigger, kind, what, before, after, because, counts, virtual_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (run_id, f["trigger"], f["kind"], what, json.dumps(before), json.dumps(after), because, json.dumps(figures), now))
+        self.executor.trace(run_id, f["trigger"], None, "lead", "changed_plan", f"{what}: {json.dumps(before)} -> {json.dumps(after)}, because we {because}. Answered so far: {json.dumps(figures)}")
+        log("plan_changed", run_id=run_id, what=what, before=before, after=after, because=because)
+
     def _past(self, run_id: str) -> list[str]:
         rows = self.db.query("SELECT * FROM forecasts WHERE run_id=? AND scored_at IS NOT NULL ORDER BY scored_at DESC, rowid DESC LIMIT 5", (run_id,))
         return [f"{r['kind']} to {len(self._written(run_id, r['kind'], json.loads(r['people_json'])))} people: expected {r['expected_replies']:g} replies and"
-                f" {r['expected_calls']:g} calls, got {r['replies']} and {r['calls']}" + (f". Wrong: {r['change']}" if r["change"] else "") for r in rows]
+                f" {r['expected_calls']:g} calls, got {r['replies']} and {r['calls']}" + (f". Wrong: {r['change']}" if r["change"] else "") for r in rows] + [
+                    f"{kind.replace('_', '-')} on {channel}: {got} of {sent} answered" for (channel, kind), (sent, got) in sorted(self.answered(run_id).items())]
 
     def report(self, run_id: str) -> None:
         """Tell the owner, once, that the goal is at risk; once, that its time is up; and once when it is reached or cannot be counted."""

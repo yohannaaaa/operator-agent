@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 12  # 6 to 12 only add tables
+SCHEMA_VERSION = 13  # 6 to 13 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -199,6 +199,32 @@ CREATE TABLE IF NOT EXISTS orders (
   status      TEXT,                      -- the delivery channel's last answer, as it gave it
   placed_at   TEXT NOT NULL,
   PRIMARY KEY (run_id, order_id)
+);
+
+-- Each change in the state of an order, and whether the customer has heard of it.
+CREATE TABLE IF NOT EXISTS order_updates (
+  run_id   TEXT NOT NULL,
+  order_id TEXT NOT NULL,
+  n        INTEGER NOT NULL,
+  state    TEXT NOT NULL,                -- the world's own word for it
+  told     INTEGER NOT NULL DEFAULT 0,   -- 1: the customer has it; 2: not told, because it is old by now or not for them
+  at       TEXT NOT NULL,
+  PRIMARY KEY (run_id, order_id, n)
+);
+
+-- What we do differently since a forecast was wrong, with the forecast and the outcome that caused it (lead.py).
+CREATE TABLE IF NOT EXISTS adaptations (
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  trigger    TEXT NOT NULL,              -- with kind: the forecast that caused it
+  kind       TEXT NOT NULL,
+  what       TEXT NOT NULL,              -- channel_order or extra_days
+  before     TEXT NOT NULL,
+  after      TEXT NOT NULL,
+  because    TEXT NOT NULL,              -- expected and real figures, in words
+  counts     TEXT NOT NULL,              -- replies by channel and kind of message at that time
+  virtual_at TEXT NOT NULL,
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  UNIQUE (run_id, trigger, kind, what)
 );
 
 CREATE TABLE IF NOT EXISTS calls (

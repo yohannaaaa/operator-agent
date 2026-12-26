@@ -132,7 +132,7 @@ def unanswered(db: Database, run_id: str) -> list[dict]:
     at. Empty is the promise this system makes; the heartbeat (router._tick) takes up whoever is in it."""
     return [dict(r) for r in db.query(
         "SELECT m.prospect_id, m.id AS message_id FROM messages m WHERE m.run_id=? AND m.direction='in'"
-        " AND NOT EXISTS (SELECT 1 FROM messages l WHERE l.run_id=m.run_id AND l.prospect_id=m.prospect_id AND l.seq>m.seq)"
+        " AND NOT EXISTS (SELECT 1 FROM messages l WHERE l.run_id=m.run_id AND l.prospect_id=m.prospect_id AND l.seq>m.seq AND l.kind!='update')"
         " AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.run_id=m.run_id AND o.message_id=m.id)"
         " AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.source='deliver' AND i.run_id=m.run_id AND i.dedupe_key=m.id"
         " AND i.state='queued')"

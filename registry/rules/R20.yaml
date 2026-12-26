@@ -1,7 +1,7 @@
 id: R20
-version: 1
+version: 2
 title: One channel per person
-text: Write to a person on one channel at a time. When they answer on another channel, the conversation moves there.
+text: Write to a person on one channel at a time. When they answer on another channel, the conversation moves there. A first message goes by email or LinkedIn only; on WhatsApp, Slack and the like we answer and do not start.
 owner: yohanna
 scope:
   type: business
@@ -10,10 +10,8 @@ params:
   channel_order:
   - email
   - linkedin
-  - slack
-  - whatsapp
 source: docs/MARKET_WORLD.md
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: added by the owner
+  changed_at: '2026-12-26'
+  reason: stricter, a cold message on a private channel is not our way in, whether a market says so or not

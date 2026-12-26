@@ -66,6 +66,25 @@ def _said(status: str) -> str:
     return f"it is now '{found[1]}'" if found else re.sub(r'[{}"\[\]]', "", status)[:160]
 
 
+# What a customer is told about the state of an order. A word that is not here goes to the owner only: we do not guess what it means.
+STATES = (("just placed", r"new|placed|ordered|submitted|received|accepted|queued|pending|open|created|confirmed", None),
+          ("started", r"scheduled|started|in[ _-]?progress|running|building|working|active|under[ _-]?way", "the work on it has started"),
+          ("in review", r"in[ _-]?review|testing|verifying|verification", "the work is being checked"),
+          ("done", r"done|complete[d]?|delivered|shipped|released|finished|fulfilled", "it is delivered"),
+          ("late", r"delayed|late|blocked|on[ _-]?hold|paused|waiting", "it is held up at the moment. The owner knows about it"),
+          ("off", r"failed|cancell?ed|rejected|refused|error", "it could not be carried out as ordered. The owner knows about it"))
+
+
+def state_of(status: str) -> str:
+    found = re.search(r'"(?:status|state|stage)": "([^"]+)"', status or "")
+    return found[1] if found else ""
+
+
+def for_the_customer(state: str) -> tuple[str, str | None] | None:
+    """(what kind of state this is, what the customer reads), or None for a word we do not know."""
+    return next(((name, text) for name, words, text in STATES if re.fullmatch(words, state.strip(), re.I)), None)
+
+
 def plain_word(answer: str) -> str | None:
     """A bare yes or no needs no model. Anything beside it may be a condition, and then it is read."""
     word = re.sub(r"[^a-z' ]", " ", answer.lower()).split()
@@ -259,6 +278,34 @@ class Deals:
         except NotDone as e:  # the price is right all the same; only its record is missing
             escalate(self.db, view.run_id, view.subject, f"the quote for {product}/{key} is not in the CRM: {e}", kind="notice")
 
+    def _note_update(self, con, o, state: str) -> None:
+        """One change is one update. The state right after ordering is none: they know that they ordered."""
+        kind, before = for_the_customer(state), for_the_customer(state_of(o["status"]))
+        if not kind or kind == (before or STATES[0][::2]):
+            return
+        n = con.execute("SELECT COUNT(*) FROM order_updates WHERE run_id=? AND order_id=?", (o["run_id"], o["order_id"])).fetchone()[0]
+        con.execute("UPDATE order_updates SET told=2 WHERE run_id=? AND order_id=? AND told=0", (o["run_id"], o["order_id"]))  # the newest state is what counts
+        con.execute("INSERT INTO order_updates VALUES (?,?,?,?,?,?)", (o["run_id"], o["order_id"], n, state, 0 if kind[1] else 2, now_iso()))
+
+    def updates(self, run_id: str) -> list[tuple[str, dict]]:
+        """(person, what to tell them) for each change that a customer has not heard of. Whoever still waits for an answer gets that first."""
+        products = RunRegistry(self.db, run_id).current().product
+        out = []
+        for u in self.db.query("SELECT u.order_id, u.n, u.state, o.prospect_id, o.product FROM order_updates u JOIN orders o USING (run_id, order_id)"
+                               " JOIN prospects p ON p.run_id=u.run_id AND p.id=o.prospect_id WHERE u.run_id=? AND u.told=0 AND p.opted_out=0", (run_id,)):
+            view = ProspectView(self.db, run_id, u["prospect_id"])
+            if (last := view.last_reply()) and not view.settled(last["id"]):
+                continue
+            name = products[u["product"]]["name"] if u["product"] in products else "what you ordered"
+            text = for_the_customer(u["state"])[1]
+            out.append((u["prospect_id"], {"about": f"order-update-{u['order_id']}-{u['n']}", "order_id": u["order_id"], "n": u["n"], "output": {
+                "next": "send", "commitments": [], "subject": f"Your order of {name}", "body": f"A short update on your order of {name}: {text}."}}))
+        return out
+
+    def told(self, run_id: str, update: dict) -> None:
+        with self.db.tx() as con:
+            con.execute("UPDATE order_updates SET told=1 WHERE run_id=? AND order_id=? AND n=?", (run_id, update["order_id"], update["n"]))
+
     def track(self, run_id: str) -> str:
         """Ask how our orders stand. The answer is kept as it was given; a change goes on the owner's digest."""
         orders = self.db.query("SELECT * FROM orders WHERE run_id=? AND placed=1 ORDER BY rowid", (run_id,))
@@ -271,6 +318,7 @@ class Deals:
             if status != o["status"]:
                 changed += 1
                 with self.db.tx() as con:
+                    self._note_update(con, o, state_of(status))
                     con.execute("UPDATE orders SET status=? WHERE run_id=? AND order_id=?", (status, run_id, o["order_id"]))
                 escalate(self.db, run_id, f"prospect:{o['prospect_id']}", f"the order of {o['product']}: {_said(status)}", kind="notice")
         return f"{changed} orders changed" if changed else ""

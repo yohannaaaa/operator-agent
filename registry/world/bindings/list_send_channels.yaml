@@ -1,5 +1,5 @@
 id: list_send_channels
-version: 1
+version: 2
 tool: world_channel_list
 args: {}
 items: channels
@@ -12,7 +12,8 @@ patterns:
 result:
   id: id
   channel: channel
+  left: remaining_today
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-25'
-  reason: from tools/list and answers of practice run 01a2ad19 (docs/MARKET_WORLD.md)
+  reason: a channel takes a number of messages a day, and the world says how many are left

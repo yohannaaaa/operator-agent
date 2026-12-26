@@ -39,6 +39,7 @@ MAX_ATTEMPTS = 3
 RETRY_S = 5.0
 NOTHING_ON_OFFER = "nothing is on offer, so nobody is written to first"
 AT_ONCE = 3           # people worked on side by side in one tick
+KEPT_FOR_ANSWERS = 5  # of the messages a channel still takes today, those that we do not start anything with
 LOOK_AGAIN_S = 30.0   # between two looks into the inboxes, when it is not a tick that looks
 WORKERS = 40          # lanes at work at the same time; most of them wait for a model
 
@@ -410,11 +411,18 @@ class Router:
         if kind == "owner.changed":
             return "owner", lambda: self._owner_changed(run_id, event_id, payload)
         if kind == "delivery.updated":
-            return "orders", lambda: self.flow.deals.track(run_id) or "no change in our orders"
+            return "orders", lambda: self._order_news(run_id, event_id)
         if kind == "call.updated":  # the call is the owner's; we do not know the event's fields, so it goes on as it came
             escalate(self.db, run_id, f"call:{event_id}", f"news about a call: {json.dumps(payload, ensure_ascii=False)[:400]}", kind="notice")
             return "calls", lambda: "passed on to the owner"
         raise CannotHandle(f"{kind} is not known")
+
+    def _order_news(self, run_id: str, event_id: str) -> str:
+        problems: list[str] = []
+        done = [self.flow.deals.track(run_id), self.flow.tell_customers(run_id, event_id, problems)]
+        if problems:
+            raise RuntimeError("; ".join(problems)[:300])
+        return "; ".join(d for d in done if d) or "no change in our orders"
 
     def _owner_changed(self, run_id: str, event_id: str, payload: dict) -> str:
         """Load it as new versions. Until this is done the gateway sends nothing (gateway.send_refusal)."""
@@ -683,6 +691,7 @@ class Router:
             ("inboxes", lambda: self._inboxes(run_id, problems)),
             ("unanswered", lambda: self._reopen(run_id, problems)),
             ("orders", lambda: self.flow.deals.track(run_id)),
+            ("customers", lambda: self.flow.tell_customers(run_id, event_id, problems)),
             ("forecasts", lambda: self.lead.score(run_id) and ""),
             ("messages", lambda: self._work_plan(run_id, event_id, problems)),
             ("the goal", lambda: self.lead.report(run_id)),
@@ -730,7 +739,7 @@ class Router:
         """Automatic messages that an error or a crash left half-way go on where they stopped."""
         rows = self.db.query(
             "SELECT DISTINCT d.prospect_id, d.kind, d.channel, d.occurrence FROM drafts d JOIN prospects p ON p.run_id=d.run_id"
-            " AND p.id=d.prospect_id WHERE d.run_id=? AND d.kind!='reply' AND p.opted_out=0 AND NOT EXISTS (SELECT 1 FROM"
+            " AND p.id=d.prospect_id WHERE d.run_id=? AND d.kind IN ('first', 'follow_up') AND p.opted_out=0 AND NOT EXISTS (SELECT 1 FROM"
             " drafts e WHERE e.run_id=d.run_id AND e.prospect_id=d.prospect_id AND e.occurrence=d.occurrence AND"
             " e.state IN ('waiting', 'sent', 'superseded', 'handed_to_owner'))", (run_id,))
         return [r for r in self._each(run_id, problems, [tuple(r) for r in rows], lambda person, kind, channel, occurrence:
@@ -750,6 +759,7 @@ class Router:
         work = {} if asking else {f"first:{p}": ("first", p, c, "first") for p, c in self._may_start(run_id, reg)}
         if follow_ups and not asking:  # nobody is written to before we know the rules that nobody wrote down
             work |= {f"{o}:{p}": ("follow_up", p, c, o) for p, c, o in self._may_follow_up(run_id, reg)}
+        work = self._within_the_day(run_id, work)
         order = self.lead.plan(run_id, event_id, [{"id": i, "kind": k, "person": p, "channel": c} for i, (k, p, c, _) in work.items()])
         for kind in ("first", "follow_up"):
             chosen = self._one_until_approved(run_id, reg, kind, [work[i][1:] for i in order if work[i][0] == kind])
@@ -761,13 +771,28 @@ class Router:
                 done.append(f"follow-ups: {_counted(results)}")
         return "; ".join(done)
 
+    def _within_the_day(self, run_id: str, work: dict) -> dict:
+        """No more than what each channel still takes today, less a few that are kept for whoever writes to us. The rest has its turn tomorrow."""
+        if not work or "list_send_channels" in self.gateway.unavailable(run_id):
+            return work
+        left = {c["channel"].lower(): c.get("left") for c in self.gateway.read(run_id, "list_send_channels")}
+        out, used = {}, {}
+        for i, task in work.items():
+            channel, most = task[2], left.get(task[2])
+            used[channel] = used.get(channel, 0) + 1
+            if type(most) is not int or used[channel] <= most - KEPT_FOR_ANSWERS:
+                out[i] = task
+        if len(out) < len(work):
+            log("held_for_tomorrow", run_id=run_id, tasks=sorted(set(work) - set(out)))
+        return out
+
     def _may_follow_up(self, run_id: str, reg) -> list[tuple]:
         """Everyone who has been silent long enough, in virtual time and within the limits."""
         due = []
         for p in self.db.query("SELECT id FROM prospects WHERE run_id=? AND state='contacted' AND opted_out=0 ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])
             n = 1 + sum(m["kind"] == "follow_up" for m in view.messages())
-            if policy.may_follow_up(self.db, view, reg):
+            if policy.may_follow_up(self.db, view, reg) and self.lead.waited(view, run_id):
                 due.append((p["id"], view.channel(), f"follow_up-{n}"))
         return due
 
@@ -797,7 +822,7 @@ class Router:
         """Everyone who may have a first message, one at a company, and on which channel."""
         companies, chosen = set(), []
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
-        usable = [c for c in order if c not in policy.no_first_on(reg) and not policy.missed_targets(self.db, run_id, reg, c) and self.gateway.can_send(run_id, c)]
+        usable = [c for c in self.lead.channel_order(run_id, order) if c not in policy.no_first_on(reg) and not policy.missed_targets(self.db, run_id, reg, c) and self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
                                " ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])

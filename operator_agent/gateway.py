@@ -48,7 +48,7 @@ INTENTS = {
     "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact?", "attribute?"}),
     "list_companies": (False, set(), {"name", "lead_id?", "stage?", "attribute?"}),
     "list_contacts": (False, set(), {"person", "channel", "address"}),
-    "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
+    "list_send_channels": (False, set(), {"id", "channel", "left?"}),    # ours, to write from; left: how many messages it still takes today
     "list_inboxes": (False, set(), {"id", "channel"}),          # ours, where somebody may have written to us
     "read_inbox": (False, {"from_channel?", "since_ms?"}, {"messages"}),
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides

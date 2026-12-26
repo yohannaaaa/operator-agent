@@ -1,0 +1,82 @@
+"""A customer hears once, truly and shortly, when the state of their order changes."""
+
+import pytest
+from test_flow import READ, until  # noqa: F401
+from test_practice_world import practice, seen_event  # noqa: F401 (practice is a fixture)
+from test_sales import CALL, DONE, PLAIN, deal, says  # noqa: F401 (deal is a fixture)
+
+from operator_agent.deals import for_the_customer
+
+
+@pytest.fixture
+def ordered(deal):  # noqa: F811
+    door, world, db = deal
+    state = {"is": "submitted"}
+    world.instead["crm_get_delivery_order"] = lambda a: {"ok": True, "order": {"status": state["is"]}}
+    door.deliver(seen_event("p1-mail"))
+    assert len(bodies(world)) == 1
+    return door, world, db, state
+
+
+def bodies(world):
+    return [m["payload"]["body"] for m in world.made("world_channel_send") if m["to"] == "p1_cto"]
+
+
+def news(door, n, kind="delivery.updated", payload=None):
+    return door.deliver({"event_id": f"u{n}", "kind": kind, "virtual_now": f"2026-12-28T{n:02d}:00:00Z", "payload": payload or {}})
+
+
+def test_each_change_is_told_once(ordered):
+    door, world, db, state = ordered
+    news(door, 1)
+    assert len(bodies(world)) == 1  # they know that they ordered
+    for n, (word, said) in enumerate((("in_progress", "has started"), ("in_progress", None), ("delivered", "is delivered"), ("delivered", None)), 2):
+        state["is"], before = word, len(bodies(world))
+        news(door, n), news(door, n + 10, "tick")
+        assert len(bodies(world)) == before + bool(said) and (not said or said in bodies(world)[-1])
+    assert bodies(world)[1] == "Hi Owen,\n\nA short update on your order of Verified Change Delivery: the work on it has started."
+    assert all(m["boost_cents"] == 0 for m in world.made("world_channel_send"))
+
+
+def test_a_state_we_do_not_know_goes_to_the_owner_only(ordered):
+    door, world, db, state = ordered
+    state["is"] = "phase_omega"
+    news(door, 1)
+    assert len(bodies(world)) == 1 and db.query("SELECT 1 FROM escalations WHERE reason LIKE '%phase_omega%'")
+    assert for_the_customer("phase_omega") is None
+
+
+def test_the_event_is_not_believed_only_the_order_itself(ordered):
+    door, world, db, state = ordered
+    news(door, 1, payload={"order_id": "x", "status": "delivered"})
+    assert len(bodies(world)) == 1
+
+
+@pytest.mark.rule("R01")
+def test_who_opted_out_hears_nothing_more(ordered):
+    door, world, db, state = ordered
+    door.deliver({**seen_event("p1-mail"), "event_id": "stop", "payload": {**seen_event("p1-mail")["payload"], "body": "Stop writing to me."}})
+    state["is"] = "delivered"
+    news(door, 3)
+    assert len(bodies(world)) == 1
+
+
+def test_an_update_that_did_not_get_through_is_sent_later_and_only_the_newest(ordered):
+    door, world, db, state = ordered
+
+    state["is"] = "in_progress"
+    says(door, reply_reader=no_model(), conversation=PLAIN)
+    door.deliver({**seen_event("p1-mail"), "event_id": "q", "payload": {**seen_event("p1-mail")["payload"], "body": "How is it going?"}})  # it stays unanswered: no model
+    news(door, 3)
+    assert len(bodies(world)) == 1  # their question first
+    state["is"] = "delivered"
+    news(door, 4)
+    says(door, reply_reader=READ, conversation={**PLAIN, "body": "Thank you for asking."})
+    news(door, 5, "tick"), news(door, 6, "tick")
+    assert until(lambda: len(bodies(world)) == 3)
+    assert "Thank you for asking." in bodies(world)[1] and "is delivered" in bodies(world)[2]
+
+
+def no_model():
+    from operator_agent.models import ModelError
+    return ModelError("no free model answered")

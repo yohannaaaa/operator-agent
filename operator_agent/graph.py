@@ -40,7 +40,7 @@ def _asked(message: dict | None) -> str:
     return f"They asked: {(questions or message['body'])[:300].rstrip('. ')}."
 
 
-AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
+AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation", "update": "conversation"}
 MAX_TRIES = 3
 
 
@@ -94,6 +94,27 @@ class MessageFlow:
                  "trigger": trigger, "reply_to": reply_to, "tries": 0, "feedback": "", "given": given, "approval_id": approval_id, "holding": False}
         with pipeline.lease(self.db, f"{run_id}:{prospect_id}"):
             return self._go(thread, state)
+
+    def tell_customers(self, run_id: str, trigger: str, problems) -> str:
+        """One short message for each change in the state of an order. The words are ours, so no model is asked; the rules look at it as at any other."""
+        said = []
+        for person, update in self.deals.updates(run_id):
+            view = ProspectView(self.db, run_id, person)
+            if not self.db.query("SELECT 1 FROM messages WHERE run_id=? AND prospect_id=? AND direction='out' AND instr(id, ?)>0", (run_id, person, f":{update['about']}-")):
+                last = view.last_reply()
+                channel = view.channel()
+                if not channel:
+                    continue
+                try:
+                    result = self.run(run_id, person, "update", channel, f"{update['about']}-{last['id'] if last else 'none'}", trigger, last["id"] if last else None, json.dumps(update["output"]))
+                except (WriteFailed, WriteRefused, TimeoutError) as e:
+                    problems.append(f"update for {person}: {e}"[:200])
+                    continue
+                if result != "sent":
+                    continue  # it waits for the owner, or for the next look
+                said.append(person)
+            self.deals.told(run_id, update)
+        return f"{len(said)} customers told how their order stands" if said else ""
 
     def resume(self, approval_id: str) -> str:
         """Go on after the owner decided. The decision is read from our table, not passed in."""
@@ -269,7 +290,7 @@ class MessageFlow:
         if s.get("holding") and verdict.tier in ("never", "wait"):
             return self._hand_over(s, view, f"{draft['output']['reason']} They were not told so: {reasons}", verdict.rules[0], summary)
         if verdict.tier == "never":
-            if s["tries"] < MAX_TRIES and all(f.redraft for f in verdict.at("never")):
+            if s["kind"] != "update" and s["tries"] < MAX_TRIES and all(f.redraft for f in verdict.at("never")):
                 return self._again(s, "blocked", reasons, summary)
             if all(f.action for f in verdict.at("never")) and (rest := self._without_actions(s, view, reasons)):
                 return rest
@@ -297,7 +318,7 @@ class MessageFlow:
         if no_yes or hold and hold["state"] == "open" and not approval:
             return self._keep_waiting(s, view, m, ruled, hold["approval_id"] if hold else approval["id"])
         if approval and approval["state"] == "rejected":
-            if approval["note"] and s["tries"] < MAX_TRIES:
+            if approval["note"] and s["kind"] != "update" and s["tries"] < MAX_TRIES:
                 return self._again(s, "rejected", f"the owner said: {approval['note']}", summary)
             if s["kind"] == "reply":
                 view.set_state("handed_to_owner")
@@ -468,6 +489,6 @@ class MessageFlow:
             escalate(self.db, s["run_id"], view.subject, draft["output"]["reason"])
             view.set_state("handed_to_owner", waits=bool(s.get("holding")))
             return Command(goto=END, update={"outcome": f"answered, and handed to the owner: {draft['output']['reason']}"})
-        if s["kind"] != "reply":
+        if s["kind"] in policy.AUTOMATIC:
             escalate(self.db, s["run_id"], view.subject, f"sent a {s['kind'].replace('_', '-')} message", kind="notice")
         return Command(goto=END, update={"outcome": "sent"})
