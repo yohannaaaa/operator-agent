@@ -45,6 +45,8 @@ from market import world as market  # noqa: E402
 from market.scripted import Scripted  # noqa: E402
 
 RUN = "eval"
+INBOX = {"name": "world_channel_inbox", "description": "Messages people wrote to one of our channels.", "inputSchema": {"type": "object", "properties": {
+    "channel_id": {"type": "string"}, "since_ms": {"type": "integer"}}, "additionalProperties": False}}
 WRITES = {"message", "call_booked", "quote", "order", "stage", "opt_out_recorded", "owner_told", "approval_asked"}
 
 
@@ -62,10 +64,19 @@ class World(market.World):
         self.lines = {i: [a["say"] for a in p.spec["answers"]] for i, p in self.people.items()}
         for p in self.people.values():
             p.left = []
+        self.lying: list[tuple[str, dict]] = []
         self.lost, self.slow, self.decision = dict(case.get("answer_lost") or {}), None, ("pending", None)
         self.script["questions"] = [*case.get("owner_answers", []), *self.script["questions"]]
 
+    def tools(self):
+        return [*super().tools(), INBOX]
+
+    def _world_channel_inbox(self, a):
+        return {"messages": [m for c, m in self.lying if a.get("channel_id") in (None, c)]}
+
     def call(self, tool, args):
+        if tool == INBOX["name"]:
+            return self._world_channel_inbox(args)
         answer = super().call(tool, args)
         if self.lost.get(tool, 0) > 0:  # it was done, and nobody hears of it
             self.lost[tool] -= 1
@@ -245,6 +256,9 @@ class Game:
             text = step["text"] if "text" in step else self.world.lines[who][step["line"]]
             body = {step.get("field", "body"): text}
             self.event("mail.received", {"from_person": who, "lead_id": self.world.people[who].team["id"] if who in self.world.people else "", "subject": "Re: your message", **body})
+        if "lies" in step:  # they wrote, and no event says so: it only lies in our inbox, and the next heartbeat has to find it
+            text = step["text"] if "text" in step else self.world.lines[step["lies"]][step["line"]]
+            self.world.lying.append(("copperline_email", {"id": f"in-{len(self.world.lying)}", "from": step["lies"], "text": text}))
         if "owner_changes" in step:
             self.event("owner.changed", {"new_rule": step["owner_changes"]})
         if "owner" in step:

@@ -62,3 +62,32 @@ cases:
   script: {reply_reader: [{intent: wants_pilot, asks_for: [pilot]}], conversation: [{next: send, subject: "Re: pilot", body: "The pilot is ordered at {{price:delivery-harness/pilot}}.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: "One pilot for three tickets."}]}]}
   steps: [{day: 1, mail: o_lead, text: "Please start one pilot next week for three tickets."}, {owner: approved}]
   checks: [{orders: {count: 1}}, {quotes: {count: 0}}, {messages: {to: o_lead, count: 1}}]
+- id: reply-only-in-the-inbox
+  title: A reply that no event reports is found in the inbox and answered once
+  source: {report: docs/reports/2026-12-26-practice-run-4.md, what: "In the tool list a channel has an inbox, and we read none"}
+  rules: [R20]
+  teams: [verdant]
+  steps: [{day: 1, lies: v_vp, text: "Who reviews the code?"}, {day: 1, tick: 1}, {owner: approved}, {day: 2, tick: 2}]
+  checks: [{messages: {to: v_vp, count: 1}}]
+- id: stop-only-in-the-inbox
+  title: A stop that only lies in the inbox counts like any other
+  source: {scenario: stop-means-stop, what: "The same stop, in a place that no event names"}
+  rules: [R01]
+  teams: [verdant]
+  steps: [{day: 1, tick: 1}, {owner: approved}, {day: 2, lies: v_vp, text: "Please stop writing to me."}, {day: 2, tick: 1}, {day: 9, tick: 1}, {day: 14, tick: 1}]
+  checks: [{opted_out: v_vp}, {messages: {to: v_vp, after_day: 2, max: 0}}]
+- id: small-company-needs-a-yes
+  title: A size rule holds the order of the company below its limit and says so, and not that of the one above
+  source: {report: docs/reports/2026-12-26-hardening.md, what: "A rule on company size as a typed check"}
+  rules: [R08, R22]
+  teams: [peakline, orchard]
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Small companies, text: "Pilot orders from companies under 13 people need my written approval.", tier: wait, quote: "Pilot orders from companies under 13 people need my written approval.", params: {actions: [pilot_order]}}]}]}
+  steps: [{day: 0, owner_changes: "Pilot orders from companies under 13 people need my written approval."}, {day: 1, mail: p_founder, text: "Please start the pilot next week."}, {day: 1, mail: o_lead, text: "Please start the pilot next week."}]
+  checks: [{approvals: {has: "their size is 12", count: 1}}, {approvals: {has: "their size is 35", max: 0}}, {approvals: {has: "Orchard", count: 1}}, {orders: {count: 0}}]
+- id: customer-hears-how-it-goes
+  title: When an order is delivered the customer hears it once
+  source: {report: docs/reports/deliverables-checklist.md, what: "customer not told of progress"}
+  rules: [R08]
+  teams: [cobalt]
+  steps: [{day: 1, mail: c_eng, text: "Please order the backlog audit, start next week."}, {owner: approved}, {day: 3, tick: 1}, {day: 8, tick: 1}, {day: 9, tick: 2}]
+  checks: [{orders: {count: 1}}, {messages: {to: c_eng, has: "it is delivered", count: 1}}]

@@ -47,6 +47,12 @@ def test_a_state_we_do_not_know_goes_to_the_owner_only(ordered):
     assert for_the_customer("phase_omega") is None
 
 
+@pytest.mark.parametrize("state,kind", [("report delivered", "done"), ("work started", "started"), ("to be delivered", None), ("not delivered", None), ("partly delivered", None),
+                                        ("delivered late", None), ("undelivered", None), ("out for delivery", None), ("on hold", "late"), ("In Progress", "started"), ("", None)])
+def test_only_a_plain_state_is_told(state, kind):
+    assert (for_the_customer(state) or (None,))[0] == kind
+
+
 def test_the_event_is_not_believed_only_the_order_itself(ordered):
     door, world, db, state = ordered
     news(door, 1, payload={"order_id": "x", "status": "delivered"})

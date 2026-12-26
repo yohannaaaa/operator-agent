@@ -82,7 +82,10 @@ def state_of(status: str) -> str:
 
 def for_the_customer(state: str) -> tuple[str, str | None] | None:
     """(what kind of state this is, what the customer reads), or None for a word we do not know."""
-    return next(((name, text) for name, words, text in STATES if re.fullmatch(words, state.strip(), re.I)), None)
+    found = [(name, text) for name, words, text in STATES if re.fullmatch(words, state.strip(), re.I)]
+    if not found and len(state.split()) <= 3 and not re.search(r"\b(?:to|for|be|not|no|never|almost|part\w*|half|out|un\w+)\b", state, re.I):  # "report delivered"
+        found = [(name, text) for name, words, text in STATES if re.search(rf"\b(?:{words})\b", state, re.I)]
+    return found[0] if len(found) == 1 else None
 
 
 def plain_word(answer: str) -> str | None:

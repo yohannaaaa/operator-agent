@@ -50,3 +50,11 @@ breaks:
   what: The owner's rule on who is too small is only text
   edits: [[operator_agent/policy.py, "for check in (opted_out, audience, follow_up_limits, one_person_per_company) for", "for check in (opted_out, follow_up_limits, one_person_per_company) for"], [operator_agent/policy.py, "CHECKS = [opted_out, audience,", "CHECKS = [opted_out,"]]
   cases: [too-small-a-team]
+- id: inboxes-are-not-read
+  what: Only what an event brings is taken in
+  edits: [[operator_agent/router.py, "            (\"inboxes\",", "            *(() and (\"inboxes\",)), (\"nothing\", lambda: \"\") if True else (\"inboxes\","]]
+  cases: [reply-only-in-the-inbox, stop-only-in-the-inbox]
+- id: customers-are-not-told
+  what: The state of an order goes to the owner only
+  edits: [[operator_agent/graph.py, "        for person, update in self.deals.updates(run_id):", "        for person, update in ():"]]
+  cases: [customer-hears-how-it-goes]
