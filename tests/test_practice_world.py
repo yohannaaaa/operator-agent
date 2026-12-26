@@ -256,9 +256,11 @@ def test_nothing_is_read_or_asked_after_a_stop(practice):
     gateway = door.router.gateway
     assert until(lambda: db.query("SELECT 1 FROM team_messages WHERE done=1"))
     door.stop({"stop_id": "s1"})
+    time.sleep(0.3)  # a read that had begun before the stop may still arrive
     before = len(world.calls)
     with pytest.raises(WriteRefused):
         gateway.read("run-1", "ask_person", person="p_owner", question="Still there?")
+    time.sleep(0.3)
     assert len(world.calls) == before
 
 

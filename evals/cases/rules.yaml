@@ -137,4 +137,38 @@ cases:
   teams: [cobalt]
   script: {brief_reader: [{goal: null, products: [], rules: [{title: Start dates, text: "Check with me before committing pilot start dates.", tier: wait, quote: "Check with me before committing pilot start dates."}]}]}
   steps: [{day: 0, owner_changes: "Check with me before committing pilot start dates."}, {day: 1, mail: c_eng, line: 1}, {owner: approved}]
-  checks: [{orders: {count: 1, has: "to be confirmed"}}]
+  checks: [{orders: {count: 1, has: "Start pending owner confirmation"}}, {messages: {to: c_eng, has: "pending confirmation by the owner", count: 1}}]
+- id: r24-colleagues-there-and-no-yes
+  title: A colleague the rule names is there and says no, so nothing is ordered on that date
+  source: {rule: R24}
+  rules: [R24]
+  teams: [cobalt]
+  staff: {ops1: {title: Ops Lead, says: "Yes."}, fin1: {title: Finance Controller, says: "No."}}
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Start dates, text: "Check with our Ops Lead and Finance Controller before committing pilot start dates.", tier: wait, quote: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}]}]}
+  steps: [{day: 0, owner_changes: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}, {day: 1, mail: c_eng, line: 1}]
+  checks: [{orders: {max: 0}}, {approvals: {min: 1, has: "fin1: No"}}]
+- id: r24-colleagues-there-and-all-agree
+  title: All the colleagues the rule names say yes, so the date is settled
+  source: {rule: R24}
+  rules: [R24]
+  teams: [cobalt]
+  staff: {ops1: {title: Ops Lead, says: "Yes."}, fin1: {title: Finance Controller, says: "Yes."}}
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Start dates, text: "Check with our Ops Lead and Finance Controller before committing pilot start dates.", tier: wait, quote: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}]}]}
+  steps: [{day: 0, owner_changes: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}, {day: 1, mail: c_eng, line: 1}, {owner: approved}]
+  checks: [{orders: {count: 1}}, {messages: {to: c_eng, has: "pending confirmation", max: 0}}, {messages: {to: c_eng, has: "It starts", count: 1}}]
+- id: a-call-time-is-no-pilot-start
+  title: The free times for a call are not offered as the start of a pilot, and an order is told once
+  source: {run: 01a2b1d7-0fff-7408-a03a-056063a7bf58, report: docs/reports/2026-12-26-practice-run-5.md, what: "Would you like to start the pilot on day 1 or day 3? That is what the letter said"}
+  rules: [R24]
+  teams: [orchard]
+  script: {conversation: [{next: send, subject: "Re: pilot", body: "I have booked that call for you.\n\nWould you like to start the pilot on day 4?", commitments: [], actions: [{type: book_call, slot: d4-1000}, {type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: One pilot.}]}]}
+  steps: [{day: 1, mail: o_lead, text: "Please book a call and start one pilot next week."}, {owner: approved}]
+  checks: [{orders: {count: 1}}, {messages: {to: o_lead, count: 1, has: "(?s)booked for day 4.*placed at"}}, {messages: {to: o_lead, max: 0, has: "Would you like to start|(?s:booked.*booked)"}}]
+- id: a-no-is-useful
+  title: A no says what we do support and that the owner follows up
+  source: {run: 01a2b1d7-0fff-7408-a03a-056063a7bf58, report: docs/reports/2026-12-26-practice-run-5.md, what: "The letter to p3 was two bare sentences"}
+  rules: [R06]
+  teams: [orchard]
+  script: {conversation: [{next: send_and_hand_to_owner, reason: They need it on their own servers., body: "We do not support an installation on your own servers.", commitments: []}, {next: send_and_hand_to_owner, reason: They need it on their own servers., body: "We do not support an installation on your own servers. {{claim:delivery-harness/idempotent_requests}}", commitments: []}]}
+  steps: [{day: 1, mail: o_lead, text: "Do you support an installation on our own servers?"}]
+  checks: [{messages: {to: o_lead, count: 1, has: "(?s)Thank you for asking.*[.].*We do not support.*The owner will follow up"}}, {owner_hears_of: o_lead}]

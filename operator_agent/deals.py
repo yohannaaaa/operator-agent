@@ -19,6 +19,7 @@ from .log import now_iso
 from .models import ModelError
 from .people import named_in, staff
 from .pipeline import ProspectView, escalate, lease, start_topic
+from . import starts
 from .policy import asked_for, start_rule
 from .registry import Registry, RunRegistry
 from .render import money, refs, spoken, without
@@ -102,8 +103,8 @@ class Deals:
 
     # ---- a start date is a commitment --------------------------------------------------------
     def consult(self, view: ProspectView, output: dict, trigger: str) -> None:
-        """Before an order with a start date, when a rule wants it checked: ask the people the rule names, else the owner.
-        Each is asked once per date. No answer is no yes, and the date then stays open."""
+        """Before an order with a start date, when a rule wants it checked: ask the people the rule names, and the owner for anyone of them
+        this world does not list. Each is asked once per date. No answer is no yes. What follows from it: ProspectView.start_state."""
         reg = RunRegistry(self.db, view.run_id).current()
         rule = start_rule(reg)
         for a in output.get("actions") or []:
@@ -115,33 +116,38 @@ class Deals:
             company = view.record()["company"]
             question = f"{company} would like to start a pilot of {product['name']}, start: {a['start'].strip().rstrip('.')}. May we commit to that start?"[:480]
             for person in self._whom_to_ask(view.run_id, rule):
-                if not self.db.query("SELECT 1 FROM consults WHERE run_id=? AND prospect_id=? AND topic=? AND person=?",
+                if not self.db.query("SELECT 1 FROM consults WHERE run_id=? AND prospect_id=? AND topic=? AND person=? AND answer!=''",
                                      (view.run_id, view.id, start_topic(a), person)):
                     self._ask(view, start_topic(a), person, question, reg, trigger)
-            if not view.start_cleared(a):
+            if view.start_state(a) == "open":  # a date that is held goes to the owner as an approval (policy.start_agreed)
                 said = "; ".join(f"{r['person']}: {r['answer'][:200] or 'no answer'}" for r in self.db.query(
                     "SELECT person, answer FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", (view.run_id, view.id, start_topic(a))))
-                escalate(self.db, view.run_id, view.subject, f"wants to start in {a['start'].strip()}. The date is still open: your rule wants it checked, and"
-                         f" nobody has plainly agreed ({said or 'nobody could be asked'}). Please settle it.", kind="notice")
+                escalate(self.db, view.run_id, view.subject, f"wants to start {starts.spoken_start(starts.clean(a['start']))}: {starts.note(rule)}. The order says so and they are told the same."
+                         f" Please settle it: your rule wants the date checked, and nobody has plainly agreed ({said or 'nobody could be asked'})", kind="notice")
 
     def _whom_to_ask(self, run_id: str, rule: dict) -> list[str]:
         """Whom the rule names, as the world lists them; the owner in place of anyone it does not list."""
-        if {"ask_person", "list_team"} & set(self.gateway.unavailable(run_id)):
+        if "list_team" in self.gateway.unavailable(run_id):
             return []
         words = f"{rule.get('quote', '')} {rule['text']}"
-        try:
-            named, unknown = named_in(words, staff(self.db, self.gateway, run_id))
-        except McpError:
-            return []
+        people = staff(self.db, self.gateway, run_id)  # no answer is not "nobody there": the task is then tried again
+        named, unknown = named_in(words, people)
+        unknown += [r for r in starts.roles(rule.get("quote") or rule["text"]) if not named_in(r, people)[0]]
         owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
         return list(dict.fromkeys([*named, *(r[0] for r in owner if unknown or not named)]))
 
     def _ask(self, view: ProspectView, topic: str, person: str, question: str, reg: Registry, trigger: str) -> None:
         try:
+            if "ask_person" in self.gateway.unavailable(view.run_id):
+                raise McpError("this world gives no way to ask", outcome_unknown=False)
             answer = str(self.gateway.read(view.run_id, "ask_person", person=person, question=question)["answer"] or "")
         except McpError as e:
             log("not_asked", run_id=view.run_id, person=person, error=str(e)[:200])
-            return  # asked again with the next draft
+            answer = ""  # they are there and have not agreed; asked again with the next draft
+        if not answer.strip():
+            with self.db.tx() as con:
+                con.execute("INSERT OR REPLACE INTO consults VALUES (?,?,?,?,?,?,?,?)", (view.run_id, view.id, topic, person, question, "", "unclear", now_iso()))
+            return
         verdict = plain_word(answer)
         try:
             if verdict is None:
@@ -150,7 +156,7 @@ class Deals:
             verdict = "unclear"
             log("answer_not_read", run_id=view.run_id, error=str(e)[:200])
         with self.db.tx() as con:
-            con.execute("INSERT OR IGNORE INTO consults VALUES (?,?,?,?,?,?,?,?)",
+            con.execute("INSERT OR REPLACE INTO consults VALUES (?,?,?,?,?,?,?,?)",
                         (view.run_id, view.id, topic, person, question, answer[:2000], verdict, now_iso()))
             # What they said may be a rule for everybody: it is read like any other answer of theirs.
             con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
@@ -191,8 +197,8 @@ class Deals:
             else:
                 price = reg.product[a["product"]]["prices"][a["price"]]
                 amount += price["amount_cents"]
-                lines.append(f"order {a['product']} ({a['price']}) at {money(price)} for {view.record()['company']}, start: {a.get('start')},"
-                             f" through {self.channel(view.run_id, reg.product[a['product']])[1] or 'no tool we know'}. The request: {a['request'][:600].rstrip('. ')}")
+                lines.append(f"order {a['product']} ({a['price']}) at {money(price)} for {view.record()['company']}, start: {self._start(view, a, reg)[0]},"
+                             f" through {self.channel(view.run_id, reg.product[a['product']])[1] or 'no tool we know'}. The request: {self._start(view, a, reg)[1][:700].rstrip('. ')}")
         return lines, amount
 
     # ---- the actions -------------------------------------------------------------------------
@@ -249,15 +255,20 @@ class Deals:
             raise NotDone(f"orders for {a['product']} go through {channel}, which we cannot reach here")
         if not self.gateway.attempted(view.run_id, view.subject, "place_order", number):
             view.reserve_order(number, a["product"], a["price"], price["amount_cents"])
+        start, request = self._start(view, a, reg)
         self._write(view, "place_order", number, variant=channel, decided=decided, order_id=number, lead_id=p["lead_id"], product=a["product"],
-                    company=p["company"], request=a["request"], start=self._start(view, a, reg), price_cents=price["amount_cents"], approval=approval)
+                    company=p["company"], request=request, start=start, price_cents=price["amount_cents"], approval=approval)
         placed = view.record_order(number)
         escalate(self.db, view.run_id, view.subject, f"ordered {a['product']} ({placed['price_key']}) at {money({**price, 'amount_cents': placed['price_cents']})} through {tool}, as {number}", kind="notice")
 
-    def _start(self, view: ProspectView, a: dict, reg: Registry) -> str:
-        """What the order says about its start: their date, or that it is open while a rule wants it checked."""
-        start = a["start"].strip()
-        return start if start_rule(reg) is None or view.start_cleared(a) else f"to be confirmed (asked for: {start})"[:200]
+    def _start(self, view: ProspectView, a: dict, reg: Registry) -> tuple[str, str]:
+        """(the start, the request) as the order carries them. The start is always the plain date or week they asked for; that nobody has
+        confirmed it yet stands in the request (R24)."""
+        rule, request = start_rule(reg), a["request"].strip()
+        if rule is None or view.start_state(a) == "agreed":
+            return starts.clean(a["start"]), request
+        more = f"{starts.note(rule)}."
+        return starts.clean(a["start"]), f"{request[:1900].rstrip('. ')}. {more[0].upper()}{more[1:]}"
 
     def channel(self, run_id: str, product: dict) -> tuple[str, str | None]:
         """(the delivery channel the product's entry names, the tool that reaches it). A product that names none

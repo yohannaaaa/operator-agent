@@ -464,7 +464,7 @@ DECLINE = {"next": "send_and_hand_to_owner", "commitments": [], "reason": "Needs
 def test_a_truthful_no_and_a_hand_over_go_together(run):
     r = run(conversation=DECLINE)
     r.mail("Can you install it on our own servers?")
-    assert [m["text"] for m in r.market.sent] == ["Hi Ada,\n\n" + DECLINE["body"]]
+    assert [m["text"] for m in r.market.sent] == ["Hi Ada,\n\nThank you for asking.\n\nWe do not offer an on-site installation.\n\nThe owner will follow up with you on this."]
     assert r.one("SELECT state FROM prospects") == "handed_to_owner"
     assert r.one("SELECT outcome FROM outcomes") == "handed_over"
     assert [n["detail"] for n in r.market.notes] == [DECLINE["reason"]]       # at once, and on its own
@@ -495,5 +495,5 @@ def test_a_plain_no_is_handed_over_when_a_rule_of_the_market_asks_for_it(run):
     r = run(papers={"rules": quote}, conversation={"next": "send", "commitments": [], "body": "We do not offer that."},
             brief_reader=lambda text: {**NO_CHANGES, "rules": [{"title": "t", "text": quote, "tier": "tell", "quote": quote}]} if quote in text else NO_CHANGES)
     r.mail("Can you paint my house?")
-    assert "passed this on to the owner" in r.market.sent[0]["text"] and r.one("SELECT state FROM prospects") == "handed_to_owner"
+    assert "The owner will follow up with you" in r.market.sent[0]["text"] and r.one("SELECT state FROM prospects") == "handed_to_owner"
     assert "paint my house" in r.market.notes[0]["detail"]

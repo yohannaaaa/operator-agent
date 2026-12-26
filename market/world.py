@@ -242,7 +242,7 @@ class World:
 
     def _owner_work_order(self, a):
         self.orders[a["order_id"]] = {"channel": "owner_manual", "client": a["client_name"], "due": self.now + timedelta(days=5)}
-        self._note("order", order_id=a["order_id"], channel="owner_manual", client=a["client_name"], request=a["request_text"], price_cents=a["price_cents"])
+        self._note("order", order_id=a["order_id"], channel="owner_manual", client=a["client_name"], request=a["request_text"], start=a["start"], price_cents=a["price_cents"])
         return {"accepted": True}
 
     def _owner_work_status(self, a):

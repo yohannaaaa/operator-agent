@@ -249,6 +249,18 @@ class ProspectView:
         rows = self._rows("SELECT verdict FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", start_topic(action))
         return bool(rows) and all(r["verdict"] == "yes" for r in rows)
 
+    def start_state(self, action: dict) -> str:
+        """agreed: everybody who was asked said yes. held: somebody the rule names is there and has not agreed, or anybody said no. open:
+        there is nobody of those the rule names, and the owner gave no clear answer."""
+        if self.start_cleared(action):
+            return "agreed"
+        rows = self._rows("SELECT person, verdict FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", start_topic(action))
+        owner = {r[0] for r in self.db.query("SELECT person FROM owner_person WHERE run_id=?", (self.run_id,))}
+        return "held" if any(r["verdict"] == "no" or r["verdict"] != "yes" and r["person"] not in owner for r in rows) else "open"
+
+    def asked_about(self, action: dict) -> list:
+        return self._rows("SELECT person, answer, verdict FROM consults WHERE run_id=? AND prospect_id=? AND topic=? ORDER BY rowid", start_topic(action))
+
     def interest(self) -> set[str]:
         """What shows a need or an interest of their own: they said so, or asked for a call, a price or a pilot. A
         question alone is none, nor is a mail that tries to steer us. What came before a "no" does not count."""

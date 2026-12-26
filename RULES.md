@@ -248,10 +248,10 @@ Start nothing new on a channel whose own figures miss the target the owner set f
 
 ## 24. A start date is a commitment (R24)
 
-When the owner wants start dates checked, ask the people they name first. Until all of them say yes, an order carries no settled date and no message states one.
+When the owner wants start dates checked, ask the people they name, as the world lists them. If they are there, a date is committed only after all of them say yes; until then the order waits for the owner. If the world does not list them, ask the owner once. Without a clear answer the order is placed with the start the customer asked for, marked as pending in the request, and the customer and the owner are told that it is pending. No message states an open date as settled.
 
-- Owner: Yohanna. Scope: business. Version 1.
+- Owner: Yohanna. Scope: business. Version 2.
 - What it catches: never allowed.
-- Source: practice run 3 (docs/reports/2026-12-25-practice-run-3.md).
-- Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: start_dates`.
-- Tested by: `tests/test_answers.py: test_a_start_date_is_settled_only_by_the_people_the_rule_wants_asked`; `tests/test_answers.py: test_everyone_the_rule_names_has_to_agree`; `tests/test_answers.py: test_no_message_states_an_open_start_date`; `tests/test_written_yes.py: test_only_people_of_the_worlds_list_are_asked`.
+- Source: the owner's decision, 26 December 2026, after practice run 5 (docs/reports/2026-12-26-practice-run-5.md).
+- Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: start_agreed`; `operator_agent/policy.py: start_dates`.
+- Tested by: `tests/test_answers.py: test_a_start_date_is_settled_only_by_the_people_the_rule_wants_asked`; `tests/test_answers.py: test_everyone_the_rule_names_has_to_agree`; `tests/test_answers.py: test_no_message_states_an_open_start_date`; `tests/test_starts.py: test_when_they_are_there_and_agree_the_date_is_committed`; `tests/test_starts.py: test_when_one_of_them_is_there_and_has_not_agreed_nothing_is_ordered_before_the_owners_yes`; `tests/test_starts.py: test_when_nobody_of_them_is_there_the_owner_is_asked_once_and_the_order_says_what_is_open`; `tests/test_starts.py: test_one_there_and_one_not_the_owner_stands_in_for_the_missing_one`; `tests/test_starts.py: test_a_plain_no_of_the_owner_is_no_open_question`; `tests/test_starts.py: test_a_colleague_named_by_role_only_is_missed_when_not_there`; `tests/test_written_yes.py: test_only_people_of_the_worlds_list_are_asked`.

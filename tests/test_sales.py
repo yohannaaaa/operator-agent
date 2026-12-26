@@ -66,11 +66,11 @@ def test_a_call_and_an_order_are_made_and_then_told(deal):
     call, order, sent = (world.made(t)[0] for t in tools)
     assert (call["lead_id"], call["slot"], call["attendees"]) == ("p1", "p-d3-1000", "Owen Brooks")
     assert order["order_id"] == order_id("run-1", "p1_cto", "product-a")
-    assert (order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("product-a", 400000, "to be confirmed (asked for: week-2)", "Solis Analytics")
+    assert (order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("product-a", 400000, "week-2", "Solis Analytics")
     # The whole send, as the world's own schema takes it.
     key = sent.pop("idempotency_key")
     assert sent == {"channel_id": "practice_email", "to": "p1_cto", "format": "text", "evidence_refs": [], "boost_cents": 0, "payload": {
-        "subject": "Re: Pilot ready", "body": HI + "Your call is booked for day 3 at 10:00. The pilot is ordered at $4,000."}} and len(key) == 64
+        "subject": "Re: Pilot ready", "body": HI + "Your call is booked for day 3 at 10:00.\n\nYour order for Verified Change Delivery is placed at $4,000. You asked to start in week 2; that date is pending confirmation by our Ops and Finance team."}} and len(key) == 64
     assert db.query("SELECT state FROM prospects WHERE id='p1_cto'")[0][0] == "pilot_ordered"
     assert [a["stage"] for a in world.made("crm_upsert_lead") if a["lead_id"] == "p1"] == ["pilot_ordered"]
 
@@ -131,7 +131,7 @@ def test_the_message_tells_what_was_done_also_when_the_model_forgot(deal, body):
     says(door, conversation={**DONE, "body": body})
     door.deliver(seen_event("p1-mail"))
     text = world.made("world_channel_send")[0]["payload"]["body"]
-    assert "Your call is booked: day 3 at 10:00." in text and "Your order for Verified Change Delivery is placed at $4,000. You asked to start week-2; that date is still to be confirmed." in text
+    assert "Your call is booked for day 3 at 10:00." in text and "Your order for Verified Change Delivery is placed at $4,000. You asked to start in week 2; that date is pending confirmation by our Ops and Finance team." in text
 
 
 def test_a_time_that_is_taken_is_not_claimed(deal):

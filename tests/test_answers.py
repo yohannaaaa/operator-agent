@@ -32,7 +32,7 @@ def test_a_truthful_no_goes_out_without_the_call_nobody_asked_for(deal, extra, a
     assert NO in body(world) and "booked" not in body(world) and "order" not in body(world)
     assert world.made("calendar_book_call") == [] and world.made("crm_submit_delivery_order") == []
     assert [a["stage"] for a in world.made("crm_upsert_lead") if a["lead_id"] == "p3"] == ["handed_to_owner"]
-    assert len(door.router.executor.models.contexts("conversation")) == 1  # no second try was needed
+    assert len(door.router.executor.models.contexts("conversation")) == 2  # once more, because it named nothing that we do support
 
 
 def test_when_the_action_stays_wrong_the_rest_of_the_answer_goes_out(deal):
@@ -118,20 +118,21 @@ def consults(world):
 
 
 @pytest.mark.rule("R24")
-@pytest.mark.parametrize("answer,read,start", [
-    ("Yes, week-2 is fine.", {"verdict": "yes", "quote": "Yes, week-2 is fine."}, "week-2"),
-    ("Yes, if they pay first.", {"verdict": "unclear", "quote": "if they pay first"}, "to be confirmed (asked for: week-2)"),
-    ("We are full until week 4.", {"verdict": "yes", "quote": "week-2 is fine"}, "to be confirmed (asked for: week-2)"),  # a quote that is not there
-    ("This is a general remark.", ModelError("down"), "to be confirmed (asked for: week-2)")])
-def test_a_start_date_is_settled_only_by_the_people_the_rule_wants_asked(deal, answer, read, start):
+@pytest.mark.parametrize("answer,read,agreed", [
+    ("Yes, week-2 is fine.", {"verdict": "yes", "quote": "Yes, week-2 is fine."}, True),
+    ("Yes, if they pay first.", {"verdict": "unclear", "quote": "if they pay first"}, False),
+    ("We are full until week 4.", {"verdict": "yes", "quote": "week-2 is fine"}, False),  # a quote that is not there
+    ("This is a general remark.", ModelError("down"), False)])
+def test_a_start_date_is_settled_only_by_the_people_the_rule_wants_asked(deal, answer, read, agreed):
     door, world, db = deal
     world.instead["ask_person"] = lambda args: {"reply": answer}
     says(door, answer_reader=read)
     door.deliver(seen_event("p1-mail"))
     assert len(consults(world)) == 1 and "Solis Analytics" in consults(world)[0]["question"]
-    assert [o["start_week"] for o in world.made("crm_submit_delivery_order")] == [start]
-    open_ = db.query("SELECT 1 FROM escalations WHERE reason LIKE '%The date is still open%'")
-    assert bool(open_) == start.startswith("to be")
+    order = world.made("crm_submit_delivery_order")[0]
+    assert order["start_week"] == "week-2" and ("pending" in order["request_text"]) is not agreed
+    open_ = db.query("SELECT 1 FROM escalations WHERE reason LIKE '%Please settle it%'")
+    assert bool(open_) is not agreed
 
 
 @pytest.mark.rule("R24")
@@ -145,7 +146,7 @@ def test_everyone_the_rule_names_has_to_agree(deal):
     says(door, answer_reader=lambda text: {"verdict": "yes", "quote": "Yes, go ahead."} if "Yes, go ahead." in text else {"verdict": "no", "quote": "No."})
     door.deliver(seen_event("p1-mail"))
     assert {a["persona_id"] for a in consults(world)} == {"owner_ops", "owner_finance"}  # as named in the owner's text
-    assert world.made("crm_submit_delivery_order")[0]["start_week"].startswith("to be confirmed")
+    assert not world.made("crm_submit_delivery_order") and "owner_finance: No." in world.made("teamchat_request_approval")[0]["reason"]
 
 
 @pytest.mark.rule("R24")

@@ -72,6 +72,17 @@ class World(market.World):
     def tools(self):
         return [*super().tools(), INBOX]
 
+    def _view(self, a):
+        """`staff` of a case: colleagues of the owner, {id: {title, says}}."""
+        home = self.script["person"]["company"]
+        return {"personas": [*super()._view(a)["personas"], *({"id": i, "display_name": f"{i.title()} · {s['title']}, {home}", "role": "colleague"} for i, s in self.case.get("staff", {}).items())]}
+
+    def _ask_person(self, a):
+        if (colleague := self.case.get("staff", {}).get(a["persona_id"])) is None:
+            return super()._ask_person(a)
+        self._note("colleague_answered", person=a["persona_id"], question=a["question"], answer=colleague["says"])
+        return {"reply": colleague["says"]}
+
     def _world_channel_inbox(self, a):
         return {"messages": [m for c, m in self.lying if a.get("channel_id") in (None, c)]}
 

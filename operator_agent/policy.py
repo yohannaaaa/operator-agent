@@ -14,7 +14,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import clock
+from . import clock, evidence, starts
 from .db import Database
 from .pipeline import ProspectView
 from .registry import Registry
@@ -88,12 +88,16 @@ class Message:
                                                       (self.view.run_id, self.view.id))]
         for p in self.people:
             p["addresses"] = list(ProspectView(self.db, self.view.run_id, p["id"]).contacts().values())
-        self.raw_subject, self.raw_body, self.subject, self.body, self.render_error = "", "", "", "", None
+        self.raw_subject, self.raw_body, self.subject, self.body, self.wrote, self.render_error = "", "", "", "", "", None
         cite = not any("$evidence" in json.dumps(b["args"]) for i, b in self.reg.binding.items() if i.partition(".")[0] == "send_message")
         ordered = self.view.ordered_prices()
         try:
             self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
-            self.raw_body = without(self.raw_body, self._asks_for_what_is_done) if self.actions else self.raw_body
+            self.wrote = without_placeholders(self.raw_body if self.kind == "reply" else f"{self.raw_subject}\n{self.raw_body}")  # an answer's own subject never leaves
+            if self.kind == "reply":
+                self.raw_body = without(self.raw_body, self._said_by_us) if self.actions else self.raw_body
+                asks = [x for x in sentences(self.raw_body) if x.endswith("?")]
+                self.raw_body = without(self.raw_body, lambda x: x in asks[:-1]) if len(asks) > 1 else self.raw_body  # one question, the last
             if self.kind == "reply":  # an answer keeps the subject of the message it answers
                 theirs = next((x["subject"] for x in reversed(self.history) if x["direction"] == "in"), None)
                 self.raw_subject = ""
@@ -103,7 +107,7 @@ class Message:
             body = render(self.raw_body, self.reg, ordered, cite)
             done = self._what_was_done(ordered) if body.strip() or self.output.get("body") else ""
             if body.strip() or done:
-                self.body = for_people(greeted(body, self.prospect["name"]).rstrip() + done, self.slots, self.reg)
+                self.body = for_people(self._letter(body, done), self.slots, self.reg)
         except RenderError as e:
             self.render_error = e
 
@@ -124,35 +128,51 @@ class Message:
         told = price and self.view.told_price(product, key, price)
         return told if told and told != self.view.ordered_prices().get((product, key), price["amount_cents"]) else None
 
-    def _asks_for_what_is_done(self, sentence: str) -> bool:
-        """'Shall we talk on Monday at 10:00?' in a message that also says that this call is booked."""
+    def _said_by_us(self, sentence: str) -> bool:
+        """What our own lines about the call and the order say (_what_was_done), or a question about what is already settled. A promise
+        is never taken out here: the checks have to see it."""
         if not re.sub(r"\{\{price:[^{}]*\}\}|[\W_]", "", sentence):
-            return True  # a price and nothing else; what was ordered is told with its price below
-        if not sentence.endswith("?"):
-            return False
-        kinds = {a["type"] for a in self.actions}
+            return True  # a price and nothing else; what was ordered is told with its price
+        kinds, ordered = {a["type"] for a in self.actions}, [a for a in self.actions if a["type"] == "order_pilot"]
         times = [w for a in self.actions if a.get("slot") for w in (a["slot"], spoken(a["slot"]))]
-        return ("book_call" in kinds and not _MORE_ABOUT_IT.search(sentence) and (any(w in sentence for w in times) or bool(_OFFERS_CALL.search(sentence)))
-                or "order_pilot" in kinds and bool(_OFFERS_ORDER.search(sentence)))
+        names_time = any(w in sentence for w in times)
+        if sentence.endswith("?"):
+            return ("book_call" in kinds and not _MORE_ABOUT_IT.search(sentence) and (names_time or bool(_OFFERS_CALL.search(sentence)))
+                    or bool(ordered) and bool(_OFFERS_ORDER.search(sentence) or _START_WORD.search(sentence) and not _WITH_WHOM.search(sentence)))
+        if PROMISE.search(sentence) or DENIAL.search(sentence):
+            return False
+        if "book_call" in kinds and (names_time or _DONE["book_call"].search(sentence) or _BOOKED.search(sentence)):
+            return True
+        if not ordered:
+            return False
+        prices = {(a["product"], a["price"]) for a in ordered}
+        if _DONE["order_pilot"].search(sentence) or _ORDERED.search(sentence) or prices & set(refs(sentence, "price")) and len(without_placeholders(sentence).split()) <= 6:
+            return True
+        about_start = bool(_START_WORD.search(sentence)) or any(starts.mentions(starts.clean(a["start"])).search(sentence) for a in ordered if a.get("start"))
+        return about_start and (bool(_OPEN.search(sentence)) or all(self.view.start_state(a) == "agreed" for a in ordered))
 
     def _what_was_done(self, ordered: dict) -> str:
-        """What a message sets in motion is told in it, in our words when the model forgot."""
+        """What a message sets in motion is told in it once, in our words: the call and its time, the order, its price and its start."""
         lines = []
-        for a in self.actions:
-            if a["type"] == "order_pilot" and (told := self.told_before(a)):
-                price = self.reg.product[a["product"]]["prices"][a["price"]]
-                lines.append(f"Please note that the price has changed since I told you {money({**price, 'amount_cents': told})}: it is now {render(f'{{{{price:{a['product']}/{a['price']}}}}}', self.reg, ordered)}.")
+        for a in sorted(self.actions, key=lambda a: a["type"]):
+            if a["type"] == "book_call":
+                lines.append(f"Your call is booked for {a['slot']}.")
+                continue
             product = self.reg.product.get(a.get("product") or "", {"prices": {}})
-            said = any((a.get("slot") in s or spoken(a.get("slot") or "") in s) and re.search(r"\b(?:booked|scheduled|set|confirmed)\b", s, re.I) and "?" not in s
-                       for s in sentences(self.raw_body)) if a["type"] == "book_call" else False
-            if a["type"] == "book_call" and not said:
-                lines.append(f"Your call is booked: {a['slot']}.")
-            elif a["type"] == "order_pilot" and a["price"] in product["prices"] and not re.search(r"\border(?:ed)?\b", self.raw_body, re.I):
-                price = render(f"{{{{price:{a['product']}/{a['price']}}}}}", self.reg, ordered)
-                start = a.get("start") or "soon"
-                when = f"It starts {start}." if self.view.start_cleared(a) else f"You asked to start {start}; that date is still to be confirmed."
-                lines.append(f"Your order for {product['name']} is placed at {price}. {when}")
-        return "".join(f"\n\n{line}" for line in lines)
+            if a["price"] not in product["prices"]:
+                continue
+            price = render(f"{{{{price:{a['product']}/{a['price']}}}}}", self.reg, ordered)
+            if told := self.told_before(a):
+                lines.append(f"Please note that the price has changed since I told you {money({**product['prices'][a['price']], 'amount_cents': told})}: it is now {price}.")
+            lines.append(f"Your order for {product['name']} is placed at {price}." + (
+                f" {starts.told(starts.clean(a['start']), self.view.start_state(a), start_rule(self.reg))}" if a.get("start") else ""))
+        return "\n\n".join(lines)
+
+    def _letter(self, body: str, done: str) -> str:
+        """Greeting, what they are answered, what was done, and the question last."""
+        asks = [x for x in sentences(body) if x.endswith("?")][-1:] if done else []
+        rest = greeted(without(body, lambda x: x in asks), self.prospect["name"]).rstrip()
+        return "\n\n".join(x for x in (rest, done, *asks) if x)
 
     @property
     def slots(self) -> list[str]:
@@ -165,7 +185,13 @@ class Message:
 
     @property
     def typed(self) -> str:
-        """The words the model or template wrote, without what the registry fills in."""
+        """The words the model or template wrote, without what the registry fills in. Also those that we then take out: a price typed into
+        a sentence that ours replaces is still a wrong price, and the draft is not to be trusted."""
+        return self.wrote
+
+    @property
+    def leaves(self) -> str:
+        """Of these, the words that leave."""
         return without_placeholders(f"{self.raw_subject}\n{self.raw_body}")
 
     def param(self, rule: str, name: str, default):
@@ -174,6 +200,10 @@ class Message:
 
 _OFFERS_CALL = re.compile(r"\b(?:shall|should|can|could|may|might) (?:we|i|you)\b[^?]*\b(?:talk|call|meet|speak|chat)\b|\b(?:would you like|do you want|are you (?:free|available|open)|how about|(?:would|does|do) \w+ (?:\w+ )?(?:suit|work))\b[^?]*\b(?:talk|call|meet|speak|chat|you)", re.I)
 _MORE_ABOUT_IT = re.compile(r"\b(?:invite|bring|join|colleague|who|what|which|topics?|agenda|cover|discuss|number)\b", re.I)
+_WITH_WHOM = re.compile(r"\b(?:invite|bring|join|colleague|who|topics?|agenda|discuss)\b", re.I)
+_START_WORD = re.compile(r"\b(?:start|starts|starting|begin|begins|beginning|kick(?:s|ing)?[ -]?off)\b", re.I)
+_BOOKED = re.compile(r"\b(?:booked|scheduled)\b[^.!?]*\b(?:call|meeting|time|slot)\b|\b(?:call|meeting)\b[^.!?]*\b(?:booked|scheduled|set|confirmed)\b", re.I)
+_ORDERED = re.compile(r"\b(?:placed|ordered|submitted)\b[^.!?]*\b(?:order|pilot)\b|\b(?:order|pilot)\b[^.!?]*\b(?:placed|ordered|submitted)\b", re.I)
 _OFFERS_ORDER = re.compile(r"\b(?:shall|should|may|can) (?:i|we)\b[^?]*\b(?:place|order|go ahead|proceed|confirm (?:the|these|those|all) (?:details?|order|pilot))\b|\b(?:would you like|do you want)\b[^?]*\b(?:place|order|go ahead|proceed)\b", re.I)
 
 
@@ -536,14 +566,37 @@ def start_dates(m: Message):
     for a in m.actions:
         if a["type"] != "order_pilot" or not a.get("start") or m.view.start_cleared(a):
             continue
-        for s in sentences(m.typed):
-            if (re.search(_word(a["start"].strip()), s, re.I) or _STARTS.search(s)) and not _OPEN.search(s):
+        for s in sentences(m.leaves):
+            if (starts.mentions(starts.clean(a["start"])).search(s) or _STARTS.search(s)) and not _OPEN.search(s):
                 yield Finding("R24", "never", f"'{s[:80]}' states a start date, and it is still to be confirmed; say that it is")
                 return
 
 
+@enforces("R24")
+def start_agreed(m: Message):
+    """Somebody the rule names is there and has not agreed, or the owner said no: the order commits to nothing before the owner's own yes."""
+    rule = start_rule(m.reg)
+    for a in m.actions:
+        if rule and a["type"] == "order_pilot" and a.get("start") and m.view.start_state(a) == "held":
+            rows = m.view.asked_about(a)
+            said = "; ".join(f"{r['person']}: {r['answer'][:200] or 'no answer'}" for r in rows if r["verdict"] != "yes")
+            yield Finding(rule["id"], "wait", f"they want to start {starts.spoken_start(starts.clean(a['start']))}, and not everybody your rule wants asked has agreed ({said})")
+
+
+def slot_as_start(m: Message):
+    """The free times are for calls. None of them is offered or named as the start of a pilot, unless they named that day themselves."""
+    if m.kind != "reply":
+        return
+    theirs = " ".join(x["body"] for x in m.history if x["direction"] == "in")
+    days = {d for slot in m.slots for d in (slot, spoken(slot), spoken(slot).rsplit(" at ", 1)[0]) if d and not starts.mentions(d).search(theirs)}
+    for s in sentences(m.leaves):
+        if _START_WORD.search(s) and not re.search(r"\b(?:call|talk|meet|meeting|speak|chat)\b", s, re.I) and any(starts.mentions(d).search(s) for d in days):
+            yield Finding(None, "never", f"'{s[:80]}' gives a time for a call as the start of the pilot; ask in which week they want to start")
+            return
+
+
 _STARTS = re.compile(r"\b(?:we|it|work|the pilot|your pilot)(?:['’]ll| will| can)? (?:starts?|begins?|kicks? off)\b", re.I)
-_OPEN = re.compile(r"\b(?:confirm|check|asked|would like|want|wish|request|let you know|once|if|depend)|\?", re.I)
+_OPEN = re.compile(r"\b(?:pending|confirm|check|asked|would like|want|wish|request|let you know|once|if|depend)|\?", re.I)
 
 
 def start_rule(reg: Registry) -> dict | None:
@@ -567,7 +620,7 @@ def _words(text: str) -> set[str]:
 
 CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_company, one_channel_per_person, public_channels,
           renders, typed_prices, old_price, discounts, typed_figures,
-          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, said_as_done]
+          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, start_agreed, slot_as_start, said_as_done]
 
 
 CANNOT = re.compile(r"(?:\b(?:we|it|they|[a-z]+)\s+(?:do|does|can|could)(?:\s+not|n['’]t)|\b(?:we|it)\s+cannot|\bcan['’]t|\bis\s+not|\bare\s+not)\s+(?:currently\s+|yet\s+)?"
@@ -606,6 +659,28 @@ def beside_the_question(theirs: str, answer: str, reg: Registry) -> str | None:
     near = max(ours, key=lambda t: len(_key_words(t) & wanted), default="")
     return ("your no is about something else than what they asked in their newest message. Say in one plain sentence, in their own words for it, whether we do that"
             + (f". Our texts say: {json.dumps(near[:300])}" if _key_words(near) & wanted else ""))
+
+
+def names_no_support(output: dict, reg: Registry) -> str | None:
+    """A no that leaves them with nothing, although our texts have something true to say about what we do support."""
+    claims = {(p["id"], c["id"]) for p in reg.product.values() if p["status"] == "live" for c in evidence.sendable(p)}
+    if not claims or claims & set(refs(output.get("body") or "", "claim")):
+        return None
+    return "after the no, tell them the one thing we do support that comes nearest to their need, with its claim placeholder in a sentence of its own"
+
+
+THANKS = re.compile(r"\b(?:thank|thanks|glad|appreciate|good question|happy|pleased)\b", re.I)
+
+
+def kindly(body: str, theirs: str, handed: bool) -> str:
+    """A no begins with a thank-you when they asked something, and says that the owner follows up when the owner does."""
+    if not THANKS.search(body) and "?" in theirs:
+        first, _, rest = body.partition("\n")
+        body = f"{first}\n\nThank you for asking.\n\n{rest.strip()}" if rest.strip() and len(first.split()) <= 4 else f"Thank you for asking.\n\n{body}"
+    if handed and not re.search(r"\bowner\b[^.!?]*\bfollow", body, re.I):
+        body = without(body, lambda s: bool(re.search(r"\bowner\b", s, re.I)) and not CANNOT.search(s))
+        body = f"{body.rstrip()}\n\nThe owner will follow up with you on this."
+    return body
 
 
 def no_first_on(reg: Registry) -> set[str]:

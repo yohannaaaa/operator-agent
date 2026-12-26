@@ -183,9 +183,12 @@ class MessageFlow:
         unwanted = []
         if s["kind"] == "reply" and output["next"].startswith("send"):
             no = policy.declined(reg, output)
-            if policy.turns_down(output) and tries == 1 and not given and last and (beside := policy.beside_the_question(own_words(last["body"]), output["body"], reg)):
-                self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", beside)
-                return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {beside}. Write a new one."})
+            declines = bool(policy.turns_down(output)) and (bool(no) or output["next"] == "send_and_hand_to_owner")
+            if policy.turns_down(output) and tries == 1 and not given and last:
+                beside = policy.beside_the_question(own_words(last["body"]), output["body"], reg)
+                if better := ". And ".join(filter(None, (beside, declines and policy.names_no_support(output, reg)))):
+                    self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", better)
+                    return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {better}. Write a new one."})
             asked_for = json.loads(last["reader_json"] or "{}").get("asks_for") or [] if last else []
             if output["next"] == "send_and_hand_to_owner" and tries == 1 and not given and (
                     needless := policy.needless_hand_over(output, asked_for, policy.covered_by(self.db, view, reg))):
@@ -195,8 +198,9 @@ class MessageFlow:
             if unwanted:  # nobody asked for it: the answer goes without
                 output = dropped(output, unwanted)
             if output["next"] == "send" and no and output["body"]:
-                output = {**output, "body": f"{output['body'].rstrip()}\n\nI have passed this on to the owner.",
-                          "next": "send_and_hand_to_owner", "reason": f"{_asked(last)} We answered: {no[:300]}"}
+                output = {**output, "next": "send_and_hand_to_owner", "reason": f"{_asked(last)} We answered: {no[:300]}"}
+            if declines and last and output["body"] and not given:
+                output = {**output, "body": policy.kindly(output["body"], own_words(last["body"]), output["next"] == "send_and_hand_to_owner")}
             output["times"] = list(slots)
         with self.db.tx() as con:
             con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, channel, agent,"

@@ -25,7 +25,7 @@ def body(run, text, *actions):  # noqa: F811
     ("Thanks. Would you like to invite a colleague to the call?", None, "invite a colleague"), ("Thanks. Which topics shall we discuss on the call?", None, "Which topics")])
 def test_a_booked_call_is_not_also_proposed(run, text, gone, stays):  # noqa: F811
     out = body(run, text, CALL)
-    assert stays in out and (gone is None or gone not in out) and "Your call is booked: day 2 at 10:00." in out
+    assert stays in out and (gone is None or gone not in out) and "Your call is booked for day 2 at 10:00." in out
 
 
 def test_without_a_booking_the_question_stays(run):  # noqa: F811
