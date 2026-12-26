@@ -198,7 +198,9 @@ class Game:
         self.quiet()
 
     def quiet(self) -> None:
-        """Until nothing has happened for a while: the brief is read and the owner's people have been asked."""
+        """Until the brief is read, the owner's people have been asked, and nothing has happened for a while. On a busy machine a case
+        that does not wait for this ends before the work it asks about has been done."""
+        self.until(lambda: {r[0] for r in self.db.query("SELECT part FROM setup")} >= {"read_tools", "read_documents", "read_people"}, 20 if BRAIN == "scripted" else 180)
         still, before = 0.5 if BRAIN == "scripted" else 12.0, None
         end = time.monotonic() + (10 if BRAIN == "scripted" else 180)
         while time.monotonic() < end:
@@ -352,6 +354,7 @@ def main() -> None:
         game.start()
         for step in case["steps"]:
             game.step(step)
+        game.quiet()  # what is still under way counts too, for good or ill
         game.world.now += timedelta(minutes=1)
         for i, c in enumerate(case["checks"]):
             (name, want), = c.items()

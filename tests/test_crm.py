@@ -79,7 +79,7 @@ def test_every_outcome_is_in_the_world_when_we_say_handled(deal, kept, name, rea
     assert kept.opted_out == ({"p1_cto"} if name == "opt-out" else set())
     assert kept.calendar == ({"p-d3-1000": ["p1"]} if name in ("booking", "order") else {})
     assert [v[0][:2] for v in kept.orders.values()] == ([("p1", "product-a")] if name == "order" else [])
-    assert kept.quotes == ([("p1", "product-a", 400000)] if name in ("quote", "order") else [])
+    assert kept.quotes == ([("p1", "product-a", 400000)] if name == "quote" else [])  # an order holds its own price
     assert any("They need a contract." in t for t in kept.told) == (name == "hand-over")
     assert kept.mail == ([] if name == "opt-out" else ["p1_cto"])
     agree(db, kept)
