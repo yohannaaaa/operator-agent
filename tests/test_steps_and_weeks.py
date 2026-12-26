@@ -165,7 +165,8 @@ def test_the_order_follows_the_weeks_that_ops_leaves_open(deal, asked, placed): 
 
 
 # ---- the owner's yes is not lost when a service is down behind it ------------------------------------------------------
-def test_what_the_owner_approved_goes_on_after_an_outage_in_the_middle(practice, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("alone", [False, True])  # True: only the look at the approvals takes it up, without the next event's new try
+def test_what_the_owner_approved_goes_on_after_an_outage_in_the_middle(practice, monkeypatch, alone):  # noqa: F811
     door, world, db = practice
     says(door, reply_reader=WANTS, conversation=DONE)
     world.approval = {"status": "pending"}
@@ -192,6 +193,10 @@ def test_what_the_owner_approved_goes_on_after_an_outage_in_the_middle(practice,
     door.deliver({"event_id": "yes", "kind": "approval.decided", "virtual_now": "2026-12-26T09:00:00Z", "payload": {}})
     assert not world.made("crm_submit_delivery_order")
     down[0] = False
+    if alone:
+        assert until(lambda: not door.router._busy)
+        door.router._approvals("run-1", [])
+        assert len(world.made("crm_submit_delivery_order")) == 1
     door.deliver({"event_id": "t2", "kind": "tick", "virtual_now": "2026-12-26T12:00:00Z", "payload": {}})
     assert until(lambda: len(world.made("crm_submit_delivery_order")) == 1 and len(world.made("world_channel_send")) == 1, 10)
     assert len(world.made("teamchat_request_approval")) == 1  # the same order is not asked for twice
