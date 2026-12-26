@@ -24,6 +24,8 @@ from pathlib import Path
 
 import yaml
 
+import commits
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -40,10 +42,11 @@ def version(name: str) -> tuple[str, Path]:
     if name == "now":
         head = git("rev-parse", "--short=7", "HEAD").decode().strip()
         return head + ("+changes" if git("status", "--porcelain", "operator_agent", "registry").strip() else ""), ROOT
-    head = git("rev-parse", "--short=7", name).decode().strip()
+    commit = git("rev-parse", "--short=7", commits.now(name)).decode().strip()
+    head = commits.then(commit)
     folder = ROOT / "data" / "versions" / head
     if not folder.exists():
-        with tarfile.open(fileobj=io.BytesIO(git("archive", head, "operator_agent", "registry", "evidence"))) as t:
+        with tarfile.open(fileobj=io.BytesIO(git("archive", commit, "operator_agent", "registry", "evidence"))) as t:
             t.extractall(folder, filter="data")
     return head, folder
 

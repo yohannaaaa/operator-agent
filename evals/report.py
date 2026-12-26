@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+from commits import when  # noqa: E402
 from run_evals import cases  # noqa: E402
 
 BEFORE = "a59163b"
@@ -46,15 +47,6 @@ def source(c: dict) -> str:
 
 def order(results: dict) -> list[tuple[str, str]]:
     return sorted(results, key=lambda k: (k[0] != BEFORE, k[1] != "scripted", k[0]))
-
-
-def when(version: str) -> int:
-    """The time of a version's commit. Versions are called as they were when they were played; docs/commit-map.tsv says what those commits are called now."""
-    import subprocess
-    for line in (ROOT / "docs" / "commit-map.tsv").read_text().splitlines():
-        if line.split("\t")[0] == version:
-            return int(line.split("\t")[2])
-    return int(subprocess.run(["git", "show", "-s", "--format=%ct", version], cwd=ROOT, capture_output=True, text=True).stdout.strip() or 0)
 
 
 def before_after(results: dict) -> list[str]:

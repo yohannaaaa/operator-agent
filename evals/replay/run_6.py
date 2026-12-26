@@ -14,16 +14,18 @@ from pathlib import Path
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root / "evals"))
+    import commits
     for word in sys.argv[1:]:
         code, commit = word.split(":")
-        commit = subprocess.run(["git", "rev-parse", "--short=7", commit], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        commit = subprocess.run(["git", "rev-parse", "--short=7", commits.now(commit)], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
         with tempfile.TemporaryDirectory(prefix="replay-") as d:
             subprocess.run(f"git archive {commit} | tar x -C '{d}'", shell=True, cwd=root, check=True)
             (Path(d) / "tests" / "test_replay.py").write_text(Path(__file__).read_text())
             tries = [subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "tests/test_replay.py"], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(3)]
             for t in tries:
                 line = next(x for x in t.communicate(timeout=60)[0].splitlines() if "REPLAY " in x)
-                print(json.dumps({"code": code, "commit": commit, **json.loads(line.split("REPLAY ", 1)[1])}), flush=True)
+                print(json.dumps({"code": code, "commit": commits.then(commit), **json.loads(line.split("REPLAY ", 1)[1])}), flush=True)
     raise SystemExit
 
 from test_practice_world import *  # noqa: E402, F403
