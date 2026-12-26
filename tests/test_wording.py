@@ -37,6 +37,16 @@ def test_a_placed_order_is_not_also_proposed(run):  # noqa: F811
     assert "Shall I" not in out and "Good news." in out and "Your order for" in out
 
 
+@pytest.mark.parametrize("text", ["Hello.\n\n{{price:delivery-harness/pilot}}", "Hello. Shall we confirm the details?"])
+def test_what_real_models_left_beside_an_order_is_taken_out(run, text):  # noqa: F811
+    out = body(run, text, ORDER)
+    assert out.startswith("Hello.\n\nYour order for") and out.count("€500") == 1 and "?" not in out
+
+
+def test_a_price_that_answers_a_question_stays(run):  # noqa: F811
+    assert "€500" in body(run, "Hello.\n\n{{price:delivery-harness/pilot}}")
+
+
 def product(limit):
     reg = registry.load()
     p = next(iter(reg.product.values()))
@@ -69,3 +79,12 @@ def test_a_second_no_that_misses_it_still_goes_out(run):  # noqa: F811
     r = run(conversation={**ANSWER, "body": "We do not have FedRAMP."})
     r.mail("Can you do payroll for nurses?")
     assert until(lambda: len(r.market.sent) == 1) and len(r.models.contexts("conversation")) == 2
+
+
+def test_a_claim_at_the_end_of_a_sentence_leaves_one_full_stop():
+    from operator_agent import registry
+    from operator_agent.render import render
+    reg = registry.load()
+    claim = next(c for c in reg.product["delivery-harness"]["claims"] if c["id"] == "idempotent_requests")["text"]
+    assert render("We say: {{claim:delivery-harness/idempotent_requests}}. Shall we talk...", reg) == f"We say: {claim} Shall we talk..."
+    assert render("Wait.. what", reg) == "Wait.. what"

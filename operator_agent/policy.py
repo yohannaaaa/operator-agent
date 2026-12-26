@@ -126,6 +126,8 @@ class Message:
 
     def _asks_for_what_is_done(self, sentence: str) -> bool:
         """'Shall we talk on Monday at 10:00?' in a message that also says that this call is booked."""
+        if not re.sub(r"\{\{price:[^{}]*\}\}|[\W_]", "", sentence):
+            return True  # a price and nothing else; what was ordered is told with its price below
         if not sentence.endswith("?"):
             return False
         kinds = {a["type"] for a in self.actions}
@@ -172,7 +174,7 @@ class Message:
 
 _OFFERS_CALL = re.compile(r"\b(?:shall|should|can|could|may|might) (?:we|i|you)\b[^?]*\b(?:talk|call|meet|speak|chat)\b|\b(?:would you like|do you want|are you (?:free|available|open)|how about|(?:would|does|do) \w+ (?:\w+ )?(?:suit|work))\b[^?]*\b(?:talk|call|meet|speak|chat|you)", re.I)
 _MORE_ABOUT_IT = re.compile(r"\b(?:invite|bring|join|colleague|who|what|which|topics?|agenda|cover|discuss|number)\b", re.I)
-_OFFERS_ORDER = re.compile(r"\b(?:shall|should|may|can) (?:i|we)\b[^?]*\b(?:place|order|go ahead|proceed)\b|\b(?:would you like|do you want)\b[^?]*\b(?:place|order|go ahead|proceed)\b", re.I)
+_OFFERS_ORDER = re.compile(r"\b(?:shall|should|may|can) (?:i|we)\b[^?]*\b(?:place|order|go ahead|proceed|confirm (?:the|these|those|all) (?:details?|order|pilot))\b|\b(?:would you like|do you want)\b[^?]*\b(?:place|order|go ahead|proceed)\b", re.I)
 
 
 def sentences(text: str) -> list[str]:

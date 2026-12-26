@@ -156,4 +156,4 @@ def render(text: str, reg: Registry, ordered: dict[tuple[str, str], int] | None 
     out = PLACEHOLDER.sub(value, text)
     if "{{" in out or "}}" in out:
         raise RenderError("R04", "an unknown placeholder was left in the text")
-    return out
+    return re.sub(r"(?<!\.)\. ?\.(?!\.)", ".", out) if out != text else out  # a claim is a whole sentence, and the model put a full stop after it
