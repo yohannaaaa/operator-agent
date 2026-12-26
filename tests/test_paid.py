@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from market import paid
+from operator_agent import paid
 from operator_agent import models
 
 SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"], "additionalProperties": False}
@@ -87,10 +87,11 @@ def test_an_answer_that_does_not_fit_is_asked_again_once_and_paid_for(shop):
 
 
 @pytest.mark.rule("R14")
-def test_the_operator_cannot_reach_the_paid_key(monkeypatch):
+def test_no_registry_entry_and_no_program_but_the_server_reaches_the_paid_key(monkeypatch):
     assert paid.MAX_PAID_USD == 2.50
-    for f in (ROOT / "operator_agent").rglob("*.py"):
-        assert not re.search(r"^\s*(?:from|import)\s+market\b|PAID_API_KEY", f.read_text(), re.M), f
+    for f in [*(ROOT / "operator_agent").rglob("*.py"), *(ROOT / "registry").rglob("*.yaml")]:
+        assert f.name in ("paid.py", "server.py") or not re.search(r"PAID_API_KEY|PaidModels\(|openrouter-paid", f.read_text()), f
+    assert models.Models().stand_in is None
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     with pytest.raises(models.ModelError):
         models.check_free(f"openrouter-paid:{paid.MODEL}")

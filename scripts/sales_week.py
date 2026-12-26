@@ -2,7 +2,7 @@
 
   .venv/bin/python scripts/sales_week.py scripted            no model call; plays the model by fixed rules (market/scripted.py)
   .venv/bin/python scripts/sales_week.py free                the real free models, from what the reserve leaves (scripts/calls.py)
-  .venv/bin/python scripts/sales_week.py paid                one paid model under the hard cap of market/paid.py; every call is in its ledger
+  .venv/bin/python scripts/sales_week.py paid                one paid model under the hard cap of operator_agent/paid.py; every call is in its ledger
   ... --submit                                               write traces/, memory/ and results/ in the repository
 
 Pilots go through the Week 2 harness's own front door (Factory contract v1), started here from ../delivery-harness with an

@@ -6,7 +6,7 @@
 Results go to evals/results/<commit>/<brain>.jsonl, one line per try; evals/report.py makes the tables from them. A version that is not the one
 in the folder is taken from git into data/versions/. pass^k: a case counts as passed only when all k tries passed. With `free`, one case at a
 time runs, and it stops before a case when fewer than --calls calls of today's test share are left. `paid`: the same through the paid key of
-market/paid.py, which has a hard cap; a play that could reach it is not started, and is counted as not made."""
+operator_agent/paid.py, which has a hard cap; a play that could reach it is not started, and is counted as not made."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ PAID_MARGIN_USD = 0.12  # no play starts with less than this under the cap: a pl
 
 def paid_left() -> float:
     sys.path.insert(0, str(ROOT))
-    from market import paid
+    from operator_agent import paid
     return paid.Ledger().left()
 
 

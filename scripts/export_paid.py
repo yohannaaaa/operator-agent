@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from market.paid import MAX_PAID_USD, Ledger  # noqa: E402
+from operator_agent.paid import MAX_PAID_USD, Ledger  # noqa: E402
 
 if __name__ == "__main__":
     calls = Ledger().rows()

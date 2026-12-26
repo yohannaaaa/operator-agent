@@ -1,10 +1,10 @@
-"""Model calls. Free routes only.
+"""Model calls. Every route is a free one; the server alone may add one paid stand-in (paid.py), for when the free calls of the day are refused.
 
 The request shape is reused from the Week 2 harness (delivery-harness/harness/models.py). New: the
 free-only check, answers validated against a JSON schema, and a time limit on every call.
 
 A route is 'provider:model'. MAX_PAID_USD must be 0 and any route that is not free is refused, so
-paid spending is impossible from this file. One limit we cannot see from here: a Gemini key whose
+no registry entry can choose a paid model. The stand-in has a hard cap of its own. One limit we cannot see from here: a Gemini key whose
 Google project has billing turned on is charged by Google. Use a key from a free-tier project."""
 
 from __future__ import annotations
@@ -188,7 +188,8 @@ def check_answer(text: str, finish: str | None, schema: dict) -> dict:
 
 
 class Models:
-    def __init__(self):
+    def __init__(self, stand_in=None):
+        self.stand_in = stand_in  # paid.PaidModels, or nothing
         self.pace = Pace()
         self._out: dict[tuple[str, str], float] = {}  # a route whose free calls of the day are used up -> when to ask it again
 
@@ -209,14 +210,34 @@ class Models:
     def _last_resort(route: tuple[str, str]) -> bool:
         return bool((budget.settings()["routes"].get(":".join(route)) or {}).get("last_resort"))
 
+    def _needs_stand_in(self, routes: list[str], left: list[tuple[str, str]]) -> bool:
+        """A free route was refused for the day, and no other of the free ones that answer in time is there soon. A full minute alone is no reason."""
+        now = time.monotonic()
+        mine = [tuple(r.split(":", 1)) for r in routes]
+        out = [r for r in mine if self._out.get(r, 0) > now and not self._last_resort(r)]
+        return bool(self.stand_in and out) and all(self._last_resort(r) or self.pace.wait_for(":".join(r)) > SOONER_S for r in left)
+
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
         """At most two routes, two calls each, not counting a route that is out for the day; CALL_LIMIT_S a call. A second call always changes something:
         more room after a cut-off answer, the fault named after a malformed one. No answer at all goes
         straight to the other route. A refusal because the minute is full is no try: the call goes back into the queue, on whichever route is free
         first, for at most QUEUE_LIMIT_S in all. Then ModelError: the router parks the task and tries it again."""
         errors, calls, t0, used, room, fault = [], [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
-        tries, given_up, refused_by = 0, set(), None
-        while tries < 2 and (left := [r for r in self._usable(routes) if r not in given_up]):
+        tries, given_up, refused_by, stood_in = 0, set(), None, False
+        while tries < 2:
+            left = [r for r in self._usable(routes) if r not in given_up]
+            if not stood_in and self._needs_stand_in(routes, left):
+                stood_in = True
+                try:
+                    answer, u = self.stand_in.complete(routes, system, user + fault, schema)
+                    return answer, Usage(u.model, used[0] + u.tokens_in, used[1] + u.tokens_out, round(time.monotonic() - t0, 2), u.cost_usd, calls + u.calls)
+                except ModelError as e:
+                    calls += e.calls
+                    errors.append(f"paid stand-in: {e}"[:300])
+                    log("model_failed", error=errors[-1])
+                    continue
+            if not left:
+                break
             if left[0] == refused_by and len(left) > 1 and not self._last_resort(left[1]) and self.pace.wait_for(":".join(left[1])) < ELSEWHERE_S:
                 left.pop(0)  # it is too busy just now: the other one, rather than the same again
             provider, model = left[0]

@@ -162,7 +162,7 @@ class Brain:
             spec.loader.exec_module(today)
             self.today = importlib.import_module("today.models")
             if BRAIN == "paid":
-                from market.paid import PaidModels
+                PaidModels = importlib.import_module("today.paid").PaidModels
                 self.real = PaidModels(self.today, f"evals {os.environ.get('EVAL_VERSION', '')} {case['id']}".strip())
             else:
                 self.real = self.today.Models()

@@ -6,7 +6,7 @@ import fcntl
 import os
 import time
 
-from . import budget, config, registry
+from . import budget, config, models, paid, registry
 from .db import Database
 from .front_door import FrontDoor
 from .gateway import WorldGateway
@@ -36,7 +36,9 @@ def main() -> None:
     uncertain = gateway.recover()
     if uncertain:
         log("recovered", uncertain_writes=uncertain)
-    router = Router(db, gateway, Models())
+    paid_key = bool(config.get(paid.KEY))
+    log("paid_stand_in", ready=paid_key, cap_usd=paid.MAX_PAID_USD)
+    router = Router(db, gateway, Models(paid.PaidModels(models, paid.RUN, tries=2, limit_s=models.CALL_LIMIT_S) if paid_key else None))
     router.start()
     relay = Relay(FrontDoor(db, router=router))
     relay.start()

@@ -74,7 +74,7 @@ def main() -> None:
     if models == "paid":
         from operator_agent import models as m
         from operator_agent import registry
-        from market.paid import PaidModels
+        from operator_agent.paid import PaidModels
         brain, wait = Named(PaidModels(m, "sales week"), registry.load(folder / "registry").agent), 600.0
     elif models == "free":
         from operator_agent.models import Models

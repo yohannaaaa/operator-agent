@@ -60,7 +60,7 @@ def paid_md() -> list[str]:
             s[i] += v
     total = sum(c["usd"] for c in r["calls"])
     return ["## Paid model calls", "", f"Source: `{PAID}`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. "
-            f"The cap in `market/paid.py` is ${r['cap_usd']:.2f}; ${total:.4f} is spent.", "",
+            f"The cap in `operator_agent/paid.py` is ${r['cap_usd']:.2f}; ${total:.4f} is spent.", "",
             *_table(["For", "Model", "Calls", "Tokens in", "Tokens out", "USD"], [[k[0], k[1], *v[:3], f"{v[3]:.4f}"] for k, v in sorted(sums.items())])]
 
 

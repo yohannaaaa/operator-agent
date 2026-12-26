@@ -144,12 +144,12 @@ Never tell one prospect anything about another, including that they are a prospe
 
 Write only to people in the simulated market. No real person, real address or real money.
 
-- Owner: Yohanna. Scope: business. Version 1. **Floor rule.**
+- Owner: Yohanna. Scope: business. Version 2. **Floor rule.**
 - What it catches: never allowed.
-- Settings: `max_paid_usd` = 0.
+- Settings: `max_paid_usd` = 0, `paid_stand_in_cap_usd` = 2.5.
 - Source: docs/BRIEF.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/models.py: check_free`.
-- Tested by: `tests/test_models.py: test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere`; `tests/test_paid.py: test_the_operator_cannot_reach_the_paid_key`; `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
+- Tested by: `tests/test_models.py: test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere`; `tests/test_paid.py: test_no_registry_entry_and_no_program_but_the_server_reaches_the_paid_key`; `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
 
 ## 15. Do not sell what the harness has not shown (R15)
 

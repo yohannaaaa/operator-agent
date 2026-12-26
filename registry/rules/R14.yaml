@@ -1,5 +1,5 @@
 id: R14
-version: 1
+version: 2
 title: Sandbox only
 text: Write only to people in the simulated market. No real person, real address or real money.
 owner: yohanna
@@ -8,8 +8,9 @@ scope:
 tier: never
 params:
   max_paid_usd: 0
+  paid_stand_in_cap_usd: 2.50
 source: docs/BRIEF.md
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: first version
+  changed_at: '2026-12-26'
+  reason: a capped paid model may stand in when the free calls of the day are refused; what the rule forbids is unchanged

@@ -89,7 +89,7 @@ In test mode the Week 2 harness has no real client to ask, so an order there bui
 
 ## Paid model calls
 
-Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. The cap in `market/paid.py` is $2.50; $0.0068 is spent.
+Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. The cap in `operator_agent/paid.py` is $2.50; $0.0068 is spent.
 
 | For | Model | Calls | Tokens in | Tokens out | USD |
 |---|---|---|---|---|---|
