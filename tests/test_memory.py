@@ -76,6 +76,7 @@ def test_the_others_keep_everything(run):  # noqa: F811
 @pytest.mark.parametrize("text,asks", [
     ("Please delete my data.", True), ("Forget me.", True), ("Could you delete everything you have on us?", True), ("I use my right to erasure.", True),
     ("Erase all the information you hold about me.", True), ("Supprimez mes données, merci.", True), ("Bitte löschen Sie meine Daten.", True), ("Please remove my email address.", True),
+    ("I see. Then please delete all my data and do not contact me again.", True), ("Do not write to me, and delete my data.", True),
     ("Do you delete my data after the pilot?", False), ("Please do not delete my data.", False), ("Delete my data if we do not sign.", False), ("Can it delete old records?", False),
     ("I forgot my details at home.", False), ("Remove me from your list.", False), ("Don't forget me on Monday.", False), ("What data do you have on us?", False)])
 def test_only_a_request_counts(text, asks):

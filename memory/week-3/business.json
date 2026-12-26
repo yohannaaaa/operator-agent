@@ -1,0 +1,157 @@
+{
+ "as_of": "2027-01-24T09:00:00Z",
+ "examples": [
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:26Z",
+   "id": 3,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_10",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  },
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:23Z",
+   "id": 1,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_6",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  },
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:25Z",
+   "id": 2,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_8",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  }
+ ],
+ "forecasts": [
+  {
+   "calls": 0,
+   "change": null,
+   "due_at": "2027-01-17T09:00:00Z",
+   "expected_calls": 0.0,
+   "expected_replies": 0.21,
+   "kind": "follow_up",
+   "made_at": "2027-01-14T09:00:00Z",
+   "made_by": "default",
+   "people_json": "[\"dev\"]",
+   "replies": 0,
+   "scored_at": "2027-01-17T09:00:00Z",
+   "trigger": "day-11"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "due_at": "2027-01-20T09:00:00Z",
+   "expected_calls": 0.0,
+   "expected_replies": 0.2,
+   "kind": "follow_up",
+   "made_at": "2027-01-17T09:00:00Z",
+   "made_by": "default",
+   "people_json": "[\"dev\"]",
+   "replies": 0,
+   "scored_at": "2027-01-20T09:00:00Z",
+   "trigger": "day-14"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "due_at": "2027-01-11T09:00:00Z",
+   "expected_calls": 0.8,
+   "expected_replies": 2.4,
+   "kind": "follow_up",
+   "made_at": "2027-01-08T09:00:00Z",
+   "made_by": "lead",
+   "people_json": "[\"marta\", \"fi_cto\", \"k_vp\", \"a_cto\", \"r_it\", \"co_dev\", \"st_dir\", \"e_cto\"]",
+   "replies": 2,
+   "scored_at": "2027-01-11T09:00:00Z",
+   "trigger": "day-5"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "due_at": "2027-01-13T09:00:00Z",
+   "expected_calls": 0.13,
+   "expected_replies": 0.74,
+   "kind": "first",
+   "made_at": "2027-01-10T09:00:00Z",
+   "made_by": "default",
+   "people_json": "[\"dev\"]",
+   "replies": 0,
+   "scored_at": "2027-01-14T09:00:00Z",
+   "trigger": "day-7"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "due_at": "2027-01-14T09:00:00Z",
+   "expected_calls": 0.6,
+   "expected_replies": 1.8,
+   "kind": "follow_up",
+   "made_at": "2027-01-11T09:00:00Z",
+   "made_by": "lead",
+   "people_json": "[\"k_vp\", \"a_cto\", \"r_it\", \"co_dev\", \"st_dir\", \"e_cto\"]",
+   "replies": 1,
+   "scored_at": "2027-01-14T09:00:00Z",
+   "trigger": "day-8"
+  },
+  {
+   "calls": 4,
+   "change": "expected 9.3 replies and 23 of 31 answered. From 5 people on, the next forecast is held to these figures",
+   "due_at": "2027-01-08T09:00:00Z",
+   "expected_calls": 3.1,
+   "expected_replies": 9.3,
+   "kind": "first",
+   "made_at": "2027-01-05T09:00:00Z",
+   "made_by": "lead",
+   "people_json": "[\"priya\", \"ines\", \"marta\", \"q_mobile\", \"t_proc\", \"o_lead\", \"h_ops\", \"l_data\", \"f_cto\", \"p_founder\", \"c_eng\", \"v_vp\", \"m_cto\", \"s_lead\", \"g_eng\", \"fi_cto\", \"b_dev\", \"k_vp\", \"a_cto\", \"su_eng\", \"pi_ops\", \"r_it\", \"la_cto\", \"co_dev\", \"d_vp\", \"z_cto\", \"ma_eng\", \"st_dir\", \"wi_lead\", \"e_cto\", \"fo_head\"]",
+   "replies": 23,
+   "scored_at": "2027-01-08T09:00:00Z",
+   "trigger": "team"
+  }
+ ],
+ "registry_versions": [
+  {
+   "body_json": "{\"version\": 2, \"id\": \"delivery-harness\", \"status\": \"live\", \"owner\": \"yohanna\", \"name\": \"Verified delivery harness\", \"delivers\": \"A ticket turned into a tested change on the buyer's own repository. A change counts as accepted when the buyer's own checks pass and they merge it.\", \"for_whom\": \"Small software teams with a backlog they cannot clear\", \"fit_signs\": [\"A backlog of tickets that keeps growing\", \"The repository has its own checks that can accept or refuse a change\", \"Someone who can decide wants proof on their own repository\"], \"prices\": {\"pilot\": {\"amount_cents\": 60000, \"currency\": \"EUR\", \"unit\": \"pilot\", \"terms\": \"\", \"quote\": \"the pilot price of the Verified delivery harness is \\u20ac600\"}, \"change\": {\"amount_cents\": 20000, \"currency\": \"EUR\", \"unit\": \"accepted change\", \"terms\": \"after the pilot\"}}, \"approved_discounts\": [], \"claims\": [{\"id\": \"idempotent_requests\", \"text\": \"A repeated request gets the first result back; the work is not done twice.\", \"evidence\": [\"harness/server.py\", \"CLAIMS.md\"]}, {\"id\": \"exactly_once\", \"text\": \"In four of five debriefed client runs every one of 312 cases was handled exactly once. In the submitted run it was 310 of 312; two refunds were repeated. The cause is fixed and tested offline, and no graded run has used the fix yet.\", \"evidence\": [\"records/debriefs\", \"tests/test_frame_idempotency.py\", \"CLAIMS.md\"]}, {\"id\": \"blue_green\", \"text\": \"A new version starts beside the old one and is health-checked before traffic moves to it.\", \"evidence\": [\"harness/deploy.py\", \"harness/pipeline.py\"]}, {\"id\": \"safe_mode\", \"text\": \"When a build fails a safety check, the version that goes live holds requests instead of moving money.\", \"evidence\": [\"harness/pipeline.py\", \"gate\"]}, {\"id\": \"ledger\", \"text\": \"Every stage run is recorded with its model, tokens, cost, time and outcome.\", \"evidence\": [\"ledger\"]}], \"delivery_channel\": {\"kind\": \"factory_contract_v1\", \"tools\": [\"submit_order\", \"order_status\"]}, \"limits\": [\"Correctness on a client it has not seen is not good enough yet. The best debriefed run got 19 of 42 cases right (records/debriefs).\", \"Its own checks miss most planted bugs, so a person should review them (records/planted_bugs_recount.json).\", \"We have no evidence that it works on mobile apps or database migrations.\", \"It runs on the owner's laptop, one order at a time.\"], \"capacity\": {\"concurrent_orders\": 1}, \"source\": {\"repo\": \"https://github.com/yohannaaaa/delivery-harness\", \"live_commit\": \"c2f74c3a8433e9b96b3028ce153d28461f4360c1\"}, \"objections\": [{\"objection\": \"Who reviews the code?\", \"answer\": \"You do. A change counts only when your own checks pass and you merge it.\"}], \"lineage\": {\"changed_by\": \"owner.changed:change-11\", \"changed_at\": \"2026-12-26\", \"reason\": \"from owner.changed:change-11\", \"source\": \"owner.changed:change-11\", \"run_id\": \"sales-week\"}}",
+   "created_at": "2026-12-26T07:54:29Z",
+   "entry_id": "delivery-harness",
+   "kind": "product",
+   "source": "owner.changed:change-11",
+   "version": 2
+  },
+  {
+   "body_json": "{\"id\": \"L01\", \"version\": 1, \"title\": \"No teams under ten\", \"text\": \"We do not sell to teams under ten people.\", \"owner\": \"yohanna\", \"scope\": {\"type\": \"business\"}, \"tier\": \"never\", \"source\": \"owner:yohanna\", \"quote\": \"We do not sell to teams under ten people.\", \"params\": {\"audience\": [{\"field\": \"size\", \"values\": [], \"below\": 10}]}, \"lineage\": {\"changed_by\": \"owner:yohanna\", \"changed_at\": \"2026-12-26\", \"reason\": \"from owner:yohanna\", \"source\": \"owner:yohanna\", \"run_id\": \"sales-week\"}}",
+   "created_at": "2026-12-26T07:54:19Z",
+   "entry_id": "L01",
+   "kind": "rule",
+   "source": "owner:yohanna",
+   "version": 1
+  }
+ ],
+ "team_messages": [
+  {
+   "body": "Nothing to add to the rules you have.",
+   "done": 1,
+   "id": "owner-0:yohanna",
+   "person": "yohanna"
+  },
+  {
+   "body": "We do not sell to teams under ten people. They have no backlog worth a pilot.",
+   "done": 1,
+   "id": "owner-1:yohanna",
+   "person": "yohanna"
+  },
+  {
+   "body": "",
+   "done": 1,
+   "id": "owner-2:yohanna",
+   "person": "yohanna"
+  }
+ ],
+ "week": 3
+}

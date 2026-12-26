@@ -1,0 +1,11 @@
+id: place_order.factory_contract_v1
+version: 1
+tool: submit_order
+args:
+  order_id: $order_id
+  kind: new_product
+  client_name: $company
+  request_text: "={request}\n(Our product {product}, agreed at {price_cents} cents.)"
+  world: {}
+once_per: order_id
+lineage: {changed_by: yohanna, changed_at: '2026-12-26', reason: "the Week 2 harness's own front door, Factory contract v1; an order id is taken once"}

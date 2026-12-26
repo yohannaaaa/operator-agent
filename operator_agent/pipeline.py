@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import os
 import threading
 import time
 import uuid
@@ -15,6 +17,7 @@ from contextlib import contextmanager
 from . import clock
 from .db import Database
 from .log import log, now_iso
+from .render import money
 from .rules import enforces
 
 LEASE_S = 300.0
@@ -134,13 +137,31 @@ def unanswered(db: Database, run_id: str) -> list[dict]:
         " ORDER BY m.seq", (run_id,))]
 
 
+def _is_dead(holder: str) -> bool:
+    """Whether the process that took this lease, on this machine, is gone. When in doubt it is not."""
+    pid = re.match(r"pid(\d+):", holder)
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid[1]), 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 @contextmanager
 def lease(db: Database, thread: str, wait_s: float = 120.0):
-    """Hold a prospect (or the set-up) for one worker. Expires, so a crash cannot lock it for ever."""
-    holder, deadline = f"{threading.get_ident()}-{uuid.uuid4()}", time.monotonic() + wait_s
+    """Hold a prospect (or the set-up) for one worker. It expires, and one that a dead process held is free at once, so
+    that a restart goes on without waiting."""
+    holder, deadline = f"pid{os.getpid()}:{threading.get_ident()}-{uuid.uuid4()}", time.monotonic() + wait_s
     while True:
         with db.tx() as con:
             con.execute("DELETE FROM leases WHERE thread=? AND expires_at<?", (thread, time.time()))
+            held = con.execute("SELECT holder FROM leases WHERE thread=?", (thread,)).fetchone()
+            if held and _is_dead(held[0]):
+                con.execute("DELETE FROM leases WHERE thread=? AND holder=?", (thread, held[0]))
             if con.execute("INSERT OR IGNORE INTO leases VALUES (?,?,?)",
                            (thread, holder, time.time() + LEASE_S)).rowcount:
                 break
@@ -202,6 +223,16 @@ class ProspectView:
 
     def ordered_prices(self) -> dict[tuple[str, str], int]:
         return {(o["product"], o["price_key"]): o["price_cents"] for o in self.orders()}
+
+    def told_price(self, product: str, key: str, now: dict) -> int | None:
+        """The amount that our newest message naming this price showed them. Looked up among every amount the price has had in this run."""
+        had = {now["amount_cents"]} | {json.loads(r["body_json"])["prices"].get(key, now)["amount_cents"] for r in self.db.query(
+            "SELECT body_json FROM registry_versions WHERE run_id=? AND kind='product' AND entry_id=?", (self.run_id, product))}
+        for m in self._rows("SELECT m.body, d.output_json FROM messages m JOIN drafts d ON d.id=m.id WHERE m.run_id=? AND m.prospect_id=? AND m.direction='out' ORDER BY m.seq DESC"):
+            if f"price:{product}/{key}}}" in m["output_json"]:
+                shown = [c for c in sorted(had) if re.search(rf"(?<![\d.,]){re.escape(money({**now, 'amount_cents': c}))}(?![\d]|[.,]\d)", m["body"])]
+                return shown[0] if len(shown) == 1 else None
+        return None
 
     def asked_for(self) -> set[str]:
         """What the reader found that they asked for, in any of their messages."""

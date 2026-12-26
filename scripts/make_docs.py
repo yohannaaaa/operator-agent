@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import pkgutil
 import sys
 from collections import defaultdict
+from statistics import median
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,8 +58,36 @@ def rules_md() -> str:
     return "\n".join(out)
 
 
+START, END = "do not edit from here -->\n", "<!-- end of the generated part -->"
+
+
+def context_md(text: str) -> str:
+    """CONTEXT.md with its table of recipes, and the sizes that the traces of the sales week show."""
+    seen, path = defaultdict(list), ROOT / "traces" / "sales-week.jsonl"
+    for line in path.read_text().splitlines() if path.exists() else []:
+        step = json.loads(line)
+        for part in (step["context"] or []) if step["model"] else []:
+            seen[step["agent"], part["section"]].append(part["after_tokens"])
+    out = []
+    for a in sorted(registry.load().agent.values(), key=lambda a: a["id"]):
+        recipe, m = a["context_recipe"], a["model"]
+        out += ["", f"### {a['id']}", "", f"{a['role']}. Model: `{m['primary']}`. Budget for the whole call: {m['max_input_tokens']}. May write: {', '.join(a['memory']['writes']) or 'nothing'}. "
+                f"Kept out: {', '.join(recipe['keep_out'])}.", "", "| Part | Source | Budget | Seen, largest / middle | When too long |", "|---|---|---|---|---|"]
+        for s in recipe["sections"]:
+            got = seen[a["id"], s["section"]]
+            out.append(f"| {s['section'].replace('_', ' ')} | `{s['source']}` | {s['max_tokens']} | {f'{max(got)} / {median(got):g}' if got else 'not in this week'} | "
+                       + ("never cut" if s.get("never_cut") else f"keeps the {s['keep']}" if s.get("keep") else "keeps the start") + " |")
+    head, rest = text.split(START)
+    return head + START + "\n".join(out) + "\n\n" + END + rest.split(END)[1]
+
+
 if __name__ == "__main__":
-    path, text = ROOT / "RULES.md", rules_md()
-    if "--check" in sys.argv:
-        sys.exit(0 if path.exists() and path.read_text() == text else "RULES.md is out of date: run scripts/make_docs.py")
-    path.write_text(text)
+    context = ROOT / "CONTEXT.md"
+    late = []
+    for path, text in ((ROOT / "RULES.md", rules_md()), (context, context_md(context.read_text()))):
+        if "--check" not in sys.argv:
+            path.write_text(text)
+        elif not path.exists() or path.read_text() != text:
+            late.append(path.name)
+    if late:
+        sys.exit(f"{', '.join(late)} out of date: run scripts/make_docs.py")

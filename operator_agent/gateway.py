@@ -250,7 +250,10 @@ def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
         problems.append("it does not say to whom")
     read = {f.partition(".")[0] for f in entry.get("result", {})}
     problems += [f"our field {f} is not read" for f in sorted(fields_out - read) if not f.endswith("?")]
-    if write and "key_arg" not in entry:
+    once = entry.get("once_per")  # the tool itself takes one id once, so a repeat with that id is safe
+    if once and entry["args"].get(once) != "$order_id":
+        problems.append(f"once_per {once}: it does not carry our order id")
+    if write and "key_arg" not in entry and not once:
         back = entry.get("read_back")
         if not back:
             problems.append("a write needs key_arg or read_back")
@@ -356,9 +359,9 @@ class WorldGateway:
         return row["world_url"], row["operator_token"]
 
     # ---- reads -------------------------------------------------------------------------------
-    def read(self, run_id: str, intent: str, **fields):
+    def read(self, run_id: str, intent: str, variant: str | None = None, **fields):
         """One read. A dict of our fields, or a list of them when the binding names `items`."""
-        entry = self._binding(run_id, intent)
+        entry = self._binding(run_id, intent, variant)
         why = refusal(self.db.query("SELECT * FROM sessions WHERE run_id=?", (run_id,))[0])
         if why:
             raise WriteRefused(why)

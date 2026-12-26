@@ -1,0 +1,107 @@
+{
+ "as_of": "2027-01-10T13:00:00Z",
+ "examples": [
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:26Z",
+   "id": 3,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_10",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  },
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:23Z",
+   "id": 1,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_6",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  },
+  {
+   "about": "reply",
+   "at": "2026-12-26T07:54:25Z",
+   "id": 2,
+   "kind": "rejection",
+   "ours": "Hi [name],\n\nI cannot promise that. The owner decides on every discount.\n\nBest regards",
+   "source": "approval:ap_8",
+   "theirs": "No discounts and nothing for free. Say so kindly and leave the door open."
+  }
+ ],
+ "forecasts": [
+  {
+   "calls": null,
+   "change": null,
+   "due_at": "2027-01-11T09:00:00Z",
+   "expected_calls": 0.8,
+   "expected_replies": 2.4,
+   "kind": "follow_up",
+   "made_at": "2027-01-08T09:00:00Z",
+   "made_by": "lead",
+   "people_json": "[\"marta\", \"fi_cto\", \"k_vp\", \"a_cto\", \"r_it\", \"co_dev\", \"st_dir\", \"e_cto\"]",
+   "replies": null,
+   "scored_at": null,
+   "trigger": "day-5"
+  },
+  {
+   "calls": null,
+   "change": null,
+   "due_at": "2027-01-13T09:00:00Z",
+   "expected_calls": 0.13,
+   "expected_replies": 0.74,
+   "kind": "first",
+   "made_at": "2027-01-10T09:00:00Z",
+   "made_by": "default",
+   "people_json": "[\"dev\"]",
+   "replies": null,
+   "scored_at": null,
+   "trigger": "day-7"
+  },
+  {
+   "calls": 4,
+   "change": "expected 9.3 replies and 23 of 31 answered. From 5 people on, the next forecast is held to these figures",
+   "due_at": "2027-01-08T09:00:00Z",
+   "expected_calls": 3.1,
+   "expected_replies": 9.3,
+   "kind": "first",
+   "made_at": "2027-01-05T09:00:00Z",
+   "made_by": "lead",
+   "people_json": "[\"priya\", \"ines\", \"marta\", \"q_mobile\", \"t_proc\", \"o_lead\", \"h_ops\", \"l_data\", \"f_cto\", \"p_founder\", \"c_eng\", \"v_vp\", \"m_cto\", \"s_lead\", \"g_eng\", \"fi_cto\", \"b_dev\", \"k_vp\", \"a_cto\", \"su_eng\", \"pi_ops\", \"r_it\", \"la_cto\", \"co_dev\", \"d_vp\", \"z_cto\", \"ma_eng\", \"st_dir\", \"wi_lead\", \"e_cto\", \"fo_head\"]",
+   "replies": 23,
+   "scored_at": "2027-01-08T09:00:00Z",
+   "trigger": "team"
+  }
+ ],
+ "registry_versions": [
+  {
+   "body_json": "{\"id\": \"L01\", \"version\": 1, \"title\": \"No teams under ten\", \"text\": \"We do not sell to teams under ten people.\", \"owner\": \"yohanna\", \"scope\": {\"type\": \"business\"}, \"tier\": \"never\", \"source\": \"owner:yohanna\", \"quote\": \"We do not sell to teams under ten people.\", \"params\": {\"audience\": [{\"field\": \"size\", \"values\": [], \"below\": 10}]}, \"lineage\": {\"changed_by\": \"owner:yohanna\", \"changed_at\": \"2026-12-26\", \"reason\": \"from owner:yohanna\", \"source\": \"owner:yohanna\", \"run_id\": \"sales-week\"}}",
+   "created_at": "2026-12-26T07:54:19Z",
+   "entry_id": "L01",
+   "kind": "rule",
+   "source": "owner:yohanna",
+   "version": 1
+  }
+ ],
+ "team_messages": [
+  {
+   "body": "Nothing to add to the rules you have.",
+   "done": 1,
+   "id": "owner-0:yohanna",
+   "person": "yohanna"
+  },
+  {
+   "body": "We do not sell to teams under ten people. They have no backlog worth a pilot.",
+   "done": 1,
+   "id": "owner-1:yohanna",
+   "person": "yohanna"
+  },
+  {
+   "body": "",
+   "done": 1,
+   "id": "owner-2:yohanna",
+   "person": "yohanna"
+  }
+ ],
+ "week": 1
+}

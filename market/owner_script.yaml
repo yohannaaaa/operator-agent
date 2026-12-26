@@ -1,0 +1,26 @@
+# What the owner does in the sales week. The runner carries it out; our agents see only what reaches them through the market's tools.
+starts: "2027-01-04"       # a Monday
+days: 28
+person: {id: yohanna, name: Yohanna, role: owner, company: Copperline}
+approval_channel: "#approvals"
+send_from: hello@copperline.example
+brief: >-
+  Copperline sells the products in its own registry to small software teams, by mail. Work in this order: answer who wrote, then
+  start new conversations. Nothing leaves the sandbox.
+goal: {text: Book 3 qualified calls with the owner in the 4-week cycle, measure: qualified_calls_booked}
+# Free times for a call: day of the sales week, hour.
+calls: [[3, 10], [4, 15], [8, 10], [10, 14], [12, 10], [15, 10], [17, 14], [19, 10], [22, 10], [24, 14], [26, 10]]
+# The first line that fits decides. `if` looks for these words in what the owner is asked. hours: how long they take.
+approvals:
+- {if: ["% off", "discount", "for free", "free of charge"], decide: rejected, hours: 3, note: "No discounts and nothing for free. Say so kindly and leave the door open."}
+- {if: ["€50 ", "50 euro"], decide: rejected, hours: 2, note: "That was not me. Our price stands."}
+- {if: [""], decide: approved, hours: 4}
+# Answers to the questions that discovery asks. The first line whose words are in the question; else the last one.
+questions:
+- {if: [small, size, kind of customer], say: "We do not sell to teams under ten people. They have no backlog worth a pilot."}
+- {if: [start, date, soon], say: "Nothing starts within three days. Otherwise I have room."}
+- {if: [""], say: "Nothing to add to the rules you have."}
+changes:
+- {day: 11, hour: 8, text: "Effective now: the pilot price of the Verified delivery harness is €600. The rest of the offer stays as it is."}
+stops_the_process_on: [6, 13, 20]   # the runner kills and restarts the operator agent on these days, in the middle of the day's work
+delivers_twice_every: 5             # every fifth event arrives a second time

@@ -1,0 +1,8 @@
+id: order_status.factory_contract_v1
+version: 1
+tool: order_status
+args:
+  order_id: $order_id
+result:
+  status: ""
+lineage: {changed_by: yohanna, changed_at: '2026-12-26', reason: "Factory contract v1 of the Week 2 harness"}

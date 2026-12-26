@@ -148,6 +148,25 @@ def _audience(given: dict, quote: str) -> list[dict]:
     return out
 
 
+_COUNT = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
+_SIZE = re.compile(r"\b(?:companies|company|teams?|firms?|businesses|customers?|clients?|accounts?|organi[sz]ations?|shops?|prospects?|anyone|anybody|nobody)\b(?: \w+){0,3}? "
+                   r"(?P<way>under|below|smaller than|fewer than|less than|over|above|larger than|bigger than|more than) (?P<n>[\d,.]+|[a-z]+)\b", re.I)
+_WRITE_TO = re.compile(r"\b(?:sell|write|reach out|contact|approach|serve|work with|take on|deal with|pitch|e-?mail)\b", re.I)
+_ONLY_PART = re.compile(r"\b(?:free|discount|price|prices|pric\w+|quarterly|plan|without|unless|except|before|until|euros?|dollars?|revenue|days?|weeks?|months?|times|once|twice|messages|follow-?ups?|mails?)\b|[%$€£]", re.I)
+
+
+def size_limit(quote: str) -> list[dict]:
+    """'We do not sell to teams under ten people': whom we may not write to, by size. A sentence with a condition, or about money or an
+    offer, is not such a rule; then the text alone counts, and the owner hears that no check in the code stands behind it."""
+    found = _SIZE.search(quote)
+    if not found or not _WRITE_TO.search(quote) or _ONLY_PART.search(quote) or not re.search(r"\b(?:not|never|no|nobody|avoid|stop)\b|n['’]t\b", quote, re.I):
+        return []
+    n = found["n"].lower().rstrip(".,").replace(",", "")
+    n = int(n) if n.isdigit() else _COUNT.get(n)
+    side = "below" if found["way"].lower() in ("under", "below", "smaller than", "fewer than", "less than") else "above"
+    return [{"field": "size", "values": [], side: n}] if n else []
+
+
 def _floor(rule: dict) -> str | None:
     """The floor rule that a model says this one changes or goes against."""
     return next(iter({rule.get("changes_rule"), rule.get("against_rule")} & FLOOR), None)
@@ -264,8 +283,9 @@ def freed(quote: str, flat: str, named: list) -> tuple[list[str], str]:
 
 
 class BriefLoader:
-    def __init__(self, db: Database, executor: Executor):
-        self.db, self.executor = db, executor
+    def __init__(self, db: Database, executor: Executor, own_products: bool = False):
+        """own_products: the owner sells what stands in our own registry, as in our sales week. In Sim Hours only what the market's texts name."""
+        self.db, self.executor, self.own_products = db, executor, own_products
 
     def load(self, run_id: str, text: str, source: str) -> int:
         """Returns how many entries changed. `source` is brief, document:<id>, owner.changed:<event id>
@@ -275,6 +295,8 @@ class BriefLoader:
     def close_offer(self, run_id: str) -> None:
         """Only what the market's texts name is for sale in this run. When they name nothing we could load,
         nothing is. What the texts leave out about a product is on the owner's list, once."""
+        if self.own_products:
+            return
         runreg = RunRegistry(self.db, run_id)
         live = [p for p in runreg.current().product.values() if p["status"] == "live"]
         for p in live:
@@ -394,7 +416,7 @@ class BriefLoader:
     def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, flat: str, quoted, backed) -> int:
         known = runreg.current().product.get(p["id"])
         # Prices and claims of our own entry are ours, not this market's: a run starts its own list.
-        old = known if known and known["lineage"].get("run_id") else None
+        old = known if known and (self.own_products or known["lineage"].get("run_id")) else None
         if known and not old and not any(_flat(n) in flat for n in (known["name"], known["id"], known["id"].replace("-", " "))):
             escalate(self.db, run_id, source, f"product {p['id']} was not loaded: the text does not name it", kind="notice")
             return 0  # one of our own products: this market does not offer it
@@ -438,6 +460,8 @@ class BriefLoader:
                  "approved_discounts": [], "claims": list(claims.values()), "delivery_channel": channel,
                  "limits": p["limits"] or (known["limits"] if known else ["Nothing beyond what is described."]),
                  "capacity": old["capacity"] if old else {"concurrent_orders": 1}}
+        if old:
+            entry |= {k: old[k] for k in ("source", "objections", "fit_signs") if k in old}
         return self._add(runreg, run_id, "product", entry, source)
 
     def _rule(self, runreg: RunRegistry, run_id: str, r: dict, owner_id: str, source: str, flat: str) -> int:
@@ -496,7 +520,7 @@ class BriefLoader:
             barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
             params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
                       **({"actions": actions} if actions else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
-                      **({"audience": groups} if (groups := _audience(given, r["quote"])) else {})}
+                      **({"audience": groups} if (groups := [*_audience(given, r["quote"]), *(size_limit(r["quote"]) if r["tier"] in ("wait", "never") else [])]) else {})}
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)
         entry = {"id": f"{prefix}{n:02d}", "version": 1, "title": r["title"], "text": r["text"], "owner": owner_id,

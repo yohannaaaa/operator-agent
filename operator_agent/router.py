@@ -51,12 +51,12 @@ class CrmBehind(Exception):
 
 class Router:
     def __init__(self, db: Database, gateway: WorldGateway, models, registry_root: Path | None = None,
-                 retry_s: float = RETRY_S, inline_s: float = INLINE_S):
+                 retry_s: float = RETRY_S, inline_s: float = INLINE_S, own_products: bool = False):
         self.db, self.gateway, self.root, self.retry_s = db, gateway, registry_root, retry_s
         self.inline_s = inline_s
         self.executor = Executor(db, models)
         self.flow = MessageFlow(db, gateway, self.executor)
-        self.brief = brief.BriefLoader(db, self.executor)
+        self.brief = brief.BriefLoader(db, self.executor, own_products)
         self.team = Team(db, gateway, self.brief)
         self.lead = Lead(db, self.executor)
         self.binder = Binder(db, gateway, self.executor)

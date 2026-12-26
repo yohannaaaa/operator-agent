@@ -79,6 +79,7 @@ def test_an_agent_cannot_be_given_a_paid_budget():
 
 def test_rules_md_matches_the_registry():
     subprocess.run([sys.executable, ROOT / "scripts/make_docs.py", "--check"], check=True)
+    subprocess.run([sys.executable, ROOT / "scripts/make_results.py", "--check"], check=True)
 
 
 def test_every_template_text_has_been_reviewed_by_the_owner():

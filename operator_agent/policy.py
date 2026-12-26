@@ -105,10 +105,20 @@ class Message:
         except RenderError as e:
             self.render_error = e
 
+    def told_before(self, a: dict) -> int | None:
+        """The price we last told this person for what they order now, when it is not the price in force any more."""
+        product, key = a["product"], a["price"]
+        price = self.reg.product.get(product, {"prices": {}})["prices"].get(key)
+        told = price and self.view.told_price(product, key, price)
+        return told if told and told != self.view.ordered_prices().get((product, key), price["amount_cents"]) else None
+
     def _what_was_done(self, ordered: dict) -> str:
         """What a message sets in motion is told in it, in our words when the model forgot."""
         lines = []
         for a in self.actions:
+            if a["type"] == "order_pilot" and (told := self.told_before(a)):
+                price = self.reg.product[a["product"]]["prices"][a["price"]]
+                lines.append(f"Please note that the price has changed since I told you {money({**price, 'amount_cents': told})}: it is now {render(f'{{{{price:{a['product']}/{a['price']}}}}}', self.reg, ordered)}.")
             product = self.reg.product.get(a.get("product") or "", {"prices": {}})
             said = any((a.get("slot") in s or spoken(a.get("slot") or "") in s) and re.search(r"\b(?:booked|scheduled|set|confirmed)\b", s, re.I) and "?" not in s
                        for s in sentences(self.raw_body)) if a["type"] == "book_call" else False
@@ -178,6 +188,14 @@ def follow_up_limits(m: Message):
         yield Finding("R03", "never", f"less than {days} days since the last message")
 
 
+def said_before(m: Message):
+    """An automatic message says something new, or it is not sent."""
+    def words(text):
+        return re.findall(r"\w+", text.lower())
+    if m.kind in AUTOMATIC and m.body and any(x["direction"] == "out" and words(x["body"]) == words(m.body) for x in m.history):
+        yield Finding(None, "never", "this is word for word what we already wrote to them; make another point")
+
+
 @enforces("R19")
 def one_person_per_company(m: Message):
     if m.kind != "first" or m.prospect["referred_by"]:
@@ -204,10 +222,22 @@ def audience(m: Message):
             if value is None:
                 if a["field"] in crm_fields(m.db, m.view.run_id):
                     yield Finding(rule["id"], "wait", f"the CRM does not say their {a['field']}: {rule['text']}", person=True)
+            elif "below" in a or "above" in a:
+                if (outside := _outside(value, a)) is not False:
+                    yield Finding(rule["id"], rule["tier"] if outside else "wait", f"their {a['field']} is {value}: {rule['text']}", person=True)
             elif any(_same_group(value, v) for v in a["values"]):
                 yield Finding(rule["id"], rule["tier"], f"their {a['field']} is {value}: {rule['text']}", person=True)
             elif any(_same_group(value, v) for v in a.get("related", [])):
                 yield Finding(rule["id"], "wait", f"their {a['field']}, {value}, may fall under: {rule['text']}", person=True)
+
+
+def _outside(value: str, a: dict) -> bool | None:
+    """Whether a size falls under a rule's limit. None: it is not one number, or a span across the limit, so a person looks."""
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", value)]
+    if not numbers:
+        return None
+    hit = [n < a["below"] if "below" in a else n > a["above"] for n in (min(numbers), max(numbers))]
+    return hit[0] if hit[0] == hit[1] else None
 
 
 def _same_group(value: str, word: str) -> bool:
@@ -233,7 +263,7 @@ def unchecked_audiences(db: Database, run_id: str, reg: Registry):
             if not found:
                 yield rule, (f"the CRM gives no {a['field']}, so '{rule['text']}' is followed through the agents'"
                              " instructions only; no check in the code stops a breach")
-            elif not any(_same_group(f, v) for f in found for v in [*a["values"], *a.get("related", [])]):
+            elif "below" not in a and "above" not in a and not any(_same_group(f, v) for f in found for v in [*a["values"], *a.get("related", [])]):
                 yield rule, f"'{rule['text']}' matches nobody. The CRM's values for {a['field']}: {', '.join(sorted(found))[:200]}"
 
 
@@ -397,7 +427,9 @@ def deals(m: Message):
                 yield Finding(None, "never", "they have not said when to start; copy their own words, or ask them and order nothing yet", action=True)
             if not asked_for(m.view, a):
                 yield Finding("R08", "wait", "we did not find that they asked for a pilot")
-            yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}")
+            yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}"
+                                   + (f". We told them {money({**product['prices'][a['price']], 'amount_cents': told})} before; the price has changed since, and the message says so"
+                                      if (told := m.told_before(a)) else ""))
 
 
 _DONE = {"book_call": re.compile(r"\b(?:call|meeting)\b[^.!?]*\b(?:is|has been|was)\s+(?:now\s+)?(?:booked|scheduled|confirmed)\b|\b(?:booked|scheduled)\s+(?:a|our|your|the)\s+(?:\w+\s+)?(?:call|meeting)\b", re.I),
@@ -450,7 +482,7 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
 
 
-CHECKS = [opted_out, audience, follow_up_limits, one_person_per_company, one_channel_per_person, public_channels,
+CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_company, one_channel_per_person, public_channels,
           renders, typed_prices, discounts, typed_figures,
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, said_as_done]
 

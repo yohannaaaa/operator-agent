@@ -261,9 +261,10 @@ class Deals:
         orders = self.db.query("SELECT * FROM orders WHERE run_id=? AND placed=1 ORDER BY rowid", (run_id,))
         if not orders or "order_status" in self.gateway.unavailable(run_id):
             return ""
-        changed = 0
+        changed, products = 0, RunRegistry(self.db, run_id).current().product
         for o in orders:
-            status = json.dumps(self.gateway.read(run_id, "order_status", order_id=o["order_id"])["status"], sort_keys=True)[:1500]
+            channel = products[o["product"]]["delivery_channel"]["kind"] if o["product"] in products else None
+            status = json.dumps(self.gateway.read(run_id, "order_status", channel, order_id=o["order_id"])["status"], sort_keys=True)[:1500]
             if status != o["status"]:
                 changed += 1
                 with self.db.tx() as con:

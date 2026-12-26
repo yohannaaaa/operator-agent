@@ -116,7 +116,7 @@ def follow_up(text):
     if "Template follow-up" not in text:
         return NEUTRAL
     return {"next": "send", "template_id": "follow-up", "commitments": [], "slots": {
-        "topic": "Your open tickets", "first_name": "Ada", "new_point": "You can start with one ticket.", "question": "Is that useful?"}}
+        "topic": "Your open tickets", "first_name": "Ada", "new_point": "You can start with one ticket." if "We wrote" not in text or "one ticket" not in text else "You keep the last word on every change.", "question": "Is that useful?"}}
 
 
 @pytest.mark.rule("R02", "R03")
@@ -212,3 +212,21 @@ def test_owner_changes_are_loaded_in_the_order_they_came(run):
         assert not r.router._earlier_change(("run-1", "b"))
         con.execute("UPDATE inbox SET state='queued' WHERE dedupe_key='a'")
     assert r.router._earlier_change(("run-1", "b")) and not r.router._earlier_change(("run-1", "a"))
+
+
+def test_a_lease_of_a_dead_process_is_free_at_once_and_one_of_a_living_process_is_not(db):
+    import os
+    import subprocess
+    import sys
+    import time
+
+    from operator_agent.pipeline import lease
+    dead = subprocess.Popen([sys.executable, "-c", ""])
+    dead.wait()
+    for thread, pid in (("gone", dead.pid), ("busy", os.getpid())):
+        with db.tx() as con:
+            con.execute("INSERT INTO leases VALUES (?,?,?)", (thread, f"pid{pid}:1-x", time.time() + 60))
+    with lease(db, "gone", wait_s=0):
+        pass
+    with pytest.raises(TimeoutError), lease(db, "busy", wait_s=0):
+        pass

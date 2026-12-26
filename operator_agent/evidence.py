@@ -18,7 +18,7 @@ def problem(product: dict, claim_id: str, root: Path | None = None) -> str | Non
     claim = next((c for c in product["claims"] if c["id"] == claim_id), None)
     if claim is None:
         return f"{product['id']} makes no claim {claim_id}"
-    if product["lineage"].get("run_id"):
+    if product["lineage"].get("run_id") and not claim.get("evidence"):
         return None if claim.get("quote") and claim.get("citation") else f"{claim_id}: it cites no evidence catalogue entry"
     path = (root or config.ROOT / "evidence") / product["id"] / f"{claim_id}.json"
     if not path.exists():

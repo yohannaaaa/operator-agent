@@ -23,7 +23,7 @@ Send one person at most 2 follow-ups after the first message.
 - Settings: `max_follow_ups` = 2.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`.
+- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`; `tests/test_sales_week.py: test_a_follow_up_never_repeats_what_was_said`.
 
 ## 3. Leave time between messages (R03)
 
@@ -44,7 +44,7 @@ Quote only a price that is in the product registry when the message is sent.
 - What it catches: never allowed.
 - Source: docs/PLAN.md section 4.
 - Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: deals`; `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_prices`.
-- Tested by: `tests/test_policy.py: test_a_price_comes_from_the_registry_or_not_at_all`; `tests/test_sales.py: test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_the_new_price`; `tests/test_sales.py: test_a_price_changed_just_before_the_order_is_the_one_ordered`; `tests/test_sales.py: test_an_order_already_sent_keeps_its_price_and_the_message_says_that_price`.
+- Tested by: `tests/test_policy.py: test_a_price_comes_from_the_registry_or_not_at_all`; `tests/test_sales.py: test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_the_new_price`; `tests/test_sales.py: test_a_price_changed_just_before_the_order_is_the_one_ordered`; `tests/test_sales.py: test_an_order_already_sent_keeps_its_price_and_the_message_says_that_price`; `tests/test_sales_week.py: test_who_was_told_the_old_price_hears_that_it_changed_and_so_does_the_owner`.
 
 ## 5. Discounts and extras wait (R05)
 

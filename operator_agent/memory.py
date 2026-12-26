@@ -32,7 +32,8 @@ def asks_to_be_forgotten(text: str) -> bool:
     """A request, not a question about what we would do, and not a no: what is deleted does not come back."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
         found = FORGET_ME.search(sentence)
-        if not found or re.search(r"\b(?:not|never|don['’]?t|if|when|unless|once|after)\b", sentence[:found.start()] + sentence[found.end():], re.I):
+        before, rest = (sentence[:found.start()], sentence[found.end():]) if found else ("", "")
+        if not found or re.search(r"\b(?:not|never|don['’]?t|n['’]t)\b[^,;:]*$", before, re.I) or re.search(r"\b(?:if|when|unless|once|after)\b", f"{before} {rest}", re.I):
             continue
         if not sentence.rstrip().endswith("?") or re.match(r"\W*(?:(?:and|also|so|please|hi|hello)\W+)*(?:can|could|would|will) you\b", sentence, re.I):
             return True

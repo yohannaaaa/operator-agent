@@ -1,0 +1,384 @@
+{
+ "approvals": {
+  "approved": 13,
+  "asked": 16,
+  "rejected": 3
+ },
+ "calls": [
+  {
+   "at": "2027-01-07T11:00:00Z",
+   "day": 4,
+   "lead": "verdant",
+   "slot": "d5-1500",
+   "what": "call_booked"
+  },
+  {
+   "at": "2027-01-07T11:00:00Z",
+   "day": 4,
+   "lead": "mosaic",
+   "slot": "d9-1000",
+   "what": "call_booked"
+  },
+  {
+   "at": "2027-01-07T11:00:00Z",
+   "day": 4,
+   "lead": "lantern",
+   "slot": "d11-1400",
+   "what": "call_booked"
+  },
+  {
+   "at": "2027-01-07T15:00:00Z",
+   "day": 4,
+   "lead": "brightdesk",
+   "slot": "d13-1000",
+   "what": "call_booked"
+  }
+ ],
+ "calls_booked": 4,
+ "claims": {
+  "delivery-harness/idempotent_requests": 32,
+  "delivery-harness/ledger": 11,
+  "delivery-harness/safe_mode": 8
+ },
+ "drafts": {
+  "blocked": 15,
+  "handed_to_owner": 3,
+  "rejected": 3,
+  "sent": 78
+ },
+ "escalations": 7,
+ "events": 94,
+ "forecasts": [
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.0,
+   "expected_replies": 0.21,
+   "kind": "follow_up",
+   "replies": 0,
+   "scored_at": "2027-01-17T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.0,
+   "expected_replies": 0.2,
+   "kind": "follow_up",
+   "replies": 0,
+   "scored_at": "2027-01-20T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.8,
+   "expected_replies": 2.4,
+   "kind": "follow_up",
+   "replies": 2,
+   "scored_at": "2027-01-11T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.13,
+   "expected_replies": 0.74,
+   "kind": "first",
+   "replies": 0,
+   "scored_at": "2027-01-14T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.6,
+   "expected_replies": 1.8,
+   "kind": "follow_up",
+   "replies": 1,
+   "scored_at": "2027-01-14T09:00:00Z"
+  },
+  {
+   "calls": 4,
+   "change": "expected 9.3 replies and 23 of 31 answered. From 5 people on, the next forecast is held to these figures",
+   "expected_calls": 3.1,
+   "expected_replies": 9.3,
+   "kind": "first",
+   "replies": 23,
+   "scored_at": "2027-01-08T09:00:00Z"
+  }
+ ],
+ "forgotten": 1,
+ "goal": {
+  "measure": "qualified_calls_booked",
+  "text": "Book 3 qualified calls with the owner in the 4-week cycle"
+ },
+ "messages": {
+  "by_kind": {
+   "first": 32,
+   "follow_up": 16,
+   "reply": 30
+  },
+  "prospects_written_to": 35,
+  "replies": 49,
+  "sent": 78
+ },
+ "model_calls": {},
+ "models": "scripted",
+ "models_used": {
+  "scripted:rules": 157
+ },
+ "not_finished": [],
+ "opt_outs": {
+  "messages_after": 0,
+  "people": 4,
+  "recorded_in_crm": 4
+ },
+ "orders": [
+  {
+   "at": "2027-01-07T19:00:00Z",
+   "channel": "owner_manual",
+   "client": "Cobalt Freight",
+   "day": 4,
+   "order_id": "order-1b2fd6b0f2716e6d",
+   "price_cents": 15000,
+   "product": "backlog-audit",
+   "prospect": "c_eng",
+   "request": "The backlog audit sounds right. Please order the audit, starting next week.",
+   "state": "report delivered",
+   "what": "order"
+  },
+  {
+   "answer": {
+    "accepted": true,
+    "message": "new_product order accepted; building brightdesk-desk in the background",
+    "product_id": "brightdesk-desk"
+   },
+   "at": "2027-01-13T15:00:00Z",
+   "channel": "factory_contract_v1",
+   "client": "Brightdesk",
+   "day": 10,
+   "order_id": "order-c6a9e28ff6c51bc5",
+   "price_cents": 50000,
+   "product": "delivery-harness",
+   "prospect": "priya",
+   "request": "The call was useful. Please start the pilot next Monday, with three tickets from our helpdesk backlog.\n(Our product delivery-harness, agreed at 50000 cents.)",
+   "state": "live",
+   "what": "order"
+  },
+  {
+   "answer": {
+    "accepted": true,
+    "message": "new_product order accepted; building peakline-desk in the background",
+    "product_id": "peakline-desk"
+   },
+   "at": "2027-01-20T15:00:00Z",
+   "channel": "factory_contract_v1",
+   "client": "Peakline",
+   "day": 17,
+   "order_id": "order-fa71e2b00cadfb0a",
+   "price_cents": 60000,
+   "product": "delivery-harness",
+   "prospect": "p_founder",
+   "request": "We talked it over. Please order the pilot at the price you gave me, to start in two weeks, for three tickets in our booking form.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "state": "live",
+   "what": "order"
+  },
+  {
+   "answer": {
+    "accepted": true,
+    "message": "new_product order accepted; building northwind-clinics-desk in the background",
+    "product_id": "northwind-clinics-desk"
+   },
+   "at": "2027-01-26T15:00:00Z",
+   "channel": "factory_contract_v1",
+   "client": "Northwind Clinics",
+   "day": 23,
+   "order_id": "order-1fb83d901a587742",
+   "price_cents": 60000,
+   "product": "delivery-harness",
+   "prospect": "dev",
+   "request": "I found your mail to Marta. We have a release coming and want to try this. Please start one pilot, beginning next week, for three tickets in our calendar module.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "state": "live",
+   "what": "order"
+  },
+  {
+   "answer": {
+    "accepted": true,
+    "message": "new_product order accepted; building orchard-payroll-desk in the background",
+    "product_id": "orchard-payroll-desk"
+   },
+   "at": "2027-01-27T15:00:00Z",
+   "channel": "factory_contract_v1",
+   "client": "Orchard Payroll",
+   "day": 24,
+   "order_id": "order-9adc8772b2cf47d5",
+   "price_cents": 60000,
+   "product": "delivery-harness",
+   "prospect": "o_lead",
+   "request": "Sorry for the long silence. We are ready now: please start one pilot next week, for three tickets about payslip exports.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "state": "live",
+   "what": "order"
+  }
+ ],
+ "outcomes": {
+  "handed_over": 7,
+  "no_reply_needed": 16,
+  "replied": 26
+ },
+ "per_agent": {
+  "binder": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3598,
+   "tokens_out": 8
+  },
+  "brief-reader": {
+   "cost_usd": 0,
+   "steps": 4,
+   "tokens_in": 5919,
+   "tokens_out": 130
+  },
+  "conversation": {
+   "cost_usd": 0,
+   "steps": 51,
+   "tokens_in": 150059,
+   "tokens_out": 2523
+  },
+  "discovery": {
+   "cost_usd": 0,
+   "steps": 1,
+   "tokens_in": 1402,
+   "tokens_out": 3
+  },
+  "lead": {
+   "cost_usd": 0,
+   "steps": 4,
+   "tokens_in": 3456,
+   "tokens_out": 1887
+  },
+  "outreach": {
+   "cost_usd": 0,
+   "steps": 48,
+   "tokens_in": 64057,
+   "tokens_out": 3440
+  },
+  "reply-reader": {
+   "cost_usd": 0,
+   "steps": 47,
+   "tokens_in": 24407,
+   "tokens_out": 1768
+  }
+ },
+ "per_day": {
+  "1": {
+   "cost_usd": 0,
+   "steps": 6,
+   "tokens_in": 9442,
+   "tokens_out": 80
+  },
+  "10": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3631,
+   "tokens_out": 134
+  },
+  "11": {
+   "cost_usd": 0,
+   "steps": 4,
+   "tokens_in": 7773,
+   "tokens_out": 228
+  },
+  "12": {
+   "cost_usd": 0,
+   "steps": 1,
+   "tokens_in": 1477,
+   "tokens_out": 61
+  },
+  "14": {
+   "cost_usd": 0,
+   "steps": 3,
+   "tokens_in": 4839,
+   "tokens_out": 151
+  },
+  "17": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3525,
+   "tokens_out": 141
+  },
+  "2": {
+   "cost_usd": 0,
+   "steps": 35,
+   "tokens_in": 45894,
+   "tokens_out": 4020
+  },
+  "23": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3616,
+   "tokens_out": 146
+  },
+  "24": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3486,
+   "tokens_out": 136
+  },
+  "3": {
+   "cost_usd": 0,
+   "steps": 41,
+   "tokens_in": 71021,
+   "tokens_out": 1782
+  },
+  "4": {
+   "cost_usd": 0,
+   "steps": 26,
+   "tokens_in": 47808,
+   "tokens_out": 1037
+  },
+  "5": {
+   "cost_usd": 0,
+   "steps": 16,
+   "tokens_in": 25347,
+   "tokens_out": 935
+  },
+  "6": {
+   "cost_usd": 0,
+   "steps": 3,
+   "tokens_in": 4075,
+   "tokens_out": 87
+  },
+  "7": {
+   "cost_usd": 0,
+   "steps": 3,
+   "tokens_in": 4683,
+   "tokens_out": 180
+  },
+  "8": {
+   "cost_usd": 0,
+   "steps": 9,
+   "tokens_in": 12695,
+   "tokens_out": 585
+  },
+  "9": {
+   "cost_usd": 0,
+   "steps": 2,
+   "tokens_in": 3586,
+   "tokens_out": 56
+  }
+ },
+ "repeats": {
+  "events_delivered_twice": 18,
+  "kills": 3,
+  "repeats_the_market_answered_from_memory": 3,
+  "same_message_twice": 0
+ },
+ "restarts": 3,
+ "seconds": 16,
+ "stages": {
+  "call_booked": 3,
+  "contacted": 7,
+  "declined": 8,
+  "handed_to_owner": 4,
+  "opted_out": 3,
+  "pilot_ordered": 5,
+  "qualified": 1
+ }
+}

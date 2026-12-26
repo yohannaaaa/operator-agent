@@ -16,6 +16,9 @@ properties:
   key_arg:
     description: Their argument that takes our idempotency key.
     type: string
+  once_per:
+    description: For a write without a key. Their argument whose value they take only once, by their own contract, such as an order id.
+    type: string
   read_back:
     description: For a write without a key. How to see whether it already happened, before trying again.
     type: object

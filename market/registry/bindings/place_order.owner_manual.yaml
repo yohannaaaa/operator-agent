@@ -1,0 +1,12 @@
+id: place_order.owner_manual
+version: 1
+tool: owner_work_order
+args:
+  order_id: $order_id
+  product_id: $product
+  client_name: $company
+  request_text: $request
+  start: $start
+  price_cents: $price_cents
+key_arg: idempotency_key
+lineage: {changed_by: yohanna, changed_at: '2026-12-26', reason: "products that the owner delivers by hand go on the owner's own work list"}
