@@ -65,6 +65,7 @@ class World(market.World):
         for p in self.people.values():
             p.left = []
         self.meanwhile: dict = {}
+        self.together: dict[str, threading.Barrier] = {}
         self.lying: list[tuple[str, dict]] = []
         self.lost, self.slow, self.decision = dict(case.get("answer_lost") or {}), None, ("pending", None)
         self.script["questions"] = [*case.get("owner_answers", []), *self.script["questions"]]
@@ -92,6 +93,11 @@ class World(market.World):
         if then := self.meanwhile.pop(tool, None):  # while the market works on this, something else happens
             then()
         answer = super().call(tool, args)
+        if meet := self.together.get(tool):  # two who ask at the same moment get the same answer before either goes on
+            try:
+                meet.wait(1.5)
+            except threading.BrokenBarrierError:
+                pass
         if self.lost.get(tool, 0) > 0:  # it was done, and nobody hears of it
             self.lost[tool] -= 1
             raise McpError("HTTP 503", status=503, outcome_unknown=True)
@@ -266,11 +272,14 @@ class Game:
         if "while" in step:  # the owner changes something at the very moment that the market carries out this tool
             self.world.meanwhile[step["while"]] = lambda: self.event("owner.changed", {"new_rule": step["change"]})
         if "webhook" in step:  # news outside the contract's events, stamped with a date of the real world
-            ids = [f"w{self.n}-{i}" for i in range(step.get("at_once", 1))]  # more than one: the same news under several ids, in one moment
             self.n += 1
-            for i in ids:
-                self.front[0][0].webhook({"webhook_id": i, "type": step["webhook"], "run_id": RUN, "body": {"type": step["webhook"], "timestamp": step["stamped"], "data": {}}})
-            self.until(lambda: all(self.db.query("SELECT 1 FROM inbox WHERE dedupe_key=? AND state='done'", (f"webhook:{i}",)) for i in ids), 3)
+            name = f"w{self.n}"
+            if "meets_a_tick_in" in step:  # the heartbeat comes in the same moment, and both use this tool
+                self.world.together[step["meets_a_tick_in"]] = threading.Barrier(2)
+            self.front[0][0].webhook({"webhook_id": name, "type": step["webhook"], "run_id": RUN, "body": {"type": step["webhook"], "timestamp": step["stamped"], "data": {}}})
+            if "meets_a_tick_in" in step:
+                self.event("tick", {"day": self.world.day() + 1})
+            self.until(lambda: self.db.query("SELECT 1 FROM inbox WHERE dedupe_key=? AND state='done'", (f"webhook:{name}",)), 3)
         if "stop_while" in step:
             self.brain.before[step["stop_while"]] = self.stop
         if "mail" in step:

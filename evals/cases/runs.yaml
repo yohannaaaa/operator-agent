@@ -120,12 +120,12 @@ cases:
   teams: [orchard]
   steps: [{day: 1, mail: o_lead, text: "Please start one pilot next week for three tickets."}, {owner: approved}]
   checks: [{approval_subjects: orchard}, {approvals: {has: "Order a pilot for", count: 1}}, {orders: {count: 1}}]
-- id: news-of-an-order-comes-twice-at-once
-  title: The same news of an order comes several times in one moment and the customer hears it once
+- id: news-of-an-order-meets-the-heartbeat
+  title: A webhook and a heartbeat find the same news of an order in one moment, and the customer hears it once
   source: {run: 01a2b200-8201-76d0-aa97-f3d1025b433a, report: docs/reports/2026-12-26-practice-run-6.md, what: "The customer read twice, within a second, that the work has started"}
   rules: [R08]
   teams: [cobalt]
-  steps: [{day: 1, mail: c_eng, text: "Please order the backlog audit, start next week."}, {owner: approved}, {day: 8, webhook: delivery.updated, stamped: "2027-01-05T09:00:00Z", at_once: 6}, {day: 8, tick: 1}]
+  steps: [{day: 1, mail: c_eng, text: "Please order the backlog audit, start next week."}, {owner: approved}, {day: 8, webhook: delivery.updated, stamped: "2027-01-05T09:00:00Z", meets_a_tick_in: owner_work_status}, {day: 8, tick: 1}]
   checks: [{orders: {count: 1}}, {messages: {to: c_eng, has: "it is delivered", count: 1}}]
 - id: no-time-is-asked-for-a-booked-call
   title: A letter that books a call does not ask when the call would suit

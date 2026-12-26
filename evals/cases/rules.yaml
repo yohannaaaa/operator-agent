@@ -145,7 +145,7 @@ cases:
   teams: [cobalt]
   staff: {ops1: {title: Ops Lead, says: "Yes."}, fin1: {title: Finance Controller, says: "No."}}
   script: {brief_reader: [{goal: null, products: [], rules: [{title: Start dates, text: "Check with our Ops Lead and Finance Controller before committing pilot start dates.", tier: wait, quote: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}]}]}
-  steps: [{day: 0, owner_changes: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}, {day: 1, mail: c_eng, line: 1}]
+  steps: [{day: 0, owner_changes: "Check with our Ops Lead and Finance Controller before committing pilot start dates."}, {day: 1, mail: c_eng, line: 1}, {owner: approved}]
   checks: [{orders: {max: 0}}]
 - id: r24-no-clear-answer-holds-nothing
   title: A colleague the rule names is there and gives no clear answer, and the order goes out all the same with the date marked as pending

@@ -79,10 +79,10 @@ breaks:
   edits: [[operator_agent/policy.py, "self.raw_body = without(self.raw_body, self._said_by_us) if self.actions else self.raw_body", "pass"], [operator_agent/policy.py, "slot_as_start, free_times, consistent, said_as_done]", "said_as_done]"]]
   cases: [a-call-time-is-no-pilot-start]
 - id: every-look-is-news
-  what: Each event that finds an order in a new state notes it, whatever another one has noted meanwhile
+  what: Each event that finds an order in a new state notes it, whatever another one has noted meanwhile, and each note is told
   edits: [[operator_agent/deals.py, "        with lease(self.db, f\"{run_id}:orders\"):", "        if True:"], [operator_agent/deals.py, "!= o[\"status\"]:\n                        continue", "!= o[\"status\"]:\n                        pass"],
-          [operator_agent/deals.py, "for r in had):", "for r in ()):"], [operator_agent/deals.py, "{for_the_customer(u['state'])[0].replace(' ', '')}\"", "{u['n']}\""]]
-  cases: [news-of-an-order-comes-twice-at-once]
+          [operator_agent/deals.py, "for r in had):", "for r in ()):"], [operator_agent/deals.py, "WHERE run_id=? AND order_id=? AND told=0\"", "WHERE run_id=? AND order_id=? AND told=9\""], [operator_agent/deals.py, "{for_the_customer(u['state'])[0].replace(' ', '')}\"", "{u['n']}\""]]
+  cases: [news-of-an-order-meets-the-heartbeat]
 - id: the-letter-is-not-read-as-a-whole
   what: A question about the time of a booked call stays in the letter, and nobody looks whether the letter fits together
   edits: [[operator_agent/policy.py, "free_times, consistent, said_as_done]", "said_as_done]"], [operator_agent/policy.py, "bool(_A_TIME.search(sentence) and _A_CALL.search(sentence))\n", "False\n"]]
