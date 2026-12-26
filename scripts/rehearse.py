@@ -3,7 +3,8 @@ the world is tests/recorded/, which checks every call against the world's own sc
 
   .venv/bin/python scripts/rehearse.py [yes|no] 2>&1 | tee data/logs/rehearse.txt     (needs GEMINI_API_KEY in .env)
 
-  .venv/bin/python scripts/rehearse.py final 2>&1 | tee data/logs/rehearse-final.txt     the busy market of tests/final_like.py: 18 people, about 100 calls
+  .venv/bin/python scripts/rehearse.py final 2>&1 | tee data/logs/rehearse-final.txt     the busy market of tests/final_like.py: 18 people, about 100 calls;
+      `final only p1_cto,f05` plays it with these people only
 
 yes / no: what the owner answers to approvals (default no, with the note the practice owner really wrote)."""
 
@@ -42,7 +43,7 @@ def final() -> None:
     """The busy market once, with the real models. Ends with what is wrong, if anything, by the same checks as the scripted test."""
     from final_like import FinalLike, faults, play
     from operator_agent import budget
-    db, world, t0 = Database(Path(FOLDER) / "r.db"), FinalLike(), time.monotonic()
+    db, world, t0 = Database(Path(FOLDER) / "r.db"), FinalLike(set(sys.argv[sys.argv.index("only") + 1].split(",")) if "only" in sys.argv else None), time.monotonic()
     before = budget.left()
     router = Router(db, WorldGateway(db, world), Models(), inline_s=45)
     router.start()

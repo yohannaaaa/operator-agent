@@ -268,6 +268,28 @@ def _falls_under(m: Message, rule: dict):
             yield Finding(rule["id"], "wait", f"their {a['field']}, {value}, may fall under: {rule['text']}", person=True)
 
 
+def covered_by(db: Database, view: ProspectView, reg: Registry) -> list[tuple[dict, str | None]]:
+    """(rule, why it covers this person) for each rule about a group of companies; None when it does not cover them. The writer is told this,
+    so that nobody has to guess whether ten people are 'under ten'."""
+    rules = [r for r in reg.rule.values() if r.get("params", {}).get("audience")]
+    m = Message(db, view, reg, "reply", {"next": "no_reply", "commitments": []}) if rules else None
+    return [(r, next((f.reason for f in _falls_under(m, r)), None)) for r in rules]
+
+
+_FOR_APPROVAL = re.compile(r"\b(?:approv\w*|sign-?off|permission|written yes|owner['’]s yes)\b", re.I)
+
+
+def needless_hand_over(output: dict, asked_for: list[str], covered: list[tuple[dict, str | None]]) -> str | None:
+    """Somebody asks for a pilot, and the draft hands them over because of an approval. Asking for approvals is our system's work, and some
+    of the rules that a model has in mind do not cover this person at all."""
+    said = f"{output.get('reason') or ''} {output.get('body') or ''}"
+    if not {"pilot", "call"} & set(asked_for) or output.get("actions") or not _FOR_APPROVAL.search(said):
+        return None
+    free = [r["id"] for r, why in covered if not why]
+    return ("do not hand over because of an approval, and say nothing about one. Put what they asked for in actions, as usual; our system asks the owner before anything leaves"
+            + (f". {', '.join(free)} {'does' if len(free) == 1 else 'do'} not cover this company" if free else ""))
+
+
 def _outside(value: str, a: dict) -> bool | None:
     """Whether a size falls under a rule's limit. None: it is not one number, or a span across the limit, so a person looks."""
     numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", value)]

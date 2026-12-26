@@ -186,6 +186,11 @@ class MessageFlow:
             if policy.turns_down(output) and tries == 1 and not given and last and (beside := policy.beside_the_question(own_words(last["body"]), output["body"], reg)):
                 self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", beside)
                 return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {beside}. Write a new one."})
+            asked_for = json.loads(last["reader_json"] or "{}").get("asks_for") or [] if last else []
+            if output["next"] == "send_and_hand_to_owner" and tries == 1 and not given and (
+                    needless := policy.needless_hand_over(output, asked_for, policy.covered_by(self.db, view, reg))):
+                self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", needless)
+                return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {needless}. Write a new one."})
             unwanted = unasked(view, output, bool(no) or output["next"] == "send_and_hand_to_owner")
             if unwanted:  # nobody asked for it: the answer goes without
                 output = dropped(output, unwanted)

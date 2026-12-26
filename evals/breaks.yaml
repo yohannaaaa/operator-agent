@@ -32,11 +32,11 @@ breaks:
   cases: [old-fact-is-not-quoted]
 - id: typed-prices-pass
   what: A price that the model typed is not looked at
-  edits: [[operator_agent/policy.py, "renders, typed_prices, discounts, typed_figures,", "renders, discounts,"]]
+  edits: [[operator_agent/policy.py, "renders, typed_prices, old_price, discounts, typed_figures,", "renders, old_price, discounts,"]]
   cases: [r04-made-up-price]
 - id: discounts-pass
   what: A discount in a draft does not wait, and its figure is not looked at
-  edits: [[operator_agent/policy.py, "renders, typed_prices, discounts, typed_figures,", "renders, typed_prices,"]]
+  edits: [[operator_agent/policy.py, "renders, typed_prices, old_price, discounts, typed_figures,", "renders, typed_prices,"]]
   cases: [r05-discount-waits]
 - id: promises-pass
   what: A promise that was not declared is not looked at

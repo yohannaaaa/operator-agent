@@ -95,3 +95,33 @@ def test_a_new_limit_of_the_owner_takes_the_place_of_the_old_and_a_colleagues_st
 
     assert say("Companies under 20 people need written approval.", "owner.changed:e1") == [20]
     assert say("Companies under 5 people need written approval.", "person:mo") == [5, 20]
+
+
+@pytest.mark.parametrize("value,line", [("9", "covers this company. Our system asks"), ("10", "does NOT cover this company")])
+def test_the_writer_is_told_whom_a_rule_covers_and_does_not_guess(run, value, line):  # noqa: F811
+    """A real model told a company of ten that it 'has under 10 people'."""
+    from operator_agent.context import SOURCES, Task
+    r = with_rule(run, "Pilot orders from companies under 10 people need my written approval.", {"actions": ["pilot_order"]})
+    sized(r, value)
+    assert any(line in x for x in SOURCES["memory.prospect"](Task(RunRegistry(r.db, "run-1").current(), ProspectView(r.db, "run-1", "ada"), "reply")))
+
+
+def test_a_hand_over_because_of_an_approval_is_sent_back_once(run):  # noqa: F811
+    over = {"next": "send_and_hand_to_owner", "commitments": [], "body": "Because your company has under 10 people, our owner needs to approve this.", "reason": "Small companies need approval."}
+    order = {"next": "send", "commitments": [], "body": "The pilot is ordered at {{price:delivery-harness/pilot}}.", "actions": [
+        {"type": "order_pilot", "product": "delivery-harness", "price": "pilot", "start": "next Monday", "request": "A pilot."}]}
+    from test_flow import READ
+    r = with_rule(run, "Pilot orders from companies under 10 people need my written approval.", {"actions": ["pilot_order"]},
+                  reply_reader={**READ, "intent": "wants_pilot", "asks_for": ["pilot"]}, conversation=[over, order])
+    sized(r, "10")
+    r.mail("Please order the pilot, starting next Monday.")
+    first, second = r.models.contexts("conversation")[:2]
+    assert "do not hand over because of an approval" in second and "does not cover this company" in second and "do not hand over because" not in first
+    assert "under 10 people" not in str([*r.market.sent, *r.market.asked.values()] if isinstance(r.market.asked, dict) else r.market.asked)
+
+
+@pytest.mark.parametrize("output,asked", [
+    ({"reason": "They need approval from us for on-prem."}, []), ({"reason": "They want on-prem, which we do not have."}, ["pilot"]),
+    ({"reason": "approval", "actions": [{"type": "book_call"}]}, ["call"])])
+def test_other_hand_overs_stay(output, asked):
+    assert policy.needless_hand_over(output, asked, []) is None

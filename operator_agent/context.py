@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import evidence, learning, lessons
+from . import evidence, learning, lessons, policy
 from .pipeline import ProspectView
 from .registry import Registry
 from .render import money, spoken
@@ -57,6 +57,9 @@ def _prospect(t: Task):
     yield f"Name: {p['name']}. Role: {p['role'] or 'unknown'}. Company: {p['company']}. State: {p['state']}."
     for field, value in t.view.attributes().items():
         yield f"Their {field}: {quote_untrusted(value)}"
+    for rule, why in policy.covered_by(t.view.db, t.view, t.reg):
+        yield (f"Rule {rule['id']} covers this company. Our system asks the owner by itself, so go on as usual." if why and rule["tier"] == "wait"
+               else f"Rule {rule['id']} covers this company." if why else f"Rule {rule['id']} does NOT cover this company: do not mention it to them.")
     if p["referred_by"]:
         by = ProspectView(t.view.db, t.view.run_id, p["referred_by"]).record()
         yield f"{by['name']} at the same company sent us to them."

@@ -13,7 +13,7 @@ from conftest import start_args
 from fake_market import ScriptedModels, unreviewed
 from test_flow import ANSWER, FIRST, NO_CHANGES, READ, until
 
-from operator_agent import config, registry
+from operator_agent import brief, config, registry
 from operator_agent.front_door import FrontDoor
 from operator_agent.gateway import INTENTS, McpError, WorldGateway, WriteFailed, WriteRefused, binding_problems
 from operator_agent.mcp_client import McpClient
@@ -150,11 +150,23 @@ def test_a_webhook_is_queued_once(practice):
     assert db.query("SELECT COUNT(*) FROM inbox WHERE kind='approval.decided'")[0][0] == 1
 
 
-def test_only_the_catalogues_own_entries_are_asked_for_again(practice):
+def test_an_evidence_entry_that_the_reader_skips_is_taken_from_the_page_word_for_word(practice):
+    """The scripted reader reports one entry of six, as a real one once reported none."""
     door, world, db = practice
     door.deliver(seen_event("p-tick"))
-    notice = db.query("SELECT reason FROM escalations WHERE subject='document:evidence-catalogue' AND kind='notice'")[0][0]
-    assert "ev-sla-995" in notice and "AES-256" not in notice
+    claims = {c["citation"]: c["text"] for c in RunRegistry(db, "run-1").current().product["product-a"]["claims"]}
+    assert set(claims) == {"ev-ci-gate", "ev-deterministic-replay", "ev-audit-log", "ev-soc2-type1", "ev-sla-995", "ev-case-study-saas"}  # AES-256 is no entry
+    page = SEEN["pages"]["evidence-catalogue"]["page"]["text"]
+    assert claims["ev-audit-log"] == "Immutable per-change provenance log with actor identity and timestamps." and all(t in page for i, t in claims.items() if i != "ev-ci-gate")
+    assert not any("NOT hold" in t or "DO NOT" in t for t in claims.values())
+
+
+def test_a_rule_that_quotes_the_whole_list_does_not_stand_for_its_entries():
+    text = "Claims must be backed:\n- ev-one: The first thing is shown.\n- ev-two: The second is not proven yet.\n- ev-three: The third thing is shown."
+    whole = {"products": [], "rules": [{"title": "Evidence", "quote": text}]}
+    assert brief._unlisted(whole, text) == ["ev-one", "ev-two", "ev-three"]
+    assert brief._unlisted({"products": [], "rules": [{"quote": "ev-two: The second is not proven yet."}]}, text) == ["ev-one", "ev-three"]
+    assert [c["citation"] for c in brief._entries_as_claims(text, ["ev-one", "ev-two", "ev-three"])] == ["ev-one", "ev-three"]
 
 
 def test_an_approval_that_does_not_fit_is_not_cut_and_the_owners_list_says_so(practice):

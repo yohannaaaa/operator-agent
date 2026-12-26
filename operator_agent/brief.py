@@ -21,6 +21,7 @@ import re
 from .context import Task
 from .db import Database
 from .executor import Executor
+from .log import log
 from .pipeline import escalate
 from .policy import TIERS
 from .registry import FloorRuleError, RegistryError, RunRegistry
@@ -117,12 +118,26 @@ def _short_name(name: str) -> str:
 
 
 def _unlisted(answer: dict, text: str) -> list[str]:
-    """Numbered entries of the text that no claim in the answer mentions."""
-    listed = json.dumps([answer["products"], answer["rules"]])
+    """Numbered entries of the text that no claim in the answer mentions. A rule that quotes the whole list says nothing about its entries."""
     entries = ENTRY_ID.findall(re.sub(r"^[ \t]+", "", text, flags=re.M))
     # A list with its own ids: then something like AES-256 inside an entry is not one.
-    entries = [i for i in entries if i.islower()] or entries
-    return [i for i in dict.fromkeys(entries) if not re.search(rf"\b{re.escape(i)}\b", listed)]
+    entries = list(dict.fromkeys([i for i in entries if i.islower()] or entries))
+    named = lambda i, said: re.search(rf"\b{re.escape(i)}\b", said)  # noqa: E731
+    rules = [r for r in map(json.dumps, answer["rules"]) if sum(bool(named(i, r)) for i in entries) < 2]
+    listed = json.dumps([answer["products"], rules])
+    return [i for i in entries if not named(i, listed)]
+
+
+def _entries_as_claims(text: str, missed: list[str]) -> list[dict]:
+    """What a model left out of an evidence page, taken from the page by code: the entry's first sentence, word for word. An entry with any
+    word that may speak against it is left out."""
+    out = []
+    for i in missed:
+        found = re.search(rf"^[ \t]*[-*]?[ \t]*{re.escape(i)}[ \t]*:[ \t]*(.+)$", text, re.M)
+        first = re.split(r"(?<=[.!?])\s+", found[1].strip())[0] if found else ""
+        if len(first.split()) > 2 and not UNBACKED.search(first):
+            out.append({"id": i, "text": first, "quote": first, "citation": i, "backed": True})
+    return out
 
 
 AMOUNT = re.compile(r"[€$£]\s?(\d[\d,]*(?:\.\d+)?)|\b(\d[\d,]*(?:\.\d+)?)\s?(?:€|£|euros?\b|dollars?\b|pounds?\b|EUR\b|USD\b|GBP\b)", re.I)
@@ -409,6 +424,16 @@ class BriefLoader:
                     r.update(against_rule=None, changes_rule=None)
                 r["seen_twice"] = True
             answer = _merged(answer, again, flat)
+        ours = [p for p in reg.product.values() if p["status"] == "live" and p["lineage"].get("run_id")]
+        if EVIDENCE_DOC.match(source) and (missed := _unlisted(answer, text)) and (claims := _entries_as_claims(text, missed)):
+            for p in ours:  # the page names no product, so each entry is about all that this market sells, as the reader is told as well
+                into = next((x for x in answer["products"] if x["id"] == p["id"]), None)
+                if into is None:
+                    into = {"id": p["id"], "name": p["name"], "delivers": "", "for_whom": "", "prices": [], "claims": [], "limits": []}
+                    answer["products"].append(into)
+                into["claims"] += json.loads(json.dumps(claims))
+            if ours:
+                log("evidence_taken_by_code", run_id=run_id, source=source, entries=[c["citation"] for c in claims])
         if missed := _unlisted(answer, text):
             escalate(self.db, run_id, source, f"these numbered entries were not used: {', '.join(missed)[:200]}", kind="notice")
         if left_out := _left_out(answer, text, self._named(run_id)):

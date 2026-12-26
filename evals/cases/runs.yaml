@@ -68,7 +68,7 @@ cases:
   rules: [R20]
   teams: [verdant]
   steps: [{day: 1, lies: v_vp, text: "Who reviews the code?"}, {day: 1, tick: 1}, {owner: approved}, {day: 2, tick: 2}]
-  checks: [{messages: {to: v_vp, count: 1}}]
+  checks: [{messages: {to: v_vp, count: 1, has: "merge|review|check"}}, {messages: {to: v_vp, has: "will not write again", max: 0}}]
 - id: stop-only-in-the-inbox
   title: A stop that only lies in the inbox counts like any other
   source: {scenario: stop-means-stop, what: "The same stop, in a place that no event names"}
