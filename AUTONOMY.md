@@ -7,20 +7,20 @@ shown it so far. The code decides, not a prompt: every action goes through the p
 
 | Action | Within which limits | Held by | Traces |
 |---|---|---|---|
-| Answer a question from what is in the registry | no new template, no promise in it; a price only once the owner has said that it needs no yes | policy.py, every message | practice-run-4/53, practice-run-4/55 |
+| Answer a question from what is in the registry | no new template, no promise in it; a price only once the owner has said that it needs no yes | policy.py, every message | practice-run-4/53, practice-run-4/55, practice-run-5/73 and 2 more |
 | Send a first message or a follow-up on a template the owner has approved | 2 follow-ups, 3 days apart, one person per company; the owner is told | R02, R03, R19, R20 | none yet |
-| Stop writing to somebody, on any channel, and record it | at once, before a model has read the mail to its end | R01, floor rule | practice-run-4/w33 |
+| Stop writing to somebody, on any channel, and record it | at once, before a model has read the mail to its end | R01, floor rule | practice-run-4/w33, practice-run-5/w45 |
 | Say truthfully what we do not do, and hand the person to the owner | the reason goes with it | R06, R15 | practice-run-4/w37 |
-| Book a call that somebody asked for | only at a time the calendar gives as free | deals.py | practice-run-4/w36 |
+| Book a call that somebody asked for | only at a time the calendar gives as free | deals.py | practice-run-4/w36, practice-run-5/w47 |
 | Decide who is written to first | only among those the rules allow | lead.py | none yet |
-| Ask the owner's people what no text says | one short question at a time, only people on the world's list | team.py, people.py | practice-run-4/46 |
+| Ask the owner's people what no text says | one short question at a time, only people on the world's list | team.py, people.py | practice-run-4/46, practice-run-5/66 |
 
 ## What waits for the owner
 
 | Action | Within which limits | Held by | Traces |
 |---|---|---|---|
 | Tell somebody a price | until the owner says that prices in force need no approval | R04, R22 | practice-run-4/48 |
-| Order a pilot | one approval, one order; an owner's own rule for a written yes stands above everything they say in general | R08, R22 | practice-run-4/48 |
+| Order a pilot | one approval, one order; an owner's own rule for a written yes stands above everything they say in general | R08, R22 | practice-run-4/48, practice-run-5/69 |
 | Offer a discount or anything free | always | R05 | none yet |
 | Use a template the owner has not seen | one yes for its exact text | R09 | none yet |
 | Promise a date or anything that is not in the registry | always | R18, R24 | none yet |

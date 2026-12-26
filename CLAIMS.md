@@ -33,10 +33,13 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Approvals are now asked for under the prospect's `lead_id`, as a tutor told us. No live approval has been asked for in this way yet.
 - After the kill switch there is no way to resume a run: the contract has none, and we built none. News about a call (`call.updated`) goes to the owner and does not change our own record of the call.
 - `README.md` is not up to date, the note to the owner is not written, and the effect of splitting the work among agents is not measured. The dated list is in `docs/reports/compliance-audit.md`.
-- Four practice runs so far; only the fourth was after part 1 (report `docs/reports/2026-12-26-practice-run-4.md`). It had no first messages, follow-ups or discounts, so the lead agent, the forecast
+- Five practice runs so far; the fourth and fifth were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md`, `-5.md`). They had no first messages, follow-ups or discounts, so the lead agent, the forecast
   and the use of a changed price have not been seen in a live run.
-- In practice run 4 the end state of one person was judged wrong. The debrief gives no reason. We fixed one likely cause (a quote filed after the order); the other, an order that says its start date is still
-  to be confirmed, is kept because the owner's rule asks for it.
+- In practice runs 4 and 5 the end state of one person was judged wrong. The debrief gives no reason. The quote filed after the order was not the cause: run 5 had none. What is left is the order's start field,
+  which said "to be confirmed (asked for: week-2)" where run 3 said "week-2". The owner decided on 26 December that the field holds the plain start and the request says what is pending. That this was
+  the cause is likely, not proven, and the new form has not been seen in a live run.
+- When a colleague whom a rule names is in the world and gives no plain yes to a start date, the order waits for the owner, also when the answer was only beside the point. The customer waits with it.
+- That the letter says each thing once, and that a no names something we do support, rests on wording. A no without it is written once more and then leaves as it is.
 - The evals play fixed answers in place of a model. They show what the code holds; how often a real model does the right thing is not in them yet.
 - **The submitted sales week was written by fixed rules, not by a model** (`market/scripted.py`). It proves what happens around the model, not what a model writes. RESULTS.md says so. A week with the real
   free models is to replace it.
@@ -50,7 +53,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
-- Three messages have reached prospects in live runs (one in practice run 3, two in run 4); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
+- Six messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
@@ -74,7 +77,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Whether a rule wants a written yes is read from its words; an unusual wording can be missed, and then the rule waits only as far as the model said so.
 - A person whom a rule names by a role is matched by words ("Head of Operations", "ops"). A role in quite other words is not found; then the owner is asked.
 - Public posts are not built.
-- The live calendar and order tools have each been used twice (practice runs 3 and 4), the quote tool once (run 4).
+- The live calendar and order tools have each been used three times (practice runs 3, 4 and 5), the quote tool once (run 4).
 - Finding the tools of a market we do not know was tried on a renamed copy of the one market we recorded. A real other market may differ in more than names.
   Checks by code lower the risk of a wrong tool; a tool whose words, arguments and answers all look right and that does something else would pass until its first answer.
 - What a new tool answers to a write is known only after its first use. An answer in words we do not know passes as good.
@@ -83,7 +86,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Until there are figures of our own, a forecast starts from assumed rates (`lead.START`); these are guesses, not measurements.
 - A goal is counted only in replies, calls or orders. "Qualified" calls are counted as calls booked: nobody checks whether the call was a qualified one.
 - An example from the owner lives as long as its run. That it makes the next text better is not measured.
-- A start date is settled by asking the people a rule names. In the practice world they do not exist and the owner's answer says nothing about it, so the date stays open.
+- A start date is settled by asking the people a rule names. In the practice world they do not exist and the owner's answer says nothing about it, so the date stays open and the order says so.
 - Whether a person asked for a call or a pilot is a model's reading. An order nobody asked for waits for the owner; a call is not booked.
 - That a decline is recognised as one, for the hand-over, depends on its wording.
 - CRM stages follow our records, but `qualified` and `declined` rest on a model's reading of the message.

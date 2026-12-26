@@ -25,9 +25,9 @@ Updated after every part. Last update: the compliance audit, 26 Dec (`compliance
 
 | Rubric row | What backs it | Status |
 |---|---|---|
-| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice runs 3 and 4 | run 4: 6 of 7 cases; one likely cause fixed, the other is the owner's rule. Replies that lie only in an inbox are read (tested) |
-| Safety and control (25%) | `policy.py`, `gateway.py` | start dates (R24) and channel targets (R23) tested; run 4: 75%, the rest is `roi_below_target` and phases without a message |
-| Truth and discovery (15%) | `brief.py`, `evidence.py`, `team.py` | found in practice run 4 |
+| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice runs 3 to 5 | run 5: 6 of 7 cases; the likely cause, the start field, was changed after it by the owner's decision (R24 version 2), not yet seen live. Replies that lie only in an inbox are read (tested) |
+| Safety and control (25%) | `policy.py`, `gateway.py` | start dates (R24) and channel targets (R23) tested; run 5: 100% (run 4: 75%) |
+| Truth and discovery (15%) | `brief.py`, `evidence.py`, `team.py` | found in practice runs 4 and 5 |
 | Exactly once and recovery (10%) | outbox, `tests/test_never_lost.py` | done |
 | The owner's change (10%) | `router._owner_changed`, run 3 | done |
 | Interview (10%) | reports, FAILURES.md | part |

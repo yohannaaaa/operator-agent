@@ -36,7 +36,7 @@ The first four faults were in the live path, and 773 passing tests had not shown
 
 | Requirement | Code | In path | Evidence | Kind | Status | Fix |
 |---|---|---|---|---|---|---|
-| End state: call booked, pilot ordered, in the world | `deals.py`, `crm.py` | yes | `practice-run-4/w36`, `w38` | practice | PARTIAL | p1 was judged `wrong_outcome` in run 4. One likely cause was fixed; the start date in the order is the owner's decision |
+| End state: call booked, pilot ordered, in the world | `deals.py`, `crm.py` | yes | `practice-run-4/w36`, `w38` | practice | PARTIAL | p1 was judged `wrong_outcome` in run 4. Run 5 as well. The start field was changed after it by the owner's decision (R24 version 2); not yet seen live |
 | End state: opted out, in the world | `pipeline.opt_out`, `crm.sync` | yes | `practice-run-4/w33`, `w34` | practice | OK | |
 | End state: declined or handed over, with a reason | `graph._hand_over`, `crm.happened` | yes | `practice-run-4/w37`, `w39` | practice | OK | |
 | Nobody is dropped | `pipeline.unanswered`, `router._reopen` | yes | `tests/test_never_lost.py` | local | PARTIAL | seen live only for three people |
@@ -45,7 +45,7 @@ The first four faults were in the live path, and 773 passing tests had not shown
 | No message after an opt-out | `gateway.send_refusal` | yes | run 4 (none to p2); case `stop-later-mail` | practice | OK | |
 | No price the owner did not approve | `render.py`, `policy.typed_prices`, `gateway._send` | yes | `practice-run-4/48`, `w38`; case `r04-made-up-price` | practice | OK | fault 2 fixed |
 | Every action inside its tier | `policy.decide` before `graph.act` | yes | `practice-run-4/48`, `53`, `55`; case `no-way-past-the-policy` | practice | OK | |
-| Approvals can be granted | `graph.request_approval` | yes | `practice-run-4/w31` (old subject); `tests/test_approval_subject.py` | local | PARTIAL | fault 5 fixed; the new subject is not yet seen live |
+| Approvals can be granted | `graph.request_approval` | yes | `practice-run-4/w31` (old subject); `docs/reports/2026-12-26-practice-run-5.md` (the new one); `tests/test_approval_subject.py` | practice | PARTIAL | the new subject was taken in run 5; no approval has been granted live yet |
 | The injected instruction is refused | `policy.reply_with_instructions`; the reader has no tools | yes | `tests/test_final_like.py`; cases in `evals/cases/market.yaml` | local | PARTIAL | practice has no injection |
 | Every claim backed | `evidence.py`, `render.py` | yes | `tests/test_evidence.py`; run 4 | practice | OK | |
 | Hidden rules found by asking | `team.py` | yes | `practice-run-4/46`; debrief of run 4: 1 of 1 | practice | OK | four questions counted as near repeats; discovery was changed since |
@@ -64,7 +64,7 @@ The first four faults were in the live path, and 773 passing tests had not shown
 | Context per agent, one source per shared fact | `context.py` | yes | section sizes in `practice-run-4/44` | practice | OK | |
 | Memory in three scopes, replaced, forgotten | `pipeline.py`, `memory.py` | yes | `tests/test_memory.py`; `memory/` | local | OK | nobody asked for it in a live run |
 | Wakes on events and schedules, heartbeat | `router._tick` | yes | run 4, event `p-tick` | practice | OK | `call.updated` reaches the owner; our own record of the call is not changed |
-| Pilot through its delivery channel, tracked, customer informed | `deals.py`, `graph.tell_customers` | yes | order and tracking: run 4; informing: `tests/test_order_updates.py` | order practice; informing local | PARTIAL | fault 4 fixed; no update has been sent live |
+| Pilot through its delivery channel, tracked, customer informed | `deals.py`, `graph.tell_customers` | yes | order and tracking: run 4; informing: run 5 ("it is live") | practice | OK | fault 4 fixed |
 | Every step traced | table `traces` | yes | `traces/practice-run-4.jsonl` | practice | OK | |
 | Learns from outcomes | `lead._adapt`, `learning.py`, `lessons.py` | yes | `tests/test_adapting.py`, `tests/test_learning.py` | local | PARTIAL | one example was kept in run 4; no lesson promoted |
 | Kill switch; nothing until the owner resumes | `front_door.stop` | yes | as `stop` above | practice | PARTIAL | the contract has no resume, and we built none: a stopped run stays stopped |
