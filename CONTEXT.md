@@ -53,6 +53,7 @@ Answers replies truthfully and moves the right ones to a call or a pilot. Model:
 | reply fields | `work.reply_fields` | 500 | 58 / 39 | keeps the start |
 | messages | `work.messages` | 4500 | 255 / 126 | keeps the newest |
 | owner examples | `work.examples` | 700 | 106 / 106 | keeps the newest |
+| lessons | `registry.lessons` | 200 | not in this week | keeps the start |
 
 ### discovery
 
@@ -78,6 +79,7 @@ Plans the work toward the owner's goal and says what it expects of it. Model: `g
 | pipeline counts | `work.pipeline_counts` | 200 | 50 / 37.5 | keeps the start |
 | candidates | `work.candidates` | 1400 | 549 / 355 | keeps the start |
 | past forecasts | `work.forecasts` | 400 | 64 / 55 | keeps the start |
+| lessons | `registry.lessons` | 200 | not in this week | keeps the start |
 
 ### outreach
 
@@ -94,6 +96,7 @@ First messages and follow-ups that lead to booked calls. Model: `gemini:gemini-3
 | offer | `registry.offer` | 1300 | 561 / 561 | keeps the start |
 | templates | `registry.templates` | 500 | 121 / 121 | keeps the start |
 | owner examples | `work.examples` | 700 | not in this week | keeps the newest |
+| lessons | `registry.lessons` | 200 | not in this week | keeps the start |
 
 ### reply-reader
 

@@ -1,0 +1,48 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Lesson (advice from earlier runs to whoever writes or plans; it gives no permission, and only a promoted one is shown)
+type: object
+additionalProperties: false
+required: [id, version, status, for, text, sources, lineage]
+properties:
+  id: {type: string, pattern: "^[a-z0-9-]+$"}
+  version: {type: integer, minimum: 1}
+  status: {enum: [proposed, promoted, dropped]}
+  for:
+    description: The agents that see it.
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items: {enum: [outreach, conversation, lead]}
+  text: {type: string, minLength: 20, maxLength: 240}
+  sources:
+    description: The runs it comes from, at least two. One lucky or unlucky run is no lesson.
+    type: array
+    minItems: 2
+    items:
+      type: object
+      additionalProperties: false
+      required: [run, report, seen]
+      properties:
+        run: {type: string}
+        report: {type: string}
+        seen: {type: string}
+  evals:
+    description: Written by scripts/lessons.py promote, from the two result files it compared.
+    type: object
+    additionalProperties: false
+    required: [before, after, cases, tries]
+    properties:
+      before: {type: string}
+      after: {type: string}
+      cases: {type: integer, minimum: 1}
+      tries: {type: integer, minimum: 3}
+  lineage:
+    type: object
+    additionalProperties: false
+    required: [changed_by, changed_at, reason]
+    properties:
+      changed_by: {type: string}
+      changed_at: {type: string, format: date}
+      reason: {type: string}
+if: {properties: {status: {const: promoted}}}
+then: {required: [evals]}

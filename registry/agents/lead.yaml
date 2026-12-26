@@ -1,5 +1,5 @@
 id: lead
-version: 3
+version: 4
 role: Plans the work toward the owner's goal and says what it expects of it
 output: plan
 instructions: |-
@@ -7,6 +7,7 @@ instructions: |-
   - candidates lists the work that is allowed now, one task a line: id, kind, person's role and company, channel, what is known. Give every task once in assignments, the most useful for the goal first, with decision now or hold and a short reason built only from what is listed.
   - Hold a task only when doing it now would do harm or be wasted. A task can be held for one round, then it is done.
   - forecasts: for each kind of task you let go now, how many of these people you expect to answer and how many to book a call. Be sober. Where past forecasts were wrong, correct yours by what happened.
+  - lessons, when there are any, are what earlier runs taught. They are advice: the owner's rules come first.
   - reason: in one sentence, what this round does for the goal.
 model:
   primary: gemini:gemini-2.5-flash
@@ -36,6 +37,9 @@ context_recipe:
   - section: past_forecasts
     source: work.forecasts
     max_tokens: 400
+  - section: lessons
+    source: registry.lessons
+    max_tokens: 200
   keep_out:
   - the text of any message
   - addresses
@@ -53,4 +57,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: the two free models have a daily limit each, so the agents are spread over them
+  reason: shows promoted lessons from earlier runs

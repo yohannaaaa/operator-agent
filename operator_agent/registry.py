@@ -15,7 +15,7 @@ from pathlib import Path
 import jsonschema
 import yaml
 
-from . import config
+from . import config, lessons
 from .db import Database
 from .log import now_iso
 from .rules import FLOOR
@@ -23,7 +23,7 @@ from .rules import FLOOR
 # kind -> where its entries live, relative to registry/
 KINDS = {"owner": "owner.yaml", "product": "products/*.yaml", "rule": "rules/*.yaml",
          "agent": "agents/*.yaml", "discovery": "discovery/*.yaml", "template": "templates/*.yaml",
-         "binding": "world/bindings/*.yaml", "event": "world/events/*.yaml"}
+         "binding": "world/bindings/*.yaml", "event": "world/events/*.yaml", "lesson": "lessons/*.yaml"}
 # A change to one of these makes an approval stale.
 APPROVED_AGAINST = ("owner", "product", "rule")
 
@@ -46,6 +46,7 @@ class Registry:
     template: dict[str, dict] = field(default_factory=dict)
     binding: dict[str, dict] = field(default_factory=dict)
     event: dict[str, dict] = field(default_factory=dict)
+    lesson: dict[str, dict] = field(default_factory=dict)
 
 
 def schema(kind: str, root: Path | None = None) -> dict:
@@ -59,8 +60,8 @@ def check(kind: str, entry, root: Path | None = None) -> list[str]:
 
 
 def references(reg: Registry) -> list[str]:
-    """Entries that point at something that is not there."""
-    errors = []
+    """Entries that point at something that is not there, and lessons that say what no lesson may say."""
+    errors = [f"lesson {x['id']}: {p}" for x in reg.lesson.values() for p in lessons.problems(x["text"])]
     for kind in ("product", "rule"):
         for entry in getattr(reg, kind).values():
             if entry["owner"] not in reg.owner:

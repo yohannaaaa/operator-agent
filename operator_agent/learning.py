@@ -12,13 +12,12 @@ import json
 import re
 
 from .db import Database
+from .lessons import ADDRESS, AMOUNT
 from .log import log, now_iso
 from .registry import RunRegistry
 from .render import RenderError, raw_text
 
 SHOWN, LENGTH = 2, 500
-ADDRESS = re.compile(r"\S+@\S+|https?://\S+|\+?\d[\d ()-]{7,}\d")
-AMOUNT = re.compile(r"(?:[$€£]|\b(?:USD|EUR|GBP)\s?)\d+(?:[.,]\d+)*k?|\b\d+(?:[.,]\d+)*k?\s?(?:[$€£]|(?:USD|EUR|GBP|dollars?|euros?|pounds?)\b)", re.I)
 
 
 def _plain(text: str) -> str:

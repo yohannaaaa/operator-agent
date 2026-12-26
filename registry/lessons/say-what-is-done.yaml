@@ -1,0 +1,16 @@
+id: say-what-is-done
+version: 1
+status: proposed
+for: [conversation]
+text: When a call or an order is already made, tell them so in one plain sentence and do not ask about it again.
+sources:
+- run: practice run 3
+  report: docs/reports/2026-12-25-practice-run-3.md
+  seen: the message named the call by an internal code
+- run: practice run 4
+  report: docs/reports/2026-12-26-practice-run-4.md
+  seen: the message asked for a call and then said that it was booked
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: first version, waits for the evals with the real models and for review

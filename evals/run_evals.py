@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -102,10 +103,15 @@ def main() -> None:
     a.add_argument("--calls", type=int, default=15)
     a.add_argument("--keep", action="store_true", help="write the results into evals/results")
     a.add_argument("--breaks", action="store_true")
+    a.add_argument("--lesson", default="", help="show this proposed lesson as if it were promoted; the results go to <version>+<lesson>")
     o = a.parse_args()
     if o.breaks:
         return breaks(o.keep)
     name, folder = version(o.version)
+    if o.lesson:
+        if not (folder / "registry" / "lessons" / f"{o.lesson}.yaml").exists():
+            raise SystemExit(f"no lesson {o.lesson}")
+        os.environ["OPERATOR_TRY_LESSON"], name = o.lesson, f"{name}+{o.lesson}"
     chosen = [(w, c) for w, c in cases() if not o.only or c["id"] in o.only.split(",")]
     jobs, results = [(w, c, n) for n in range(o.k) for w, c in chosen], []
 

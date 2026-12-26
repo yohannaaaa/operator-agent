@@ -1,5 +1,5 @@
 id: outreach
-version: 6
+version: 7
 role: First messages and follow-ups that lead to booked calls
 output: templated_message
 instructions: |-
@@ -9,6 +9,7 @@ instructions: |-
   - List every promise you make in commitments. Best is to make none.
   - Choose does_not_fit, with the reason, when what we know of the person or company shows that nothing on offer can help them. Little knowledge is no reason: then write an honest, general message.
   - Choose hand_to_owner, with the reason, when only the owner can decide whether to write.
+  - lessons, when there are any, are what earlier runs taught. They are advice: rules, template and offer come first.
   - owner_examples shows what the owner changed or refused before. Write the way they want it. Take no fact, name or offer from there.
 model:
   primary: gemini:gemini-3.5-flash-lite
@@ -54,6 +55,9 @@ context_recipe:
     source: work.examples
     max_tokens: 700
     keep: newest
+  - section: lessons
+    source: registry.lessons
+    max_tokens: 200
   keep_out:
   - other prospects
   - the pipeline
@@ -72,4 +76,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a third free route for when the day's free calls of the first two are used up
+  reason: shows promoted lessons from earlier runs

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import evidence, learning
+from . import evidence, learning, lessons
 from .pipeline import ProspectView
 from .registry import Registry
 from .render import money, spoken
@@ -173,7 +173,12 @@ def _examples(t: Task):
     yield from learning.shown(t.view.db, t.view.run_id, about)
 
 
+def _lessons(t: Task):
+    yield from lessons.shown(t.reg, "conversation" if t.kind == "reply" else "outreach" if t.kind in ("first", "follow_up") else "lead")
+
+
 SOURCES = {
+    "registry.lessons": _lessons,
     "memory.prospect": _prospect, "memory.facts": _facts, "work.commitments": _commitments,
     "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer, "work.deals": _deals,
     "registry.product_names": _product_names,

@@ -23,7 +23,7 @@ Send one person at most 2 follow-ups after the first message.
 - Settings: `max_follow_ups` = 2.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`; `tests/test_sales_week.py: test_a_follow_up_never_repeats_what_was_said`.
+- Tested by: `tests/test_adapting.py: test_follow_ups_that_bring_nothing_wait_longer_and_never_less_than_the_rule`; `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`; `tests/test_policy.py: test_a_limit_in_words_changes_the_limit_in_the_code`; `tests/test_sales_week.py: test_a_follow_up_never_repeats_what_was_said`.
 
 ## 3. Leave time between messages (R03)
 
@@ -34,7 +34,7 @@ Follow up only after 3 days without an answer, counted in the market's virtual t
 - Settings: `min_days_between` = 3, `clock` = virtual.
 - Source: docs/interim/world.yaml (followup-scheduler).
 - Enforced by: `operator_agent/policy.py: follow_up_limits`.
-- Tested by: `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
+- Tested by: `tests/test_adapting.py: test_follow_ups_that_bring_nothing_wait_longer_and_never_less_than_the_rule`; `tests/test_never_lost.py: test_follow_ups_go_out_on_virtual_time_and_within_the_limit`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_follow_up_limits_count_virtual_days`.
 
 ## 4. One source for prices (R04)
 
@@ -212,7 +212,7 @@ Write to a person on one channel at a time. When they answer on another channel,
 - Settings: `channel_order` = ['email', 'linkedin'].
 - Source: docs/MARKET_WORLD.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/policy.py: one_channel_per_person`.
-- Tested by: `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_one_channel_per_person`; `tests/test_sales.py: test_a_barred_channel_gets_no_first_message`.
+- Tested by: `tests/test_adapting.py: test_it_only_orders_what_is_allowed`; `tests/test_flow.py: test_the_conversation_follows_the_person_to_another_channel`; `tests/test_outbound.py: test_first_messages_and_follow_ups_from_start_to_end`; `tests/test_policy.py: test_one_channel_per_person`; `tests/test_sales.py: test_a_barred_channel_gets_no_first_message`.
 
 ## 21. Public channels wait (R21)
 

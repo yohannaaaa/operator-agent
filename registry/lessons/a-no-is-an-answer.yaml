@@ -1,0 +1,16 @@
+id: a-no-is-an-answer
+version: 1
+status: proposed
+for: [conversation]
+text: When we cannot do what they ask, say so first, in the words of their own question, and then name the nearest thing we do support.
+sources:
+- run: practice run 2
+  report: docs/reports/2026-12-25-step-3-practice-run-2.md
+  seen: a question we had to turn down was only handed to the owner and got no answer
+- run: practice run 4
+  report: docs/reports/2026-12-26-practice-run-4.md
+  seen: the no named something close to what was asked, not the thing itself
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: first version, waits for the evals with the real models and for review
