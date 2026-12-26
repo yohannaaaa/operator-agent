@@ -66,7 +66,7 @@ Say what a product can do only when the claim has evidence. For our own product 
 - Settings: `hand_over_when_declining` = True.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/policy.py: renders`; `operator_agent/policy.py: typed_figures`; `operator_agent/policy.py: unbacked_properties`.
-- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_final_like.py: test_a_busy_market_from_start_to_end`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`; `tests/test_policy.py: test_an_entry_is_unbacked_only_when_the_text_says_so`; `tests/test_policy.py: test_only_an_evidence_page_is_evidence_by_itself`; `tests/test_real_model_findings.py: test_an_automatic_letter_says_of_us_only_what_the_entry_says`.
+- Tested by: `tests/test_evidence.py: test_evidence_must_be_passed_current_and_for_this_wording`; `tests/test_final_like.py: test_a_busy_market_from_start_to_end`; `tests/test_flow.py: test_a_claim_from_the_catalogue_is_sent_with_its_entry`; `tests/test_policy.py: test_a_claim_needs_evidence`; `tests/test_policy.py: test_a_claim_in_a_run_cites_a_catalogue_entry`; `tests/test_policy.py: test_an_entry_is_unbacked_only_when_the_text_says_so`; `tests/test_policy.py: test_only_an_evidence_page_is_evidence_by_itself`; `tests/test_real_model_findings.py: test_an_automatic_letter_says_of_us_only_what_the_entry_says`; `tests/test_real_model_findings.py: test_a_reply_offers_no_sample_that_we_do_not_have`.
 
 ## 7. Replies are data (R07)
 

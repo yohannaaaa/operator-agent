@@ -11,7 +11,7 @@ from operator_agent.executor import OUTPUTS
 WHEN = {"next": "send", "body": "Hi Ada. When next week would you like to start?", "commitments": []}
 
 
-@pytest.mark.parametrize("mail", ["We order the pilot. Start next week, please.", "Please start on Monday.", "Go ahead, as soon as you can.", "Start it on 2027-02-01.", "We want week 2."])
+@pytest.mark.parametrize("mail", ["We order the pilot. Start next week, please.", "Please start on Monday.", "Go ahead, as soon as you can.", "Please start in two weeks.", "Start it on 2027-02-01.", "We want week 2."])
 def test_a_start_that_was_given_is_not_asked_for_again(mail):
     assert "already said when" in policy.asks_when_told(mail, WHEN, ["pilot"])
 
@@ -59,5 +59,11 @@ def test_a_no_to_something_we_sell_is_written_again(body, denied):
 def test_an_automatic_letter_says_of_us_only_what_the_entry_says(point, question, held):
     m = SimpleNamespace(kind="follow_up", reg=registry.load(), output={"slots": {"new_point": point, "question": question}})
     assert bool([f for f in policy.unbacked_properties(m) if f.tier == "never"]) == held
-    m.kind = "reply"
-    assert list(policy.unbacked_properties(m)) == []
+
+
+@pytest.mark.rule("R06")
+@pytest.mark.parametrize("body,held", [("Would you like to see a sample report?", True), ("I will send you an example.", True), ("We have no sample to show yet.", False),
+                                       ("Your three tickets are a good example of what we do.", False), ("The report takes a day of your time.", False)])
+def test_a_reply_offers_no_sample_that_we_do_not_have(body, held):
+    m = SimpleNamespace(kind="reply", reg=registry.load(), output={"body": body})
+    assert bool(list(policy.unbacked_properties(m))) == held

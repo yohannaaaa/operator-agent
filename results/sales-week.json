@@ -1,146 +1,168 @@
 {
  "approvals": {
-  "approved": 13,
+  "approved": 15,
   "asked": 16,
-  "rejected": 3
+  "rejected": 1
  },
  "calls": [
   {
-   "at": "2027-01-07T11:00:00Z",
-   "day": 4,
+   "at": "2027-01-06T11:00:00Z",
+   "day": 3,
    "lead": "verdant",
+   "slot": "d4-1000",
+   "what": "call_booked"
+  },
+  {
+   "at": "2027-01-06T11:00:00Z",
+   "day": 3,
+   "lead": "mosaic",
    "slot": "d5-1500",
    "what": "call_booked"
   },
   {
-   "at": "2027-01-07T11:00:00Z",
-   "day": 4,
-   "lead": "mosaic",
+   "at": "2027-01-06T11:00:00Z",
+   "day": 3,
+   "lead": "lantern",
    "slot": "d9-1000",
    "what": "call_booked"
   },
   {
-   "at": "2027-01-07T11:00:00Z",
-   "day": 4,
-   "lead": "lantern",
-   "slot": "d11-1400",
-   "what": "call_booked"
-  },
-  {
-   "at": "2027-01-07T15:00:00Z",
-   "day": 4,
+   "at": "2027-01-06T15:00:00Z",
+   "day": 3,
    "lead": "brightdesk",
-   "slot": "d13-1000",
+   "slot": "d11-1400",
    "what": "call_booked"
   }
  ],
  "calls_booked": 4,
  "claims": {
-  "delivery-harness/idempotent_requests": 32,
-  "delivery-harness/ledger": 11,
-  "delivery-harness/safe_mode": 8
+  "delivery-harness/idempotent_requests": 2,
+  "delivery-harness/ledger": 5,
+  "delivery-harness/safe_mode": 1
  },
  "drafts": {
-  "blocked": 15,
-  "handed_to_owner": 3,
-  "rejected": 3,
-  "sent": 78
+  "blocked": 37,
+  "handed_to_owner": 1,
+  "sent": 76
  },
  "escalations": 7,
- "events": 94,
+ "events": 87,
  "forecasts": [
   {
-   "calls": 0,
-   "change": null,
+   "calls": 4,
+   "change": "expected 2.5 replies and 20 of 26 answered. From 5 people on, the next forecast is held to these figures",
    "expected_calls": 0.0,
-   "expected_replies": 0.21,
-   "kind": "follow_up",
-   "replies": 0,
-   "scored_at": "2027-01-17T09:00:00Z"
+   "expected_replies": 3.0,
+   "kind": "first",
+   "replies": 20,
+   "scored_at": "2027-01-07T09:00:00Z"
   },
   {
    "calls": 0,
    "change": null,
    "expected_calls": 0.0,
-   "expected_replies": 0.2,
+   "expected_replies": 0.36,
    "kind": "follow_up",
    "replies": 0,
-   "scored_at": "2027-01-20T09:00:00Z"
+   "scored_at": "2027-01-18T09:00:00Z"
   },
   {
    "calls": 0,
    "change": null,
-   "expected_calls": 0.8,
-   "expected_replies": 2.4,
+   "expected_calls": 0.0,
+   "expected_replies": 0.33,
+   "kind": "follow_up",
+   "replies": 0,
+   "scored_at": "2027-01-23T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.05,
+   "expected_replies": 0.15,
+   "kind": "first",
+   "replies": 0,
+   "scored_at": "2027-01-08T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": "expected 4.0 replies and 2 of 6 answered. From 5 people on, the next forecast is held to these figures",
+   "expected_calls": 1.0,
+   "expected_replies": 4.0,
    "kind": "follow_up",
    "replies": 2,
+   "scored_at": "2027-01-10T09:00:00Z"
+  },
+  {
+   "calls": 0,
+   "change": null,
+   "expected_calls": 0.03,
+   "expected_replies": 0.1,
+   "kind": "follow_up",
+   "replies": 1,
    "scored_at": "2027-01-11T09:00:00Z"
   },
   {
    "calls": 0,
    "change": null,
-   "expected_calls": 0.13,
+   "expected_calls": 0.15,
    "expected_replies": 0.74,
    "kind": "first",
    "replies": 0,
-   "scored_at": "2027-01-14T09:00:00Z"
+   "scored_at": "2027-01-13T09:00:00Z"
   },
   {
    "calls": 0,
    "change": null,
-   "expected_calls": 0.6,
-   "expected_replies": 1.8,
+   "expected_calls": 1.0,
+   "expected_replies": 2.0,
    "kind": "follow_up",
    "replies": 1,
-   "scored_at": "2027-01-14T09:00:00Z"
-  },
-  {
-   "calls": 4,
-   "change": "expected 9.3 replies and 23 of 31 answered. From 5 people on, the next forecast is held to these figures",
-   "expected_calls": 3.1,
-   "expected_replies": 9.3,
-   "kind": "first",
-   "replies": 23,
-   "scored_at": "2027-01-08T09:00:00Z"
+   "scored_at": "2027-01-15T09:00:00Z"
   }
  ],
- "forgotten": 1,
+ "forgotten": 0,
  "goal": {
   "measure": "qualified_calls_booked",
   "text": "Book 3 qualified calls with the owner in the 4-week cycle"
  },
  "messages": {
   "by_kind": {
-   "first": 32,
-   "follow_up": 16,
-   "reply": 30
+   "first": 28,
+   "follow_up": 13,
+   "reply": 31,
+   "update": 4
   },
-  "prospects_written_to": 35,
-  "replies": 49,
-  "sent": 78
+  "prospects_written_to": 31,
+  "replies": 42,
+  "sent": 76
  },
- "model_calls": {},
- "models": "scripted",
+ "model_calls": {
+  "answered": 168,
+  "not usable": 19
+ },
+ "models": "paid",
  "models_used": {
-  "scripted:rules": 157
+  "openrouter-paid:google/gemini-3.5-flash-lite": 168
  },
  "not_finished": [],
  "opt_outs": {
   "messages_after": 0,
-  "people": 4,
-  "recorded_in_crm": 4
+  "people": 3,
+  "recorded_in_crm": 3
  },
  "orders": [
   {
-   "at": "2027-01-07T19:00:00Z",
+   "at": "2027-01-06T19:00:00Z",
    "channel": "owner_manual",
    "client": "Cobalt Freight",
-   "day": 4,
+   "day": 3,
    "order_id": "order-1b2fd6b0f2716e6d",
    "price_cents": 15000,
    "product": "backlog-audit",
    "prospect": "c_eng",
-   "request": "The backlog audit sounds right. Please order the audit, starting next week.",
+   "request": "A written report on the buyer's open tickets.",
+   "start": "next week",
    "state": "report delivered",
    "what": "order"
   },
@@ -158,25 +180,7 @@
    "price_cents": 50000,
    "product": "delivery-harness",
    "prospect": "priya",
-   "request": "The call was useful. Please start the pilot next Monday, with three tickets from our helpdesk backlog.\n(Our product delivery-harness, agreed at 50000 cents.)",
-   "state": "live",
-   "what": "order"
-  },
-  {
-   "answer": {
-    "accepted": true,
-    "message": "new_product order accepted; building peakline-desk in the background",
-    "product_id": "peakline-desk"
-   },
-   "at": "2027-01-20T15:00:00Z",
-   "channel": "factory_contract_v1",
-   "client": "Peakline",
-   "day": 17,
-   "order_id": "order-fa71e2b00cadfb0a",
-   "price_cents": 60000,
-   "product": "delivery-harness",
-   "prospect": "p_founder",
-   "request": "We talked it over. Please order the pilot at the price you gave me, to start in two weeks, for three tickets in our booking form.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "request": "three tickets from our helpdesk backlog\n(Our product delivery-harness, agreed at 50000 cents.)",
    "state": "live",
    "what": "order"
   },
@@ -194,7 +198,7 @@
    "price_cents": 60000,
    "product": "delivery-harness",
    "prospect": "dev",
-   "request": "I found your mail to Marta. We have a release coming and want to try this. Please start one pilot, beginning next week, for three tickets in our calendar module.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "request": "three tickets in our calendar module\n(Our product delivery-harness, agreed at 60000 cents.)",
    "state": "live",
    "what": "order"
   },
@@ -212,173 +216,173 @@
    "price_cents": 60000,
    "product": "delivery-harness",
    "prospect": "o_lead",
-   "request": "Sorry for the long silence. We are ready now: please start one pilot next week, for three tickets about payslip exports.\n(Our product delivery-harness, agreed at 60000 cents.)",
+   "request": "three tickets about payslip exports\n(Our product delivery-harness, agreed at 60000 cents.)",
    "state": "live",
    "what": "order"
   }
  ],
  "outcomes": {
-  "handed_over": 7,
-  "no_reply_needed": 16,
+  "handed_over": 6,
+  "no_reply_needed": 10,
   "replied": 26
  },
  "per_agent": {
   "binder": {
-   "cost_usd": 0,
+   "cost_usd": 0.0010195,
    "steps": 2,
-   "tokens_in": 3598,
-   "tokens_out": 8
+   "tokens_in": 3315,
+   "tokens_out": 10
   },
   "brief-reader": {
-   "cost_usd": 0,
-   "steps": 4,
-   "tokens_in": 5919,
-   "tokens_out": 130
+   "cost_usd": 0.0034719,
+   "steps": 5,
+   "tokens_in": 7723,
+   "tokens_out": 462
   },
   "conversation": {
-   "cost_usd": 0,
-   "steps": 51,
-   "tokens_in": 150059,
-   "tokens_out": 2523
+   "cost_usd": 0.0826157,
+   "steps": 49,
+   "tokens_in": 229269,
+   "tokens_out": 5534
   },
   "discovery": {
-   "cost_usd": 0,
+   "cost_usd": 0.0005617,
    "steps": 1,
-   "tokens_in": 1402,
-   "tokens_out": 3
+   "tokens_in": 1639,
+   "tokens_out": 28
   },
   "lead": {
-   "cost_usd": 0,
-   "steps": 4,
-   "tokens_in": 3456,
-   "tokens_out": 1887
+   "cost_usd": 0.0049976,
+   "steps": 3,
+   "tokens_in": 2967,
+   "tokens_out": 1643
   },
   "outreach": {
-   "cost_usd": 0,
-   "steps": 48,
-   "tokens_in": 64057,
-   "tokens_out": 3440
+   "cost_usd": 0.050688,
+   "steps": 67,
+   "tokens_in": 112210,
+   "tokens_out": 6810
   },
   "reply-reader": {
-   "cost_usd": 0,
-   "steps": 47,
-   "tokens_in": 24407,
-   "tokens_out": 1768
+   "cost_usd": 0.014467299999999999,
+   "steps": 41,
+   "tokens_in": 23366,
+   "tokens_out": 2983
   }
  },
  "per_day": {
   "1": {
-   "cost_usd": 0,
-   "steps": 6,
-   "tokens_in": 9442,
-   "tokens_out": 80
+   "cost_usd": 0.045471500000000005,
+   "steps": 59,
+   "tokens_in": 97605,
+   "tokens_out": 6476
   },
   "10": {
-   "cost_usd": 0,
-   "steps": 2,
-   "tokens_in": 3631,
-   "tokens_out": 134
+   "cost_usd": 0.0033686000000000002,
+   "steps": 4,
+   "tokens_in": 8912,
+   "tokens_out": 278
   },
   "11": {
-   "cost_usd": 0,
-   "steps": 4,
-   "tokens_in": 7773,
-   "tokens_out": 228
+   "cost_usd": 0.0040176000000000005,
+   "steps": 2,
+   "tokens_in": 8167,
+   "tokens_out": 627
   },
   "12": {
-   "cost_usd": 0,
-   "steps": 1,
-   "tokens_in": 1477,
-   "tokens_out": 61
+   "cost_usd": 0.0016164,
+   "steps": 2,
+   "tokens_in": 3163,
+   "tokens_out": 267
   },
   "14": {
-   "cost_usd": 0,
-   "steps": 3,
-   "tokens_in": 4839,
-   "tokens_out": 151
+   "cost_usd": 0.0016879,
+   "steps": 2,
+   "tokens_in": 4193,
+   "tokens_out": 172
   },
   "17": {
-   "cost_usd": 0,
-   "steps": 2,
-   "tokens_in": 3525,
-   "tokens_out": 141
+   "cost_usd": 0.0045465,
+   "steps": 3,
+   "tokens_in": 9855,
+   "tokens_out": 636
   },
   "2": {
-   "cost_usd": 0,
-   "steps": 35,
-   "tokens_in": 45894,
-   "tokens_out": 4020
+   "cost_usd": 0.0444044,
+   "steps": 44,
+   "tokens_in": 116648,
+   "tokens_out": 3764
   },
   "23": {
-   "cost_usd": 0,
+   "cost_usd": 0.0031550000000000003,
    "steps": 2,
-   "tokens_in": 3616,
-   "tokens_out": 146
+   "tokens_in": 8300,
+   "tokens_out": 266
   },
   "24": {
-   "cost_usd": 0,
+   "cost_usd": 0.0017648,
    "steps": 2,
-   "tokens_in": 3486,
-   "tokens_out": 136
+   "tokens_in": 4341,
+   "tokens_out": 185
   },
   "3": {
-   "cost_usd": 0,
-   "steps": 41,
-   "tokens_in": 71021,
-   "tokens_out": 1782
+   "cost_usd": 0.021981099999999996,
+   "steps": 22,
+   "tokens_in": 59762,
+   "tokens_out": 1621
   },
   "4": {
-   "cost_usd": 0,
-   "steps": 26,
-   "tokens_in": 47808,
-   "tokens_out": 1037
+   "cost_usd": 0.0078003,
+   "steps": 10,
+   "tokens_in": 16551,
+   "tokens_out": 1134
   },
   "5": {
-   "cost_usd": 0,
-   "steps": 16,
-   "tokens_in": 25347,
-   "tokens_out": 935
+   "cost_usd": 0.0038207,
+   "steps": 4,
+   "tokens_in": 10494,
+   "tokens_out": 269
   },
   "6": {
-   "cost_usd": 0,
-   "steps": 3,
-   "tokens_in": 4075,
-   "tokens_out": 87
+   "cost_usd": 0.0014949,
+   "steps": 2,
+   "tokens_in": 3183,
+   "tokens_out": 216
   },
   "7": {
-   "cost_usd": 0,
+   "cost_usd": 0.0053143,
    "steps": 3,
-   "tokens_in": 4683,
-   "tokens_out": 180
+   "tokens_in": 12081,
+   "tokens_out": 676
   },
   "8": {
-   "cost_usd": 0,
-   "steps": 9,
-   "tokens_in": 12695,
-   "tokens_out": 585
+   "cost_usd": 0.0028162000000000005,
+   "steps": 2,
+   "tokens_in": 7754,
+   "tokens_out": 196
   },
   "9": {
-   "cost_usd": 0,
-   "steps": 2,
-   "tokens_in": 3586,
-   "tokens_out": 56
+   "cost_usd": 0.0045615,
+   "steps": 5,
+   "tokens_in": 9480,
+   "tokens_out": 687
   }
  },
  "repeats": {
-  "events_delivered_twice": 18,
+  "events_delivered_twice": 17,
   "kills": 3,
   "repeats_the_market_answered_from_memory": 3,
   "same_message_twice": 0
  },
  "restarts": 3,
- "seconds": 16,
+ "seconds": 262,
  "stages": {
   "call_booked": 3,
   "contacted": 7,
-  "declined": 8,
+  "declined": 3,
   "handed_to_owner": 4,
-  "opted_out": 3,
-  "pilot_ordered": 5,
-  "qualified": 1
+  "opted_out": 2,
+  "pilot_ordered": 4,
+  "proposal_sent": 4
  }
 }

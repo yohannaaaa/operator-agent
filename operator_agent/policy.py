@@ -346,7 +346,7 @@ def needless_hand_over(output: dict, asked_for: list[str], covered: list[tuple[d
 
 
 _START_GIVEN = re.compile(r"\b(?:(?:next|this|coming) (?:week|month|mon|tues|wednes|thurs|fri)(?:day)?|(?:mon|tues|wednes|thurs|fri)day|tomorrow|today|week[-_ ]?\d+|right away|at once|immediately|"
-                          r"as soon as (?:you can|possible)|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|"
+                          r"as soon as (?:you can|possible)|in (?:a|an|one|two|three|four|\d+) (?:day|week|month)s?|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?(?: of)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|"
                           r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\b", re.I)
 
 
@@ -467,17 +467,19 @@ _SHOWN = re.compile(r"\b(?:sample|example|demo|demonstration|case stud(?:y|ies)|
 
 @enforces("R06")
 def unbacked_properties(m: Message):
-    """An automatic letter may say of us and of a product only what its entry says. 'It takes under an hour of your time' is a claim too, though it has no
+    """No letter offers a sample or a demo that the entry does not name. An automatic letter may say of us and of a product only what its entry says. 'It takes under an hour of your time' is a claim too, though it has no
     figure in it. By the words: more than one telling word that stands nowhere in the entries is one too many. It can miss a claim made of our own words."""
-    if m.kind not in AUTOMATIC:
-        return
     ours = [p for p in m.reg.product.values() if p["status"] == "live"]
     entry = " ".join(str(x) for p in ours for x in (p["name"], p["delivers"], p["for_whom"], *p["limits"], *p.get("fit_signs", []), *(c["text"] for c in p["claims"]), *(f"{x['unit']} {x['terms']}" for x in p["prices"].values())))
     known, things = _key_words(entry) | _COMMON, {w for p in ours for w in _key_words(f"{p['name']} {p['delivers']}")} - _COMMON
-    for slot in (m.output.get("slots") or {}).values():
+    texts = (m.output.get("slots") or {}).values() if m.kind in AUTOMATIC else [m.output.get("body") or ""]
+    for slot in texts:
         for s in sentences(re.sub(r"\{\{.*?\}\}", "", str(slot))):
-            if (shown := _SHOWN.search(s)) and not _SHOWN.search(entry):
+            offers = m.kind in AUTOMATIC or re.search(r"\b(?:would you like|shall|can|could|want|happy to|glad to|will|let me)\b", s, re.I)
+            if (shown := _SHOWN.search(s)) and offers and not re.search(r"\b(?:no|not|cannot|don['’]t|can['’]t)\b", s, re.I) and not _SHOWN.search(entry):
                 yield Finding("R06", "never", f"it offers to show something that the offer does not have: {shown[0]}")
+            if m.kind not in AUTOMATIC:
+                continue  # a reply answers in their words; of its text only this much is known to be wrong
             if s.endswith("?") or re.match(r"(?:I|You (?:are|lead|run|manage|have|build)|Your)\b", s) or not re.search(r"\b(?:we|our|it)\b", s, re.I) and not things & _key_words(s):
                 continue
             new = {w for w in _key_words(s) - known if w + "e" not in known and w.removesuffix("ed") not in known and w.removesuffix("ing") not in known}

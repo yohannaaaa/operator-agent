@@ -23,4 +23,10 @@ With fixed answers version `b83f05c` passes every case; with the real model it d
 ## The sales week
 
 The first try of the paid week was broken off by us on its seventh day, before anybody had answered. Two faults of our runner: the days of the simulated market went by while the owner was still being asked the first questions, and one message that could not be written held the runner up for ten minutes.
-Both are mended (`market/agent.py`). The week was then played once from its start, and that one is submitted, whatever it shows. The calls of the broken one are in the ledger.
+Both are mended (`market/agent.py`).
+
+The first whole week (`0fdd70f`, `results/week-before/`) went to its end, and its letters held a fault that no eval had shown: follow-ups made up properties of the backlog audit ("takes under an hour of your time", "no setup from your team") and offered to show
+a sample of a report that does not exist. The template asks for a new point, the entry has none left, and our checks looked for figures and prices only. Now an automatic letter may say of us only what the entry says, by its words (`policy.unbacked_properties`): of the letters
+of that week it stops the made-up ones and lets every first message pass.
+
+The week was then played once more from its start on `afa7623`, for that reason and not for its result, and that one is submitted. In it one reply still offers a sample report that we do not have; replies are now looked at for that as well, and the week was not played a third time. Both stand side by side in RESULTS.md. The calls of all three are in the ledger.

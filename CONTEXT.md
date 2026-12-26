@@ -22,9 +22,9 @@ Proposes which of a market's tools carries out each of our intents. Model: `gemi
 
 | Part | Source | Budget | Seen, largest / middle | When too long |
 |---|---|---|---|---|
-| our intents | `task.text` | 1800 | 69 / 61.5 | keeps the start |
+| our intents | `task.text` | 1800 | 67 / 59 | keeps the start |
 | their tools | `world.tools` | 4000 | 553 / 553 | keeps the start |
-| real answers | `world.samples` | 5000 | 307 / 307 | keeps the start |
+| real answers | `world.samples` | 5000 | not in this week | keeps the start |
 
 ### brief-reader
 
@@ -34,7 +34,7 @@ Turns the brief or an owner change into registry changes. Model: `gemini:gemini-
 |---|---|---|---|---|
 | feedback | `task.feedback` | 300 | not in this week | keeps the start |
 | known products | `registry.product_names` | 300 | 28 / 28 | keeps the start |
-| text | `task.text` | 9000 | 80 / 31.5 | keeps the start |
+| text | `task.text` | 9000 | 80 / 26 | keeps the start |
 
 ### conversation
 
@@ -42,17 +42,17 @@ Answers replies truthfully and moves the right ones to a call or a pilot. Model:
 
 | Part | Source | Budget | Seen, largest / middle | When too long |
 |---|---|---|---|---|
-| feedback | `task.feedback` | 300 | 76 / 55.5 | keeps the start |
+| feedback | `task.feedback` | 300 | 73 / 47 | keeps the start |
 | voice | `registry.owner_voice` | 200 | 39 / 39 | keeps the start |
-| person | `memory.prospect` | 300 | 35 / 32 | keeps the start |
-| facts | `memory.facts` | 1200 | 45 / 24 | keeps the newest |
+| person | `memory.prospect` | 300 | 51 / 48 | keeps the start |
+| facts | `memory.facts` | 1200 | 96 / 29 | keeps the newest |
 | commitments | `work.commitments` | 1000 | 51 / 17 | never cut |
-| rules | `registry.rules` | 1300 | 679 / 679 | keeps the start |
+| rules | `registry.rules` | 1300 | 831 / 828 | keeps the start |
 | offer | `registry.offer` | 1300 | 561 / 561 | keeps the start |
-| calls and orders | `work.deals` | 500 | 91 / 84 | keeps the start |
-| reply fields | `work.reply_fields` | 500 | 58 / 39 | keeps the start |
-| messages | `work.messages` | 4500 | 255 / 126 | keeps the newest |
-| owner examples | `work.examples` | 700 | 106 / 106 | keeps the newest |
+| calls and orders | `work.deals` | 500 | 91 / 91 | keeps the start |
+| reply fields | `work.reply_fields` | 500 | 61 / 51 | keeps the start |
+| messages | `work.messages` | 4500 | 238 / 108 | keeps the newest |
+| owner examples | `work.examples` | 700 | 51 / 51 | keeps the newest |
 | lessons | `registry.lessons` | 200 | not in this week | keeps the start |
 
 ### discovery
@@ -62,11 +62,11 @@ Finds out from the owner's people the rules that nobody wrote down. Model: `gemi
 | Part | Source | Budget | Seen, largest / middle | When too long |
 |---|---|---|---|---|
 | goal | `registry.goal` | 300 | 26 / 26 | keeps the start |
-| rules we know | `registry.rules_with_source` | 1900 | 908 / 908 | keeps the start |
+| rules we know | `registry.rules_with_source` | 1900 | 1052 / 1052 | keeps the start |
 | not stated in the offer | `registry.offer_gaps` | 200 | not in this week | keeps the start |
 | settings of the tools | `world.settings` | 400 | not in this week | keeps the start |
-| matters to cover | `registry.discovery` | 400 | 87 / 87 | keeps the start |
-| asked and answered | `work.team_talk` | 1200 | 65 / 65 | keeps the newest |
+| matters to cover | `registry.discovery` | 400 | 100 / 100 | keeps the start |
+| asked and answered | `work.team_talk` | 1200 | 66 / 66 | keeps the newest |
 
 ### lead
 
@@ -76,9 +76,9 @@ Plans the work toward the owner's goal and says what it expects of it. Model: `g
 |---|---|---|---|---|
 | goal | `registry.goal` | 200 | 26 / 26 | keeps the start |
 | where we are | `work.goal_state` | 100 | 8 / 8 | keeps the start |
-| pipeline counts | `work.pipeline_counts` | 200 | 50 / 37.5 | keeps the start |
-| candidates | `work.candidates` | 1400 | 549 / 355 | keeps the start |
-| past forecasts | `work.forecasts` | 400 | 64 / 55 | keeps the start |
+| pipeline counts | `work.pipeline_counts` | 200 | 51 / 51 | keeps the start |
+| candidates | `work.candidates` | 1400 | 549 / 121 | keeps the start |
+| past forecasts | `work.forecasts` | 400 | 143 / 98.5 | keeps the start |
 | lessons | `registry.lessons` | 200 | not in this week | keeps the start |
 
 ### outreach
@@ -87,12 +87,12 @@ First messages and follow-ups that lead to booked calls. Model: `gemini:gemini-3
 
 | Part | Source | Budget | Seen, largest / middle | When too long |
 |---|---|---|---|---|
-| feedback | `task.feedback` | 300 | not in this week | keeps the start |
+| feedback | `task.feedback` | 300 | 54 / 51 | keeps the start |
 | voice | `registry.owner_voice` | 200 | 39 / 39 | keeps the start |
-| person | `memory.prospect` | 300 | 36 / 30 | keeps the start |
+| person | `memory.prospect` | 300 | 52 / 46 | keeps the start |
 | facts | `memory.facts` | 1200 | not in this week | keeps the newest |
-| commitments | `work.commitments` | 1000 | 34 / 17 | never cut |
-| messages | `work.messages` | 1000 | 134 / 77 | keeps the newest |
+| commitments | `work.commitments` | 1000 | 51 / 17 | never cut |
+| messages | `work.messages` | 1000 | 117 / 70 | keeps the newest |
 | offer | `registry.offer` | 1300 | 561 / 561 | keeps the start |
 | templates | `registry.templates` | 500 | 121 / 121 | keeps the start |
 | owner examples | `work.examples` | 700 | not in this week | keeps the newest |
@@ -104,7 +104,7 @@ Turns one incoming message into typed fields. Model: `gemini:gemini-3.5-flash-li
 
 | Part | Source | Budget | Seen, largest / middle | When too long |
 |---|---|---|---|---|
-| message | `task.text` | 10000 | 72 / 24 | keeps the start |
+| message | `task.text` | 10000 | 72 / 23 | keeps the start |
 
 <!-- end of the generated part -->
 
