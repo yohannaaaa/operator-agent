@@ -3,6 +3,8 @@ the world is tests/recorded/, which checks every call against the world's own sc
 
   .venv/bin/python scripts/rehearse.py [yes|no] 2>&1 | tee data/logs/rehearse.txt     (needs GEMINI_API_KEY in .env)
 
+  .venv/bin/python scripts/rehearse.py final 2>&1 | tee data/logs/rehearse-final.txt     the busy market of tests/final_like.py: 18 people, about 100 calls
+
 yes / no: what the owner answers to approvals (default no, with the note the practice owner really wrote)."""
 
 from __future__ import annotations
@@ -36,7 +38,41 @@ SHOWN = ("world_channel_send", "calendar_book_call", "crm_create_quote", "crm_su
          "crm_record_opt_out", "teamchat_request_approval", "teamchat_post")
 
 
+def final() -> None:
+    """The busy market once, with the real models. Ends with what is wrong, if anything, by the same checks as the scripted test."""
+    from final_like import FinalLike, faults, play
+    from operator_agent import budget
+    db, world, t0 = Database(Path(FOLDER) / "r.db"), FinalLike(), time.monotonic()
+    before = budget.left()
+    router = Router(db, WorldGateway(db, world), Models(), inline_s=45)
+    router.start()
+    took = []
+
+    def say(*what):
+        took.append(what)
+        print(f"[{time.monotonic() - t0:5.0f} s]", *what, flush=True)
+    play(FrontDoor(db, stop_drain_s=2, router=router), world, say)
+    print("\nsent:")
+    for at, tool, a in world.log:
+        if tool == "world_channel_send":
+            print("  ", at[:10], a["to"], a["channel_id"], json.dumps(a["payload"], ensure_ascii=False))
+    print("\nasked the owner:")
+    for x in world.approvals.values():
+        print("  ", x["status"], x["text"][:500])
+    print("\norders:", [(o["lead_id"], o["price_cents"], o["start_week"]) for o in world.orders.values()])
+    print("questions:", [a["question"] for a in world.made("ask_person")])
+    print("rules learned:", [(r[0], r[1], json.loads(r[2])["text"]) for r in db.query("SELECT entry_id, source, body_json FROM registry_versions WHERE kind='rule' AND source!='repo'")])
+    print("outcomes:", [tuple(r) for r in db.query("SELECT prospect_id, outcome, reason FROM outcomes")])
+    print("changes of plan:", [tuple(r) for r in db.query("SELECT what, before, after, because FROM adaptations")])
+    print("steps:", [tuple(r) for r in db.query("SELECT agent, action, model, COUNT(*) FROM traces WHERE model IS NOT NULL OR action='model_failed' GROUP BY 1, 2, 3")])
+    print("calls:", {r: v["for_tests"] - budget.left()[r]["for_tests"] for r, v in before.items()}, f"in {time.monotonic() - t0:.0f} s")
+    print("wrong:", json.dumps(faults(world, db), indent=1, ensure_ascii=False))
+    router.close()
+
+
 def main() -> None:
+    if "final" in sys.argv[1:]:
+        return final()
     yes = "yes" in sys.argv[1:]
     db, world = Database(Path(FOLDER) / "r.db"), Recorded()
     router = Router(db, WorldGateway(db, world), Models(), inline_s=45)
