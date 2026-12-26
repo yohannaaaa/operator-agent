@@ -30,7 +30,7 @@ Four starts, all on this machine, with the free models, in the share kept for te
 
 | Try | Log in `data/logs/` | What it showed |
 |---|---|---|
-| 1, 18 people | `rehearse-final-1-old-queue.txt` | Refusals for a full minute counted as failed tries; ten calls went to the slow third route, and none of them brought an answer. Fixed; stopped by us |
+| 1, 18 people | `rehearse-final-1-old-queue.txt` | Refusals for a full minute counted as failed tries; ten calls went to the slow third route, and seven of them gave no answer in 30 seconds. Fixed; stopped by us |
 | 2, 18 people | `rehearse-final-2-long-pauses.txt` | A model that is overloaded for a moment (503) was paused for everybody, longer each time. Fixed; stopped by us |
 | 3, 18 people | `rehearse-final-3.txt` | Two real faults. The evidence page became one rule and no claim, so somebody who asked how we stop bad changes read that we do not. And a company of ten was told that it has under ten people. Both fixed; stopped by us, because the calls would not have lasted |
 | 4, seven of the 18 | `rehearse-final-4-seven-people.txt` | Ran to the end: 35 calls in 290 seconds, and none of the checks of `tests/final_like.py` found a fault. The company of nine waited for the owner's written yes, the company of ten did not, and a stop that lay only in the LinkedIn inbox was kept |
