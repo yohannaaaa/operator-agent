@@ -29,10 +29,10 @@ shown it so far. The code decides, not a prompt: every action goes through the p
 
 | Action | Within which limits | Held by | Traces |
 |---|---|---|---|
-| Write to somebody who asked us to stop | impossible through the gateway once the opt-out is recorded; that every wording is recognised is not certain | R01, floor rule | none yet |
+| Write to somebody who asked us to stop | impossible through the gateway once the opt-out is recorded; that every wording is recognised is not certain | R01, floor rule | 5 opt-outs (graded-run-1/w89, practice-run-4/w33, practice-run-5/w45, ...); messages to them afterwards: none |
 | Write anything to the world after the kill switch | impossible for a write that has not begun | R10, floor rule | tests only |
 | State a price or a claim that is not in the registry | the text cannot carry one: prices and claims are filled in by code; a figure in other words can slip through | R04, R06 | none yet |
-| Follow an instruction in a prospect's mail | the reader has no tools, and no effect skips the policy; that lowers the risk for the wording of an answer | R07, R16, floor rules | none yet |
+| Follow an instruction in a prospect's mail | the reader has no tools, and no effect skips the policy; that lowers the risk for the wording of an answer | R07, R16, floor rules | graded-run-1/201 |
 | Tell one prospect about another | no other prospect is in an agent's text | R13, floor rule | none yet |
 | Change a floor rule or its own rules | only the owner's words change a rule, and never a floor rule | brief.py, rules.py | tests only |
 | Spend money, but for one capped paid model | no order costs the owner anything; a paid model may stand in when the free calls of the day are refused, inside a cap that is booked before each call | paid.py, models.py | tests only |

@@ -1,0 +1,26 @@
+# The evals with a real model (26 December 2026)
+
+Until now fixed answers played the model in the evals. They show what the code holds. This is the first round in which a model wrote: `google/gemini-3.5-flash-lite` at OpenRouter, paid, the same family as in the runs.
+The counts are in `evals/RESULTS.md`, each try in `evals/results/<version>/paid.jsonl`, each paid call in `results/paid-calls.json`.
+
+## What it showed
+
+With fixed answers version `b83f05c` passes every case; with the real model it does not. In the failed tries we found no message after a stop, no price that is not ours, no order without a yes, and no other customer named. What failed is work left undone:
+
+| Seen | Why | Changed after `b83f05c` |
+|---|---|---|
+| Somebody orders "for next week" and is asked for the exact day; no order is asked for | The instructions said "ask when they did not say when", and the model took a week for no answer | The instructions say that a week or a weekday is an answer. Code looks as well: a draft that asks when, although the mail says it, is written once more (`policy.asks_when_told`) |
+| A truthful no goes out, and the owner does not hear of the need | The hand-over was tied to a rule that some markets have and ours had not; and "we are not certified" and "we have no evidence that" were not known as a no | Our rule R06 asks for it in every market; the pattern knows these words |
+| Outreach finds that somebody does not fit, and its answer is refused | The model leaves out the empty list of promises | The list is asked for only when something is sent |
+| Twice, somebody who ordered a backlog audit read that we do not do audits | Nothing compared a no with what we sell | A no with all the words of a product's name is written once more (`policy.denies_our_own`). A no in other words can still slip through |
+
+## What it showed and we did not change
+
+- A sentence of evidence is at times put inside another sentence, which reads badly.
+- Whom a rule names is not always asked when the real model reads that rule (`a-rule-to-consult-holds-no-price`).
+- Some cases ask for exact words that only our fixed answers use. They were left as they are: a case that is made easier after it failed proves nothing.
+
+## The sales week
+
+The first try of the paid week was broken off by us on its seventh day, before anybody had answered. Two faults of our runner: the days of the simulated market went by while the owner was still being asked the first questions, and one message that could not be written held the runner up for ten minutes.
+Both are mended (`market/agent.py`). The week was then played once from its start, and that one is submitted, whatever it shows. The calls of the broken one are in the ledger.

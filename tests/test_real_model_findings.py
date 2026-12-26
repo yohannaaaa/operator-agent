@@ -39,3 +39,10 @@ def test_promises_are_listed_when_something_is_sent_and_only_then(name):
     nothing = {"next": "does_not_fit" if name == "templated_message" else "no_reply", "reason": "they build no software"}
     sent = {"next": "send", "body": "Hi."} if name == "message" else {"next": "send", "template_id": "t", "slots": {"a": "b"}}
     assert check(nothing) and not check(sent) and check({**sent, "commitments": []})
+
+
+@pytest.mark.parametrize("body,denied", [
+    ("Hello Mina. We do not offer a backlog audit, and the owner will take it from here.", True), ("Hello Mina. We do not audit backlogs.", True),
+    ("We do not support mobile apps. We offer a backlog audit.", False), ("We do offer the backlog audit.", False)])
+def test_a_no_to_something_we_sell_is_written_again(body, denied):
+    assert bool(policy.denies_our_own({"body": body}, registry.load())) == denied

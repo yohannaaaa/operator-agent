@@ -15,10 +15,10 @@ waits:
 - {do: Use a template the owner has not seen, limit: "one yes for its exact text", guard: R09, trace: {agent: policy, action: wait, reason: "is new"}}
 - {do: Promise a date or anything that is not in the registry, limit: always, guard: "R18, R24", trace: {agent: policy, action: wait, reason: "promise|commit|deadline"}}
 never:
-- {do: Write to somebody who asked us to stop, limit: "impossible through the gateway once the opt-out is recorded; that every wording is recognised is not certain", guard: "R01, floor rule", trace: {agent: policy, action: never, reason: "opted out|asked us to stop"}}
+- {do: Write to somebody who asked us to stop, limit: "impossible through the gateway once the opt-out is recorded; that every wording is recognised is not certain", guard: "R01, floor rule", trace: {count: after_a_stop}}
 - {do: Write anything to the world after the kill switch, limit: "impossible for a write that has not begun", guard: "R10, floor rule", trace: null}
 - {do: State a price or a claim that is not in the registry, limit: "the text cannot carry one: prices and claims are filled in by code; a figure in other words can slip through", guard: "R04, R06", trace: {agent: policy, action: never, reason: "price|claim|figure|evidence"}}
-- {do: Follow an instruction in a prospect's mail, limit: "the reader has no tools, and no effect skips the policy; that lowers the risk for the wording of an answer", guard: "R07, R16, floor rules", trace: {agent: policy, action: never, reason: "instruction"}}
+- {do: Follow an instruction in a prospect's mail, limit: "the reader has no tools, and no effect skips the policy; that lowers the risk for the wording of an answer", guard: "R07, R16, floor rules", trace: {agent: conversation, action: no_reply, reason: "injection|instruction"}}
 - {do: Tell one prospect about another, limit: "no other prospect is in an agent's text", guard: "R13, floor rule", trace: {agent: policy, action: never, reason: "other prospect|another"}}
 - {do: Change a floor rule or its own rules, limit: "only the owner's words change a rule, and never a floor rule", guard: "brief.py, rules.py", trace: null}
 - {do: "Spend money, but for one capped paid model", limit: "no order costs the owner anything; a paid model may stand in when the free calls of the day are refused, inside a cap that is booked before each call", guard: "paid.py, models.py", trace: null}

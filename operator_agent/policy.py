@@ -733,6 +733,13 @@ def turns_down(output: dict) -> str | None:
     return next((s for s in sentences(output.get("body") or "") if CANNOT.search(s)), None)
 
 
+def denies_our_own(output: dict, reg: Registry) -> str | None:
+    """'We do not audit backlogs', from somebody who sells a backlog audit. Known by all the telling words of the product's name in the sentence of the no."""
+    nos = [_key_words(s) for s in sentences(output.get("body") or "") if re.search(r"\bwe\s+(?:do\s+not|don['’]t|cannot|can['’]t)\b", s, re.I)]
+    ours = next((p["name"] for p in reg.product.values() if p["status"] == "live" and len(words := _key_words(p["name"])) > 1 and any(words <= no for no in nos)), None)
+    return f"it says that we do not do what we do sell: {json.dumps(ours)}. Read the offer again, and answer what they asked" if ours else None
+
+
 def beside_the_question(theirs: str, answer: str, reg: Registry) -> str | None:
     """What is wrong with an answer that turns something down which is not quite what they asked for: they asked about 'air-gapped
     on-prem' and read that we have no on-prem HSM. By their own words, of which it must name more than half. With it comes what our texts

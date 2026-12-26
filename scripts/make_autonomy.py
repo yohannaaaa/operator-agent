@@ -25,9 +25,18 @@ def real_steps() -> list[tuple[str, dict]]:
     return out
 
 
+def after_a_stop(steps: list) -> str:
+    """Every opt-out in the traces, and what was sent to that person after it. Counted, not looked up: a thing that never happens leaves no step."""
+    stops = [(f, n, s["about"]) for n, (f, s) in enumerate(steps) if s["agent"] == "gateway" and s["action"] == "record_opt_out"]
+    late = [f"{g}/{x['step']}" for f, n, who in stops for g, x in steps[n + 1:] if g == f and x["agent"] == "gateway" and x["action"] == "send_message" and x.get("about") == who]
+    return f"{len(stops)} opt-outs ({', '.join(f'{f}/{steps[n][1]['step']}' for f, n, _ in stops[:3])}{', ...' if len(stops) > 3 else ''}); messages to them afterwards: {', '.join(late) or 'none'}" if stops else "none yet"
+
+
 def shown(want: dict | None, steps: list) -> str:
     if want is None:
         return "tests only"
+    if want.get("count") == "after_a_stop":
+        return after_a_stop(steps)
     found = [f"{f}/{s['step']}" for f, s in steps if s["agent"] == want["agent"] and s["action"] == want["action"] and re.search(want.get("reason", ""), s.get("reason") or "", re.I)]
     return f"{', '.join(found[:3])}{f' and {len(found) - 3} more' if len(found) > 3 else ''}" if found else "none yet"
 

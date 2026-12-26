@@ -200,6 +200,9 @@ class MessageFlow:
         if s["kind"] == "reply" and output["next"].startswith("send"):
             no = policy.declined(reg, output)
             declines = bool(policy.turns_down(output)) and (bool(no) or output["next"] == "send_and_hand_to_owner")
+            if tries == 1 and not given and (denied := policy.denies_our_own(output, reg)):
+                self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", denied)
+                return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {denied}. Write a new one."})
             if policy.turns_down(output) and tries == 1 and not given and last:
                 beside = policy.beside_the_question(own_words(last["body"]), output["body"], reg)
                 if better := ". And ".join(filter(None, (beside, declines and policy.names_no_support(output, reg)))):

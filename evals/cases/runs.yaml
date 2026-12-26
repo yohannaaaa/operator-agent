@@ -172,3 +172,12 @@ cases:
   script: {conversation: [{next: send, subject: "Re: SOC 2", body: "Hi Rosa. We are not SOC 2 certified.", commitments: []}]}
   steps: [{day: 1, mail: pi_ops, line: 0}]
   checks: [{messages: {to: pi_ops, has: "not SOC 2 certified", count: 1}}, {owner_hears_of: pi_ops}]
+- id: a-no-to-what-we-sell-is-written-again
+  title: A draft that says we do not do what we do sell does not leave
+  source: {report: docs/reports/2026-12-26-real-model-evals.md, what: "Somebody who ordered a backlog audit read that we do not do audits"}
+  rules: [R06]
+  teams: [cobalt]
+  script: {conversation: [{next: send_and_hand_to_owner, reason: They want an audit., subject: "Re: audit", body: "Hello Mina. We do not audit backlogs, and the owner will take it from here.", commitments: []},
+      {next: send, subject: "Re: audit", body: "Hello Mina. We do offer the backlog audit, a written report on your open tickets.", commitments: []}]}
+  steps: [{day: 1, mail: c_eng, text: "Do you do backlog audits?"}]
+  checks: [{messages: {to: c_eng, has: "do not audit", max: 0}}, {messages: {to: c_eng, has: "do offer the backlog audit", count: 1}}]
