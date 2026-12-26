@@ -133,6 +133,12 @@ class MessageFlow:
         with pipeline.lease(self.db, f"{row['run_id']}:{row['prospect_id']}"):
             return self._go(f"{row['run_id']}:{row['prospect_id']}:{row['occurrence']}", None, approval_id)
 
+    def unfinished(self, approval_id: str) -> bool:
+        """Whether an error stopped the work after the owner had decided and before it had an end. The draft it began with may be settled by then."""
+        d = self.db.query("SELECT d.* FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.id=?", (approval_id,))[0]
+        at = self.graph.get_state({"configurable": {"thread_id": f"{d['run_id']}:{d['prospect_id']}:{d['occurrence']}"}})
+        return bool(at.next) and not any(t.interrupts for t in at.tasks)
+
     def _go(self, thread: str, state: State | None, approval_id: str | None = None) -> str:
         cfg = {"configurable": {"thread_id": thread}}
         at = self.graph.get_state(cfg)
@@ -341,6 +347,12 @@ class MessageFlow:
         template = m.reg.template.get(draft["output"].get("template_id") or "")
         fingerprint = _covered(m, verdict, template)
         approval = self._approval(s.get("approval_id"))
+        if not approval:  # the work was interrupted behind their yes and written once more: the very same needs no second yes
+            same = self.db.query("SELECT a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND d.prospect_id=? AND d.occurrence=?"
+                                 " AND a.fingerprint=? AND a.state='approved' ORDER BY a.rowid DESC LIMIT 1", (s["run_id"], s["prospect_id"], s["occurrence"], fingerprint))
+            if same:
+                approval = self._approval(same[0]["id"])
+                update["approval_id"] = same[0]["id"]
         ruled = [m.reg.rule[f.rule] for f in verdict.at("wait") if f.rule in m.reg.rule and m.reg.rule[f.rule].get("quote")]
         hold = self._hold(s, m, ruled)
         if hold and hold["state"] == "approved" and not approval:  # they ask for the very same again, and the yes to it has just come
@@ -354,7 +366,8 @@ class MessageFlow:
         if no_yes or hold and hold["state"] == "open" and not approval:
             return self._keep_waiting(s, view, m, ruled, hold["approval_id"] if hold else approval["id"])
         if approval and approval["state"] == "rejected":
-            if approval["note"] and s["kind"] != "update" and s["tries"] < MAX_TRIES:
+            about_whom = s["kind"] != "reply" and "R01" in verdict.rules  # the no is to writing to them at all: other words change nothing
+            if approval["note"] and s["kind"] != "update" and not about_whom and s["tries"] < MAX_TRIES:
                 return self._again(s, "rejected", f"the owner said: {approval['note']}", summary)
             if s["kind"] == "reply":
                 view.set_state("handed_to_owner")

@@ -174,6 +174,10 @@ def check_answer(text: str, finish: str | None, schema: dict) -> dict:
         answer = parse_json(text)
     except ValueError as e:
         raise BadAnswer(f"it is not one JSON object: {e}") from e
+    # A field beside the ones we asked for is left out, never used: it is no reason to ask again. Only at the top: inside an action it may change what is meant.
+    if schema.get("additionalProperties") is False and isinstance(answer, dict) and (extra := answer.keys() - schema.get("properties", {}).keys()):
+        log("fields_left_out", fields=sorted(k[:40] for k in extra if re.fullmatch(r"[a-z_]+", k)), count=len(extra))
+        answer = {k: v for k, v in answer.items() if k not in extra}
     wrong = jsonschema.Draft202012Validator(schema).iter_errors(answer)
     # Named by the schema's own words. The answer's words may be a prospect's, and this goes into a prompt.
     problems = [f"{e.json_path[:80]} must fit {e.validator} {json.dumps(e.validator_value)[:160]}"

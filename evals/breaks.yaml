@@ -72,7 +72,7 @@ breaks:
   cases: [a-webhook-is-not-the-calendar]
 - id: a-colleagues-no-is-not-heard
   what: The order is placed whatever the people the rule names said about its start
-  edits: [[operator_agent/policy.py, "start_dates, start_refused,", "start_dates,"]]
+  edits: [[operator_agent/policy.py, "start_closed, start_refused,", "start_closed,"]]
   cases: [r24-colleagues-there-and-no-yes]
 - id: the-letter-is-not-put-together
   what: What the model wrote about a call and an order leaves beside our own lines
@@ -91,3 +91,7 @@ breaks:
   what: Somebody who gives no clear answer counts as a no
   edits: [[operator_agent/pipeline.py, "return \"refused\" if any(r[\"verdict\"] == \"no\" for", "return \"refused\" if any(r[\"verdict\"] != \"yes\" for"]]
   cases: [r24-no-clear-answer-holds-nothing]
+- id: closed-weeks-are-only-an-instruction
+  what: The weeks that a rule closes for a start are left to the agents' instructions
+  edits: [[operator_agent/policy.py, "start_dates, start_closed, start_refused,", "start_dates, start_refused,"]]
+  cases: [no-order-for-a-week-that-is-closed]

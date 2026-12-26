@@ -48,15 +48,16 @@ def test_an_answer_the_world_refuses_is_a_hand_over(run):
     assert outcomes(r)["e1"][0] == "handed_over" and "refused" in r.one("SELECT reason FROM escalations WHERE subject='prospect:ada'")
 
 
-def test_a_task_no_model_can_do_is_parked_shown_and_done_at_the_next_tick(run):
+@pytest.mark.parametrize("kind", ["tick", "call.updated"])
+def test_a_task_no_model_can_do_is_parked_shown_and_done_at_the_next_event(run, kind):
     r = run(conversation=NO_PRICE, reply_reader=DOWN)
     assert r.mail("What do you do?")["status"] == "accepted"
     assert r.one("SELECT state FROM inbox WHERE dedupe_key='e1'") == "queued"
-    assert "next tick" in r.one("SELECT reason FROM escalations WHERE subject='event:e1'")
+    assert "next event" in r.one("SELECT reason FROM escalations WHERE subject='event:e1'")
     r.models.answers["reply_reader"] = READ
     time.sleep(0.4)
-    assert r.market.sent == []  # parked: nothing until a tick
-    r.event("tick")
+    assert r.market.sent == []  # parked: nothing until something arrives
+    r.event(kind)
     assert until(lambda: r.market.sent) and until(lambda: outcomes(r).get("e1", [""])[0] == "replied")
     assert until(lambda: r.one("SELECT state FROM inbox WHERE dedupe_key='e1'") == "done")
 

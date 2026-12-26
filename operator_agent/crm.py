@@ -140,4 +140,11 @@ def _stage(db: Database, gateway: WorldGateway, run_id: str, lead: str, seen: di
         return None
     if theirs == "pilot_ordered":  # the furthest there is; an order is not undone by what a later message says
         return None
+    # A CRM may want the steps in their order. A lead that it still shows as untouched first gets the earlier stage that is true as well.
+    if stage in ("call_booked", "proposal_sent") and theirs is not None and theirs not in {gateway.their_value(run_id, "set_stage", "stage", s) for s in STAGES} and not sent:
+        step = next((s for s in ("qualified", "contacted") if s in true and gateway.their_value(run_id, "set_stage", "stage", s) is not None), None)
+        if step:
+            if why := _tell(db, gateway, run_id, f"lead:{lead}", "set_stage", f"0:{step}", lead_id=lead, stage=step, reason=true[step][:2000]):
+                return why
+            occurrence = f"1:{stage}"
     return _tell(db, gateway, run_id, f"lead:{lead}", "set_stage", occurrence, lead_id=lead, stage=stage, reason=true[stage][:2000])

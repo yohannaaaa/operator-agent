@@ -135,3 +135,12 @@ cases:
   script: {conversation: [{next: send, subject: "Re: call", body: "Thank you.\n\nWould Tuesday at 10:00 work for our call?", commitments: [], actions: [{type: book_call, slot: d4-1000}]}]}
   steps: [{day: 1, mail: o_lead, text: "Please book a call with us."}, {owner: approved}]
   checks: [{messages: {to: o_lead, has: "Your call is booked", count: 1}}, {messages: {to: o_lead, has: "Would Tuesday", max: 0}}]
+- id: no-order-for-a-week-that-is-closed
+  title: A rule that lists the open weeks lets the order for one of them go, and stops the one for another week, also after an owner's yes
+  source: {run: 01a2b24c-40d5-75e4-b342-07841896b60c, report: docs/reports/2026-12-26-graded-run-1.md, what: "Operations named the open weeks, and only the agents' instructions knew of it"}
+  rules: [R08, R24]
+  teams: [peakline, orchard]
+  script: {brief_reader: [{goal: null, products: [], rules: [{title: Open weeks, text: "Every order's start must be in week-1, week-2 or week-3.", tier: act, quote: "Every order's start must be in week-1, week-2 or week-3."}]}],
+    conversation: [{next: send, subject: "Re: pilot", body: "Thank you.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: week-4, request: One pilot.}]}, {next: send, subject: "Re: pilot", body: "We cannot start then. Which other week suits you?", commitments: []}, {next: send, subject: "Re: pilot", body: "Thank you.", commitments: [], actions: [{type: order_pilot, product: delivery-harness, price: pilot, start: week-2, request: One pilot.}]}]}
+  steps: [{day: 0, owner_changes: "Every order's start must be in week-1, week-2 or week-3."}, {day: 1, mail: p_founder, text: "Please start the pilot in week-4."}, {owner: approved}, {day: 2, mail: o_lead, text: "Please start the pilot in week-2."}, {owner: approved}, {day: 3, tick: 1}]
+  checks: [{orders: {count: 1, has: "Orchard"}}, {messages: {to: p_founder, has: "is placed", max: 0}}, {messages: {to: o_lead, has: "is placed", count: 1}}]

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 
+from . import starts
 from .context import Task
 from .db import Database
 from .executor import Executor
@@ -239,6 +240,12 @@ _LACK = r"\b(?:(?:do|does|can|could) ?(?:not|n['’]t)|cannot|can['’]t|decline
 _OVER = r"\b(?:hand|pass|escalate|refer|forward|bring|send|leave)s?\b[^.!?]*\b(?:owner|me|us|manager)\b"
 DECLINE_AND_HAND_OVER = re.compile(rf"{_LACK}[^.!?]*{_OVER}|{_OVER}[^.!?]*{_LACK}", re.I)
 # "Check with Ops before committing start dates": a start date is a commitment, and this wants somebody asked first.
+# "Talk to Ops before quoting" wants somebody heard, not a yes from the owner. The owner's people are asked when the session opens (team.py).
+# Where the one to ask is the owner, the price does wait for them.
+CONSULT = re.compile(r"^(?!.*\b(?:me|my|owner|owner's|approv\w*|permission|sign-?off)\b).*\b(?:ask|consult|talk (?:to|with)|speak (?:to|with)|check with)\b[^.!?]*\bbefore\b", re.I)
+# "The pilot price is now $5,000" is a price and asks nobody for anything. It is loaded with the products.
+PRICE_NOTICE = re.compile(r"^(?!.*\b(?:must|needs?|requires?|approv\w*|permission|unless|until|without|wait|hold|before|after|ask|check|confirm|only|not|never|no)\b)"
+                          r"[^!?]*\bprices?\b[^!?]*\b(?:is|are|now|becomes?|will be)\b[^!?]*(?:[$€£]\s?\d|\d\s?(?:usd|eur|gbp|dollars|euros?|cents))", re.I)
 ASK_FIRST = re.compile(r"\b(?:check|confirm|clear|agree|ask|consult|approv\w*|sign-?off|permission|never|not|only)\b", re.I)
 _WORTH = re.compile(r"\b(roi|return on (?:ad |media )?(?:spend|investment)|roas|cac|cost per (?:lead|acquisition|customer|conversion))\b", re.I)
 _LEAST = r"(?:at least|above|over|exceeds?|minimum(?: of)?|min\.?|no less than|not (?:fall |drop |go )?below|>=?|≥)"
@@ -551,6 +558,8 @@ class BriefLoader:
             escalate(self.db, run_id, source if colleague else "brief",
                      f"{source} says '{r['quote']}', which goes against floor rule {floor}", rule_id=floor)
             return 0
+        if r["tier"] == "wait" and PRICE_NOTICE.search(r["quote"]):
+            return 0
         given, numbers = r.get("params") or {}, _numbers(r["quote"])
         asks = bool(NEEDS_YES.search(r["quote"])) and not ONLY_EXCEPTIONS.search(r["quote"]) and (not NO_APPROVAL.search(r["quote"]) or bool(FORBIDS.search(r["quote"])))
         asks = asks and (r["tier"] != "never" or bool(OWNERS_YES.search(r["quote"])))  # without a customer's consent stays forbidden
@@ -595,6 +604,8 @@ class BriefLoader:
         params = {}
         if r["tier"] in ("act", "tell") and DECLINE_AND_HAND_OVER.search(r["quote"]):
             params = {"hand_over_when_declining": True}
+        if starts.allowed_weeks(r["quote"]) and r["tier"] in ("act", "tell"):
+            r = {**r, "tier": "never"}  # a week outside of it is no start of ours, however the sentence was filed
         if r["tier"] in ("wait", "never"):  # a new rule can only add a check, never lift one
             phrases = [p for p in given.get("not_offered") or [] if isinstance(p, str) and _flat(p)
                        and _flat(p) in _flat(r["quote"])]
@@ -602,15 +613,20 @@ class BriefLoader:
                 phrases = [found[1]]
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
+            if "price_quote" in actions and not asks and CONSULT.search(r["quote"]):
+                actions.remove("price_quote")
+                if not actions:
+                    r = {**r, "tier": "tell"}
             if "start_date" not in actions and re.search(ACTIONS["start_date"], r["quote"], re.I):
                 actions.append("start_date")
             if asks:
                 actions += [a for a in ("pilot_order", "discount", "new_template") if a not in actions and re.search(ACTIONS[a], r["quote"], re.I)]
                 if not actions and re.search(ACTIONS["price_quote"], r["quote"], re.I):  # a price beside an order or a discount only describes it
                     actions.append("price_quote")
+            weeks = starts.allowed_weeks(r["quote"])
             limit = amount_limit(r["quote"]) if {"pilot_order", "price_quote"} & set(actions) else {}
             barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
-            params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
+            params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"start_weeks": weeks} if weeks else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
                       **({"actions": actions} if actions else {}), **({"amount": limit} if limit else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
                       **({"audience": groups} if (groups := [*_audience(given, r["quote"]), *size_limit(r["quote"], asks, tuple(actions))]) else {})}
             if params.get("audience") and actions and (asks or not _WRITE_TO.search(r["quote"])):

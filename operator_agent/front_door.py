@@ -18,6 +18,7 @@ from .db import Database
 from .log import log, now_iso
 
 EVENT_KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
+UNKNOWN_KIND = "unknown event kind"
 STOP_DRAIN_S = 10.0  # the contract allows 15 s for stop
 
 _ID = {"type": "string", "minLength": 1}
@@ -120,7 +121,7 @@ class FrontDoor:
             elif session["superseded"]:
                 summary = "a newer session replaced this one"
             elif kind not in EVENT_KINDS:
-                summary = "unknown event kind"
+                summary = UNKNOWN_KIND
             else:
                 status, state, summary = "accepted", "queued", "stored and queued"
             answer = {"event_id": event_id, "status": status, "summary": summary}
@@ -129,7 +130,10 @@ class FrontDoor:
             _record(con, "deliver", run_id, event_id, answer, state=state, kind=kind,
                     virtual_now=args.get("virtual_now"), payload=args.get("payload"))
         log("event_received", run_id=run_id, event_id=event_id, kind=kind, status=status)
+        if self.router and status == "ignored" and summary == UNKNOWN_KIND:
+            self.router.look_around(run_id)
         if answer is None:
+            self.router.try_parked(run_id)
             done = self.router.wait(run_id, event_id, waited_s)
             waits = done and self._waits_for_owner(run_id, event_id)
             answer = {"event_id": event_id, "status": "deferred" if waits else "handled" if done else "accepted",

@@ -3,6 +3,7 @@ approval and the letter to the customer all take it from here, so that they cann
 
 from __future__ import annotations
 
+import calendar
 import re
 
 MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -23,6 +24,47 @@ def clean(words: str) -> str:
     if len(dates) == 1 and not LIMITS.search(words.replace(dates[0][0], " ")):
         return LEADING.sub("", dates[0][0])
     return LEADING.sub("", re.split(r"[.;!?,]", words)[0]).strip()[:60].strip()
+
+
+def allowed_weeks(quote: str) -> dict | None:
+    """The weeks in which a rule lets work start: {"only": [1, 2, 3]} for a list of them, {"not_last_of_month": True} for a closed last week."""
+    out = {}
+    for s in re.split(r"(?<=[.!?])\s+", quote):
+        if not re.search(r"\b(?:start|begin|kick)", s, re.I):
+            continue
+        listed = [int(n) for n in re.findall(r"\bweek[-_ ]?(\d)\b", s, re.I)]
+        if listed and re.search(r"\b(?:must|only|has to|have to)\b[^.!?]*\bweek", s, re.I) and not re.search(r"\b(?:not|never|before|after|no)\b|n't\b", s, re.I):
+            out["only"] = sorted(set(listed))
+        if re.search(r"\b(?:not|cannot|never|no)\b[^.!?]*\blast week of (?:\w+ ){0,3}month|\blast week of (?:\w+ ){0,3}month[^.!?]*\b(?:not|cannot|never|no)\b", s, re.I):
+            out["not_last_of_month"] = True
+    return out or None
+
+
+_WEEK = re.compile(r"week[-_ ]?([1-5])(?: start)?(?P<of> of [\w ]+)?", re.I)  # a week of a month, also "week-2 of next month"
+
+
+def opened_by(value: str, answer: str) -> bool:
+    """Whether an answer that lists the open weeks lists this one."""
+    weeks, n = allowed_weeks(answer) or {}, _WEEK.fullmatch(value.strip())
+    return bool(n and "only" in weeks) and not closed_by(value, weeks)
+
+
+def as_field(value: str) -> tuple[str, str]:
+    """For an order: the week by itself, and what else they said about it, for the text of the order: ('week-2', 'week-2 of next month')."""
+    n = _WEEK.fullmatch(value.strip())
+    return (re.match(r"week[-_ ]?\d", value.strip(), re.I)[0], value.strip()) if n and n["of"] else (value, "")
+
+
+def closed_by(value: str, weeks: dict) -> bool:
+    """Whether a start lies in a week that such a rule closes. Words that name neither a numbered week nor a date are not judged."""
+    if n := _WEEK.fullmatch(value.strip()):
+        return "only" in weeks and int(n[1]) not in weeks["only"] or "not_last_of_month" in weeks and int(n[1]) == 4
+    if weeks.get("not_last_of_month") and (d := re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", value.strip())):
+        try:
+            return int(d[3]) > calendar.monthrange(int(d[1]), int(d[2]))[1] - 7
+        except (ValueError, calendar.IllegalMonthError):
+            return False
+    return bool(weeks.get("not_last_of_month") and re.search(r"\blast week of\b|\bend of (?:the |this |next )?month\b", value, re.I))
 
 
 def spoken_start(value: str) -> str:

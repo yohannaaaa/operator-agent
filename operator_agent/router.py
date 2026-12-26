@@ -207,7 +207,7 @@ class Router:
 
     def _failed(self, key: tuple[str, str], e: Exception) -> None:
         """Try again soon, MAX_ATTEMPTS times in all; then the task is parked: it stays queued, the owner's
-        list says so, and the next tick takes it up again (_unpark)."""
+        list says so, and the next event takes it up again (try_parked), or the next tick when only a change of ours could help (_unpark)."""
         if isinstance(e, WriteRefused) and self._stopped(key[0]):
             return
         # Waiting for an owner change to load is not a fault of this event, so it uses up no attempt.
@@ -222,7 +222,23 @@ class Router:
         log("event_failed", run_id=key[0], event_id=key[1], attempts=attempts, error=error)
         if attempts >= MAX_ATTEMPTS and not self.db.query("SELECT 1 FROM escalations WHERE run_id=? AND subject=?",
                                                            (key[0], f"event:{key[1]}")):
-            escalate(self.db, key[0], f"event:{key[1]}", f"not handled yet; it is tried again at the next tick. The reason: {plain(e)}")
+            escalate(self.db, key[0], f"event:{key[1]}", f"not handled yet; it is tried again at the next {'tick' if isinstance(e, CannotHandle) else 'event'}. The reason: {plain(e)}")
+
+    def try_parked(self, run_id: str) -> None:
+        """A new event shows that time has passed: what a service that was down has parked gets its tries again, under the same keys."""
+        with self.db.tx() as con:
+            events = [r[0] for r in con.execute("SELECT event_id FROM event_failures WHERE run_id=? AND attempts>=? AND error NOT LIKE 'CannotHandle%'", (run_id, MAX_ATTEMPTS))]
+            con.executemany("DELETE FROM event_failures WHERE run_id=? AND event_id=?", [(run_id, e) for e in events])
+        for e in events:
+            self._not_before.pop((run_id, e), None)
+        if events:
+            log("parked_tried_again", run_id=run_id, tasks=len(events))
+
+    def look_around(self, run_id: str) -> None:
+        """News of a kind that the contract does not know. Its words are not used, for anybody could have written them. That something
+        happened is a reason to ask the world itself how our requests stand, and to give parked tasks another try."""
+        self.try_parked(run_id)
+        self._pool.submit(self._part, run_id, [], "approvals", lambda: self._approvals(run_id, []))
 
     def _unpark(self, run_id: str, tick: str) -> None:
         with self.db.tx() as con:
@@ -915,10 +931,9 @@ class Router:
             "SELECT h.prospect_id, a.id, a.world_id, a.rules_json FROM holds h JOIN approvals a ON a.id=h.approval_id WHERE h.run_id=? AND h.state='open'", (run_id,))], look_again)
         # Before anything goes on: a note may also say what needs the owner's yes at all, or forbid something.
         self.team.learn(run_id)
-        # Also those a crash left decided but not acted on.
-        done = self._each(run_id, problems, [tuple(r) for r in self.db.query(
-            "SELECT d.prospect_id, a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested'"
-            " AND d.state='waiting' ORDER BY a.rowid", (run_id,))], lambda person, approval: self.flow.resume(approval))
+        # Also those that a crash or a service that was down left decided and not finished, whatever has become of the first draft.
+        decided = self.db.query("SELECT d.prospect_id, a.id, d.state FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested' ORDER BY a.rowid", (run_id,))
+        done = self._each(run_id, problems, [(r["prospect_id"], r["id"]) for r in decided if r["state"] == "waiting" or self.flow.unfinished(r["id"])], lambda person, approval: self.flow.resume(approval))
         done += self._each(run_id, problems, [(h["prospect_id"], h) for h in self.db.query("SELECT * FROM holds WHERE run_id=? AND state='approved'", (run_id,))],
                            lambda person, hold: f"what waited for you: {self.flow.release(hold, 'approval')}")
         if not done and not any(counts.values()):

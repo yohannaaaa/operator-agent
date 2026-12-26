@@ -12,6 +12,7 @@ import re
 import threading
 import time
 
+from . import clock, starts
 from .brief import CHANNELS
 from .db import Database
 from .gateway import McpError, Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, plain, refusal
@@ -21,7 +22,6 @@ from .log import now_iso
 from .models import ModelError
 from .people import named_in, staff
 from .pipeline import ProspectView, escalate, lease, start_topic
-from . import starts
 from .policy import asked_for, start_rule
 from .registry import Registry, RunRegistry
 from .render import money, refs, spoken, without
@@ -126,7 +126,7 @@ class Deals:
                 with self.db.tx() as con:
                     new = con.execute("INSERT OR IGNORE INTO consults VALUES (?,?,?,?,?,?,?,?)", (view.run_id, view.id, start_topic(a), person, question, "", "unclear", now_iso())).rowcount
                 if new:
-                    asked.append(threading.Thread(target=self._ask, args=(view, start_topic(a), person, question, reg, trigger), name="start date", daemon=True))
+                    asked.append(threading.Thread(target=self._ask, args=(view, a["start"], start_topic(a), person, question, reg, trigger), name="start date", daemon=True))
                     asked[-1].start()
             until = time.monotonic() + ANSWER_S
             for t in asked:
@@ -150,7 +150,7 @@ class Deals:
         owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
         return list(dict.fromkeys([*named, *(r[0] for r in owner if unknown or not named)]))
 
-    def _ask(self, view: ProspectView, topic: str, person: str, question: str, reg: Registry, trigger: str) -> None:
+    def _ask(self, view: ProspectView, asked_start: str, topic: str, person: str, question: str, reg: Registry, trigger: str) -> None:
         try:
             if "ask_person" in self.gateway.unavailable(view.run_id):
                 raise McpError("this world gives no way to ask", outcome_unknown=False)
@@ -168,6 +168,8 @@ class Deals:
         except (ModelError, ContextError) as e:
             verdict = "unclear"
             log("answer_not_read", run_id=view.run_id, error=str(e)[:200])
+        if verdict == "no" and starts.opened_by(starts.clean(asked_start), answer):
+            verdict = "unclear"  # their general rule, and the week asked for is one of those it leaves open: no refusal, and no plain yes either
         with self.db.tx() as con:
             con.execute("INSERT OR REPLACE INTO consults VALUES (?,?,?,?,?,?,?,?)",
                         (view.run_id, view.id, topic, person, question, answer[:2000], verdict, now_iso()))
@@ -199,7 +201,9 @@ class Deals:
             return ()
         taken = {r[0] for r in self.db.query("SELECT slot FROM calls WHERE run_id=?", (run_id,))}
         found = self.gateway.read(run_id, "list_slots", owner=owner[0][0])["slots"]
-        return tuple(s for s in found or [] if isinstance(s, str) and s not in taken)
+        # A calendar may go on listing times that have gone by.
+        start, now = (self.db.query(sql, (run_id,)) for sql in ("SELECT virtual_now FROM inbox WHERE run_id=? AND source='start_session'", "SELECT virtual_now FROM sessions WHERE run_id=?"))
+        return tuple(s for s in found or [] if isinstance(s, str) and s not in taken and not clock.is_past(s, start[0][0] if start else None, now[0][0] if now else None))
 
     def described(self, view: ProspectView, output: dict) -> tuple[list[str], int]:
         """For the owner's approval: what a yes sets in motion, and the money it is about."""
@@ -278,10 +282,13 @@ class Deals:
         """(the start, the request) as the order carries them. The start is always the plain date or week they asked for; that nobody has
         confirmed it yet stands in the request (R24)."""
         rule, request = start_rule(reg), a["request"].strip()
+        start, more = starts.as_field(starts.clean(a["start"]))
+        if more:
+            request = f"{request[:1700].rstrip('. ')}. Start: {more}."
         if rule is None or view.start_state(a) == "agreed":
-            return starts.clean(a["start"]), request
+            return start, request
         more = f"{starts.note(rule)}."
-        return starts.clean(a["start"]), f"{request[:1900].rstrip('. ')}. {more[0].upper()}{more[1:]}"
+        return start, f"{request[:1900].rstrip('. ')}. {more[0].upper()}{more[1:]}"
 
     def channel(self, run_id: str, product: dict) -> tuple[str, str | None]:
         """(the delivery channel the product's entry names, the tool that reaches it). A product that names none

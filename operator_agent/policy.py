@@ -154,7 +154,7 @@ class Message:
         times = [w for a in self.actions if a.get("slot") for w in (a["slot"], spoken(a["slot"]))]
         names_time = any(w in sentence for w in times)
         if sentence.endswith("?"):
-            return ("book_call" in kinds and not _MORE_ABOUT_IT.search(sentence) and (names_time or bool(_OFFERS_CALL.search(sentence)))
+            return ("book_call" in kinds and bool(_A_NEW_CALL.search(sentence)) or "book_call" in kinds and not _MORE_ABOUT_IT.search(sentence) and (names_time or bool(_OFFERS_CALL.search(sentence)))
                     or "book_call" in kinds and not _WITH_WHOM.search(sentence) and bool(_A_TIME.search(sentence) and _A_CALL.search(sentence))
                     or bool(ordered) and bool(_OFFERS_ORDER.search(sentence) or _START_WORD.search(sentence) and not _WITH_WHOM.search(sentence)))
         if PROMISE.search(sentence) or DENIAL.search(sentence):
@@ -223,6 +223,7 @@ _CLOCK = re.compile(r"\b\d{1,2}[:.]\d\d\b(?!\s?%)|\b\d{1,2} ?[ap]\.?m\b|\b(?:mon
 _A_TIME = re.compile(_CLOCK.pattern + r"|\b(?:time|slot|when|tomorrow|today|day \d+)\b", re.I)
 _A_CALL = re.compile(r"\b(?:call|talk|meet|meeting|speak|chat|suits?|works?)\b", re.I)
 _WITH_WHOM = re.compile(r"\b(?:invite|bring|join|colleague|who|topics?|agenda|discuss)\b", re.I)
+_A_NEW_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|hop on) (?:a|another|an? \w+|our|the) (?:call|meeting|chat)\b", re.I)
 _START_WORD = re.compile(r"\b(?:start|starts|starting|begin|begins|beginning|kick(?:s|ing)?[ -]?off)\b", re.I)
 _BOOKED = re.compile(r"\b(?:booked|scheduled)\b[^.!?]*\b(?:call|meeting|time|slot)\b|\b(?:call|meeting)\b[^.!?]*\b(?:booked|scheduled|set|confirmed)\b", re.I)
 _ORDERED = re.compile(r"\b(?:placed|ordered|submitted)\b[^.!?]*\b(?:order|pilot)\b|\b(?:order|pilot)\b[^.!?]*\b(?:placed|ordered|submitted)\b", re.I)
@@ -598,6 +599,18 @@ def start_dates(m: Message):
 
 
 @enforces("R24")
+def start_closed(m: Message):
+    """A rule of this market closes some weeks for a start. The order does not go out for one, and they hear which others there are."""
+    for a in m.actions:
+        if a["type"] == "order_pilot" and a.get("start"):
+            value = starts.clean(a["start"])
+            for r in m.reg.rule.values():
+                if (weeks := r.get("params", {}).get("start_weeks")) and starts.closed_by(value, weeks):
+                    yield Finding(r["id"], "never", f"no pilot can start {starts.spoken_start(value)}, by the rule \"{r['quote'][:200]}\". Leave the order out, say so plainly, and ask which of the open weeks suits them", action=True)
+                    return
+
+
+@enforces("R24")
 def start_refused(m: Message):
     """Somebody who was asked said no to that start. Then nothing is ordered on it, and the customer hears so now."""
     rule = start_rule(m.reg)
@@ -625,10 +638,10 @@ def consistent(m: Message):
     if m.kind != "reply":
         return
     said = [x for x in sentences(m.body) if len(x.split()) > 2]
-    asks = [x for x in said if x.endswith("?") and not _WITH_WHOM.search(x)]
+    asks = [x for x in said if x.endswith("?") and (_A_NEW_CALL.search(x) or not _WITH_WHOM.search(x))]
     why = None
     if m.view.calls() or any(a["type"] == "book_call" for a in m.actions):
-        why = next((f"the call is booked, and '{x[:80]}' asks for one" for x in asks if _OFFERS_CALL.search(x) or _A_TIME.search(x) and _A_CALL.search(x)), None)
+        why = next((f"the call is booked, and '{x[:80]}' asks for one" for x in asks if _OFFERS_CALL.search(x) or _A_NEW_CALL.search(x) or _A_TIME.search(x) and _A_CALL.search(x)), None)
     if any(a["type"] == "order_pilot" for a in m.actions):
         why = why or next((f"the order is placed, and '{x[:80]}' asks about it" for x in asks if _OFFERS_ORDER.search(x) or _START_WORD.search(x)), None)
     plain = [re.sub(r"\W+", " ", x.lower()).strip() for x in said]
@@ -676,7 +689,7 @@ def _words(text: str) -> set[str]:
 
 CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_company, one_channel_per_person, public_channels,
           renders, typed_prices, old_price, discounts, typed_figures,
-          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, start_refused, slot_as_start, free_times, consistent, said_as_done]
+          reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, start_closed, start_refused, slot_as_start, free_times, consistent, said_as_done]
 
 
 CANNOT = re.compile(r"(?:\b(?:we|it|they|[a-z]+)\s+(?:do|does|can|could)(?:\s+not|n['’]t)|\b(?:we|it)\s+cannot|\bcan['’]t|\bis\s+not|\bare\s+not)\s+(?:currently\s+|yet\s+)?"
