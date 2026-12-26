@@ -102,6 +102,7 @@ class FrontDoor:
         log("session_started", run_id=run_id)
         if self.router:
             self.router.wake()
+            self.router.wait_for_start(run_id)
         return answer
 
     def deliver(self, args: dict, transport_run_id: str | None = None, waited_s: float = 0.0) -> dict:
@@ -131,14 +132,22 @@ class FrontDoor:
         log("event_received", run_id=run_id, event_id=event_id, kind=kind, status=status)
         if answer is None:
             done = self.router.wait(run_id, event_id, waited_s)
-            answer = {"event_id": event_id, "status": "handled" if done else "accepted",
-                      "summary": done or "stored and queued"}
+            waits = done and self._waits_for_owner(run_id, event_id)
+            answer = {"event_id": event_id, "status": "deferred" if waits else "handled" if done else "accepted",
+                      "summary": (f"{done}: {waits}"[:1500] if waits else done) or "stored and queued"}
             with self.db.tx() as con:
                 # A repeat that came in meanwhile waits here too; the first stored answer wins.
                 con.execute("UPDATE inbox SET answer_json=? WHERE source='deliver' AND run_id=? AND dedupe_key=?"
                             " AND answer_json IS NULL", (json.dumps(answer), run_id, event_id))
                 answer = _first_answer(con, "deliver", run_id, event_id)
         return answer
+
+    def _waits_for_owner(self, run_id: str, event_id: str) -> str | None:
+        """Why the answer to this mail waits for the owner's yes, when it does. Such an event is not handled yet."""
+        rows = self.db.query("SELECT verdict_json FROM drafts WHERE run_id=? AND reply_to=? AND kind='reply' AND state='waiting' ORDER BY rowid DESC LIMIT 1", (run_id, event_id))
+        if not rows:
+            return None
+        return "; ".join(f["reason"] for f in json.loads(rows[0][0] or "{}").get("findings", []) if f["tier"] == "wait") or "it waits for the owner's yes"
 
     def webhook(self, item: dict) -> dict:
         """A world event that the relay brings outside the contract's `deliver`, such as an owner's decision.

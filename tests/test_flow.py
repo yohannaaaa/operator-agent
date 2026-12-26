@@ -180,7 +180,7 @@ def test_a_restart_while_the_owner_thinks_loses_and_repeats_nothing(run):
 
 def test_an_event_that_failed_is_tried_again_and_not_called_handled(run):
     r = run(reply_reader=[RuntimeError("busy"), READ])
-    assert r.mail("What does a pilot cost?")["status"] == "handled"
+    assert r.mail("What does a pilot cost?")["status"] == "deferred"  # done, and the answer waits for the owner's yes
     r.models.answers["reply_reader"] = RuntimeError("down")
     assert r.mail("Hello?")["status"] == "accepted"
     assert r.one("SELECT COUNT(*) FROM inbox WHERE state='queued'") == 1

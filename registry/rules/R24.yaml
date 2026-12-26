@@ -1,17 +1,17 @@
 id: R24
-version: 2
+version: 3
 title: A start date is a commitment
 text: >-
-  When the owner wants start dates checked, ask the people they name, as the world lists them. If they are there, a date is
-  committed only after all of them say yes; until then the order waits for the owner. If the world does not list them, ask the
-  owner once. Without a clear answer the order is placed with the start the customer asked for, marked as pending in the
+  When the owner wants start dates checked, ask the people they name, as the world lists them, or the owner when it does
+  not list them. Ask once. A date is committed only after all of them say yes. After a no nothing is ordered for that start, and
+  the customer is asked for another. Without a clear answer the order is placed at once with the start the customer asked for, marked as pending in the
   request, and the customer and the owner are told that it is pending. No message states an open date as settled.
 owner: yohanna
 scope:
   type: business
 tier: never
-source: the owner's decision, 26 December 2026, after practice run 5 (docs/reports/2026-12-26-practice-run-5.md)
+source: the owner's decision, 26 December 2026, after practice run 6 (docs/reports/2026-12-26-practice-run-6.md)
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: the start field of an order holds the plain date asked for, never prose; whether it is confirmed stands in the request
+  reason: an open detail never holds the rest of an order; before, somebody who was there and gave no clear answer did

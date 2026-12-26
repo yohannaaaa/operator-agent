@@ -146,7 +146,8 @@ def test_everyone_the_rule_names_has_to_agree(deal):
     says(door, answer_reader=lambda text: {"verdict": "yes", "quote": "Yes, go ahead."} if "Yes, go ahead." in text else {"verdict": "no", "quote": "No."})
     door.deliver(seen_event("p1-mail"))
     assert {a["persona_id"] for a in consults(world)} == {"owner_ops", "owner_finance"}  # as named in the owner's text
-    assert not world.made("crm_submit_delivery_order") and "owner_finance: No." in world.made("teamchat_request_approval")[0]["reason"]
+    assert not world.made("crm_submit_delivery_order")
+    assert any("owner_finance: No." in t for t in door.router.executor.models.contexts("conversation")[1:])  # the draft goes back with the reason
 
 
 @pytest.mark.rule("R24")

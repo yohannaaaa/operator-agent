@@ -19,7 +19,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from . import brief, pipeline, policy
+from . import brief, pipeline, policy, starts
 from .context import Context, ContextError, Task
 from .db import Database
 from .deals import Deals, NotDone, dropped, tidy, unasked
@@ -67,9 +67,15 @@ class State(TypedDict, total=False):
 
 def _covered(m: policy.Message, verdict: policy.Verdict, template: dict | None) -> str:
     """What a yes of the owner is a yes to: the exact text, what is done with it and at what price, and the rules that ask for the yes, as they
-    stood. A change of the owner's that touches none of these leaves the yes good; any other makes it a yes to something else."""
+    stood. A change of the owner's that touches none of these leaves the yes good; any other makes it a yes to something else. The people who confirm a start may answer
+    after the yes was asked for. That settles what the text called open, and needs no second yes."""
+    body, rule = verdict.body, policy.start_rule(m.reg)
+    for a in m.actions:
+        if rule and a["type"] == "order_pilot" and a.get("start"):
+            settled, still_open = (starts.told(starts.clean(a["start"]), x, rule) for x in ("agreed", "open"))
+            body = body.replace(settled, still_open)
     rules = [[f.rule, m.reg.rule.get(f.rule or "", {}).get("version"), f.reason] for f in verdict.at("wait")]
-    covers = [verdict.subject, verdict.body, m.actions, m.terms(), sorted(rules, key=str), template and template_text(template)]
+    covers = [verdict.subject, body, m.actions, m.terms(), sorted(rules, key=str), template and template_text(template)]
     return hashlib.sha256(json.dumps(covers).encode()).hexdigest()
 
 
@@ -97,6 +103,10 @@ class MessageFlow:
 
     def tell_customers(self, run_id: str, trigger: str, problems) -> str:
         """One short message for each change in the state of an order. The words are ours, so no model is asked; the rules look at it as at any other."""
+        with pipeline.lease(self.db, f"{run_id}:updates"):  # two events at once would both find that nobody has been told yet
+            return self._tell_customers(run_id, trigger, problems)
+
+    def _tell_customers(self, run_id: str, trigger: str, problems) -> str:
         said = []
         for person, update in self.deals.updates(run_id):
             view = ProspectView(self.db, run_id, person)
@@ -202,6 +212,7 @@ class MessageFlow:
             if declines and last and output["body"] and not given:
                 output = {**output, "body": policy.kindly(output["body"], own_words(last["body"]), output["next"] == "send_and_hand_to_owner")}
             output["times"] = list(slots)
+            self._price_when_asked(s, reg, output)
         with self.db.tx() as con:
             con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, channel, agent,"
                         " reply_to, output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -216,8 +227,8 @@ class MessageFlow:
             end = self._hand_over(s, view, f"{_asked(last)} We found no answer of our own to that.")
             return Command(goto=END, update={**update, **end.update})
         if output["next"] in ("send", "send_and_hand_to_owner"):
-            if s["kind"] == "reply":
-                self.deals.consult(view, output, s["trigger"])
+            if s["kind"] == "reply" and not self._order_needs_yes(reg, output):
+                self.deals.consult(view, output, s["trigger"])  # an order that waits for the owner anyway is asked for first (request_approval)
             return Command(goto="decide", update=update)
         if output["next"] == "no_reply":
             self._settle(s, "no_reply_needed", output.get("reason") or "the agent gave no reason")
@@ -234,6 +245,22 @@ class MessageFlow:
         else:
             end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
         return Command(goto=END, update={**update, **end.update})
+
+    def _order_needs_yes(self, reg, output: dict) -> bool:
+        return any(f.tier == "wait" for a in output.get("actions") or [] if a["type"] == "order_pilot"
+                   for f in policy.needs_owner(reg, "pilot_order", "", [p["amount_cents"] for p in [reg.product.get(a["product"], {"prices": {}})["prices"].get(a["price"])] if p]))
+
+    def _price_when_asked(self, s: State, reg, output: dict) -> None:
+        """An order keeps the price that was in force when their request was first worked on. If it is another by the time the order can be
+        placed, which of the two holds is the owner's to say (policy.deals)."""
+        before = [a for d in self.db.query("SELECT output_json FROM drafts WHERE run_id=? AND prospect_id=? AND reply_to=? ORDER BY rowid", (s["run_id"], s["prospect_id"], s["reply_to"]))
+                  for a in json.loads(d[0]).get("actions") or [] if a.get("asked_cents")]
+        for a in output.get("actions") or []:
+            if a["type"] == "order_pilot":
+                first = next((b["asked_cents"] for b in before if (b["product"], b["price"]) == (a["product"], a["price"])), None)
+                now = reg.product.get(a["product"], {"prices": {}})["prices"].get(a["price"])
+                if first or now:
+                    a["asked_cents"] = first or now["amount_cents"]
 
     def _too_long(self, s: State, view: ProspectView, e: ContextError) -> Command:
         why = f"no message was written, because there is more to keep in mind than fits: {e}"
@@ -442,6 +469,8 @@ class MessageFlow:
             return {}
         with self.db.tx() as con:
             con.execute("UPDATE approvals SET world_id=? WHERE id=?", (str(answer["approval_id"]), s["approval_id"]))
+        if s["kind"] == "reply":
+            self.deals.consult(self._view(s), pipeline.draft(self.db, s["draft_id"])["output"], s["trigger"])
         return {}
 
     def wait_approval(self, s: State) -> dict:

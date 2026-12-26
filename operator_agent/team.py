@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .brief import BriefLoader
@@ -20,11 +21,13 @@ from .gateway import WorldGateway
 from .log import log
 from .models import ModelError
 from .people import staff
+from .pipeline import unanswered
 from .registry import RunRegistry
 
 MAX_QUESTION = 200   # characters
 MAX_WORDS = 28
 MOST_PER_PERSON = 6  # when the entry does not say
+PATIENCE_S = 60      # how long one question lets the people who wait for an answer go first
 SAME = 0.6           # share of the telling words that two questions have in common
 
 
@@ -59,6 +62,7 @@ class Team:
     def __init__(self, db: Database, gateway: WorldGateway, loader: BriefLoader):
         self.db, self.gateway, self.loader = db, gateway, loader
         self._learning = threading.Lock()
+        self.closing = threading.Event()
 
     def _entry(self, run_id: str) -> dict | None:
         return next((e for e in RunRegistry(self.db, run_id).current().discovery.values() if e["audience"] == "owner_people"), None)
@@ -89,8 +93,33 @@ class Team:
         with ThreadPoolExecutor(3, "team") as pool:
             list(pool.map(lambda p: self._interview(run_id, entry, p), self._people(run_id)))
 
+    def first(self, run_id: str) -> None:
+        """The first question, while the session is still being opened. It is one the world or our entry gives, so it needs none of the market's
+        texts. What the answer teaches is learned when those are read (ask)."""
+        entry = self._entry(run_id)
+        if not entry or {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
+            return
+        for p in self.gateway.read(run_id, "list_team")[:1]:
+            if self._asked(run_id, str(p["id"])):
+                return
+            self._put(self._next(run_id, entry, p, []))
+
+    def _put(self, question: dict) -> None:
+        """Ask it, and keep the question before and the answer after."""
+        run_id, person = question["run_id"], question["person"]
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO team_questions VALUES (?,?,?,?,?,?,?)", tuple(question[k] for k in ("run_id", "id", "person", "n", "topic", "question", "built_by")))
+            if question["topic"] == "done":
+                con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body, done) VALUES (?,?,?,'',1)", (run_id, question["id"], person))
+                return
+        answer = self.gateway.read(run_id, "ask_person", person=person, question=question["question"])["answer"]
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)", (run_id, question["id"], person, str(answer or "")))
+
     def _interview(self, run_id: str, entry: dict, p: dict) -> None:
-        person, told = str(p["id"]), 0
+        person = str(p["id"])
+        # An answer from before (the first question, or a restart) is learned first: the next question is built on it.
+        told = self.learn(run_id) if self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND person=? AND done=0", (run_id, person)) else 0
         while True:
             asked = self._asked(run_id, person)
             if any(q["topic"] == "done" for q in asked) and all(q["answer"] is not None or q["topic"] == "done" for q in asked):
@@ -100,17 +129,26 @@ class Team:
                 if len(asked) >= entry.get("max_questions_per_person", MOST_PER_PERSON):
                     return
                 question = self._next(run_id, entry, p, asked, told)
-                with self.db.tx() as con:
-                    con.execute("INSERT OR IGNORE INTO team_questions VALUES (?,?,?,?,?,?,?)", tuple(question[k] for k in (
-                        "run_id", "id", "person", "n", "topic", "question", "built_by")))
-                    if question["topic"] == "done":
-                        con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body, done) VALUES (?,?,?,'',1)", (run_id, question["id"], person))
-                        return
-            answer = self.gateway.read(run_id, "ask_person", person=person, question=question["question"])["answer"]
-            with self.db.tx() as con:
-                con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
-                            (run_id, question["id"], person, str(answer or "")))
+            if question["topic"] != "done":
+                self._customers_first(run_id)
+            self._put(question)
+            if question["topic"] == "done":
+                return
             told = self.learn(run_id)  # so that the next question starts from what this answer told us
+
+    def _customers_first(self, run_id: str) -> None:
+        """A question can keep the world busy for many seconds, and whatever a waiting person needs from it then waits as well. So it is asked
+        when nobody waits, or after a while in any case: in a busy market somebody always waits."""
+        until = time.monotonic() + PATIENCE_S
+        while not self.closing.is_set() and self._somebody_waits(run_id) and time.monotonic() < until and not self.db.query("SELECT 1 FROM sessions WHERE run_id=? AND stopped=1", (run_id,)):
+            self.closing.wait(0.2)
+        if self.closing.is_set():
+            raise RuntimeError("we are closing; the question stays open and is asked after the restart")
+
+    def _somebody_waits(self, run_id: str) -> bool:
+        """A mail without an answer, or news that somebody's answer or order depends on and that is still being worked on."""
+        return bool(unanswered(self.db, run_id) or self.db.query(
+            "SELECT 1 FROM inbox WHERE run_id=? AND state='queued' AND kind IN ('mail.received', 'inbox.message', 'approval.decided', 'owner.changed')", (run_id,)))
 
     def _next(self, run_id: str, entry: dict, p: dict, asked: list[dict], told: int = 0) -> dict:
         person, before, names = str(p["id"]), [q["question"] for q in asked], self._names(run_id)

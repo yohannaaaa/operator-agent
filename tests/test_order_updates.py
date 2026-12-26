@@ -105,3 +105,45 @@ def test_the_customer_hears_that_it_is_live(ordered):
     state["is"] = "live"
     news(door, 1), news(door, 2)
     assert len(bodies(world)) == 2 and bodies(world)[1].endswith("it is live.")
+
+
+def test_two_looks_at_once_find_one_change(ordered):
+    """Practice run 6: two events within a second, and the customer read the same news twice."""
+    import threading
+    door, world, db, state = ordered
+    state["is"], together, usual = "building", threading.Barrier(2), world.instead["crm_get_delivery_order"]
+
+    def slow(args):
+        try:
+            together.wait(0.5)  # both look before either writes, where nothing keeps them apart
+        except threading.BrokenBarrierError:
+            pass
+        return usual(args)
+
+    world.instead["crm_get_delivery_order"] = slow
+    looks = [threading.Thread(target=door.router._order_news, args=("run-1", f"w{i}")) for i in range(2)]
+    [t.start() for t in looks], [t.join(20) for t in looks]
+    assert [b for b in bodies(world) if "has started" in b] == bodies(world)[1:] and len(bodies(world)) == 2
+    assert db.query("SELECT COUNT(*) FROM order_updates")[0][0] == 1
+
+
+def test_the_recorded_news_of_run_6_tells_each_state_once(ordered):
+    """The three webhooks of practice run 6 as they came, each once more under another id, all in the same moment."""
+    from recorded_news import RUN_6
+    door, world, db, state = ordered
+    for item in RUN_6:
+        state["is"] = item["stage"]
+        for copy in ("a", "b"):
+            door.webhook({"webhook_id": f"{item['stage']}-{copy}", "type": "delivery.updated", "run_id": "run-1", "body": {"type": "delivery.updated", "data": item}})
+        assert until(lambda: not db.query("SELECT 1 FROM inbox WHERE state='queued'"))
+    news = bodies(world)[1:]
+    assert len(news) == len(set(news)) == 2 and "has started" in news[0] and "it is live" in news[1]
+
+
+def test_a_state_that_comes_back_is_not_told_again(ordered):
+    door, world, db, state = ordered
+    for s in ("building", "testing", "building"):
+        state["is"] = s
+        door.router._order_news("run-1", f"w-{s}")
+    assert sum("has started" in b for b in bodies(world)) == 1
+    assert [r[0] for r in db.query("SELECT state FROM order_updates ORDER BY n")] == ["building", "testing"]

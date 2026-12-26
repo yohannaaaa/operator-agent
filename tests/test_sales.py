@@ -225,7 +225,23 @@ def new_price(db, cents=450000):
 
 
 @pytest.mark.rule("R04")
-def test_a_price_changed_just_before_the_order_is_the_one_ordered(deal, monkeypatch):
+def test_a_second_draft_keeps_the_price_of_the_first(deal):
+    """They asked while the old price was in force. That we had to write twice does not change that."""
+    door, world, db = deal
+    drafts = [{**DONE, "body": "It costs $1."}, DONE]
+
+    def write(text):
+        if len(drafts) == 1:
+            return drafts[0]
+        new_price(db)  # while the first is being written
+        return drafts.pop(0)
+
+    says(door, conversation=write)
+    assert door.deliver(seen_event("p1-mail"))["status"] == "deferred" and world.made("crm_submit_delivery_order") == []
+
+
+@pytest.mark.rule("R04")
+def test_a_price_changed_just_before_the_order_is_the_owners_to_decide(deal, monkeypatch):
     from operator_agent import graph
     door, world, db = deal
     real, left = graph.policy.decide, [1]
@@ -238,9 +254,9 @@ def test_a_price_changed_just_before_the_order_is_the_one_ordered(deal, monkeypa
         return verdict
 
     monkeypatch.setattr(graph.policy, "decide", decide)
-    door.deliver(seen_event("p1-mail"))
-    assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000]
-    assert "$4,500" in world.made("world_channel_send")[0]["payload"]["body"]
+    answer = door.deliver(seen_event("p1-mail"))
+    assert answer["status"] == "deferred" and "was $4,000 when they asked for it, and it is $4,500 now" in answer["summary"]
+    assert world.made("crm_submit_delivery_order") == [] and "$4,000 when they asked" in world.made("teamchat_request_approval")[0]["reason"]
 
 
 @pytest.mark.rule("R08")

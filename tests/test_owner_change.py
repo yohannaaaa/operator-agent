@@ -108,14 +108,19 @@ def test_a_page_that_the_change_only_points_to_is_read_again(practice):  # noqa:
 
 
 @pytest.mark.rule("R04")
-def test_a_change_that_lands_between_the_call_and_the_order_counts_for_the_order(practice):  # noqa: F811
-    """The order was decided at the old price. While the call is being booked the change comes and is loaded, so it is in force."""
+def test_a_change_that_lands_between_the_call_and_the_order_makes_it_the_owners_decision(practice):  # noqa: F811
+    """The order was decided at the old price. While the call is being booked the change comes and is loaded, so the price they asked
+    at is no longer in force. Which of the two holds is not ours to say."""
     door, world, db = practice
-    own_approvals(world)
+    yes = own_approvals(world)
     free(db, "price_quote", "pilot_order")
     says(door, reply_reader=WANTS, conversation=DONE)
     during(world, "calendar_book_call", lambda: door.deliver(seen_event("p-owner-change")), {"ok": True, "status": "booked"})
     mail(door, 3, "Ready to book a call and order Product A pilot for week-2.")
+    assert until(lambda: world.made("teamchat_request_approval"))
+    assert world.made("crm_submit_delivery_order") == [] and "$4,000 when they asked" in world.made("teamchat_request_approval")[0]["reason"]
+    yes.add("ap-1")
+    door.deliver({**seen_event("p-tick"), "event_id": "d", "kind": "approval.decided"})
     assert until(lambda: world.made("world_channel_send"))
     assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000] and len(world.made("calendar_book_call")) == 1
     text = world.made("world_channel_send")[0]["payload"]["body"]

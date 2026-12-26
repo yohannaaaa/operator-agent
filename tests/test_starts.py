@@ -65,19 +65,27 @@ def test_when_they_are_there_and_agree_the_date_is_committed(deal):
 
 
 @pytest.mark.rule("R24")
-@pytest.mark.parametrize("finance", ["No.", "A general remark.", "", McpError("down", status=500)])
-def test_when_one_of_them_is_there_and_has_not_agreed_nothing_is_ordered_before_the_owners_yes(deal, finance):
+@pytest.mark.parametrize("finance", ["A general remark.", "", McpError("down", status=500)])
+def test_somebody_who_gives_no_clear_answer_holds_nothing(deal, finance):
     door, world, db = deal
-    yes = own_approvals(world)
     with_staff(world, "owner_ops", "owner_finance")
     answers(world, owner_ops="Yes.", owner_finance=finance)
     says(door, answer_reader=READS)
-    door.deliver(seen_event("p1-mail"))
-    assert world.made("crm_submit_delivery_order") == [] and "owner_finance" in world.made("teamchat_request_approval")[0]["reason"]
-    yes.add("ap-1")
-    door.deliver({**seen_event("p-tick"), "event_id": "d", "kind": "approval.decided"})
+    assert door.deliver(seen_event("p1-mail"))["status"] == "handled"
     order = world.made("crm_submit_delivery_order")[0]
     assert order["start_week"] == "week-2" and order["request_text"].endswith("Start pending Ops/Finance confirmation.")
+    assert len(world.made("calendar_book_call")) == len(world.made("world_channel_send")) == 1 and world.made("teamchat_request_approval") == []
+
+
+@pytest.mark.rule("R24")
+def test_after_a_plain_no_the_customer_is_asked_for_another_week(deal):
+    door, world, db = deal
+    with_staff(world, "owner_ops", "owner_finance")
+    answers(world, owner_ops="Yes.", owner_finance="No.")
+    other = {**PLAIN, "body": "We cannot start in week 2. Which other week suits you?"}
+    says(door, answer_reader=READS, conversation=lambda text: other if "we cannot start" in text else DONE)
+    assert door.deliver(seen_event("p1-mail"))["status"] == "handled"
+    assert world.made("crm_submit_delivery_order") == [] and "Which other week suits you?" in body(world)
 
 
 @pytest.mark.rule("R24")
@@ -111,7 +119,7 @@ def test_a_plain_no_of_the_owner_is_no_open_question(deal):
     door, world, db = deal
     answers(world, p_owner="No.")
     door.deliver(seen_event("p1-mail"))
-    assert world.made("crm_submit_delivery_order") == [] and "p_owner: No." in world.made("teamchat_request_approval")[0]["reason"]
+    assert world.made("crm_submit_delivery_order") == [] and any("p_owner: No." in t for t in door.router.executor.models.contexts("conversation")[1:])
 
 
 def test_a_role_without_an_id_that_nobody_has_is_noticed():
@@ -208,3 +216,38 @@ def test_a_colleague_named_by_role_only_is_missed_when_not_there(deal, there, as
     with_staff(world, *there)
     rule = {"id": "B09", "text": "Check with our Ops Lead and Finance Controller before committing pilot start dates."}
     assert set(door.router.flow.deals._whom_to_ask("run-1", rule)) == asked
+
+
+# ---- practice run 6 --------------------------------------------------------------------------------
+def test_a_question_about_the_booked_call_and_a_bare_claim_do_not_leave(deal):
+    door, world, db = deal
+    says(door, conversation={**DONE, "body": "Hi Owen,\n\n{{claim:product-a/ci_gate}}\n\nWould Tuesday at 10:00 work for our call?"}, answer_reader=READS)
+    answers(world)
+    door.deliver(seen_event("p1-mail"))
+    assert body(world) == HI + LINES and world.made("world_channel_send")[0]["evidence_refs"] == []
+
+
+def test_a_claim_stays_when_they_asked_something_beside_the_order(deal):
+    door, world, db = deal
+    says(door, conversation={**DONE, "body": "{{claim:product-a/ci_gate}}"}, answer_reader=READS)
+    answers(world)
+    mail = seen_event("p1-mail")
+    door.deliver({**mail, "payload": {**mail["payload"], "body": mail["payload"]["body"] + " Do you run tests?"}})
+    assert "Every pull request passes" in body(world)
+
+
+@pytest.mark.parametrize("text,stopped", [("Would Tuesday at 10:00 work for a call?", True), ("Shall we talk at 3 pm?", True), ("Shall we talk on day 1 at 10:00?", False),
+                                          ("The work on Friday releases is what we check.", False), ("We look forward to it.", False)])
+def test_a_time_that_nobody_gave_is_not_offered(deal, text, stopped):
+    door, world, db = deal
+    says(door, conversation=[{**PLAIN, "body": text}, PLAIN], answer_reader=READS)
+    door.deliver(seen_event("p1-mail"))
+    assert (len(door.router.executor.models.contexts("conversation")) == 2) is stopped
+
+
+def test_a_bare_piece_of_evidence_is_led_in(deal):
+    door, world, db = deal
+    says(door, conversation={**DONE, "actions": [], "body": "Yes, we do. {{claim:product-a/ci_gate}}"})
+    mail = seen_event("p1-mail")
+    door.deliver({**mail, "payload": {**mail["payload"], "body": "Do you run tests on every change?"}})
+    assert "What we do have today is this: " in body(world)

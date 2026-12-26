@@ -54,9 +54,10 @@ class CrmBehind(Exception):
 
 class Router:
     def __init__(self, db: Database, gateway: WorldGateway, models, registry_root: Path | None = None,
-                 retry_s: float = RETRY_S, inline_s: float = INLINE_S, own_products: bool = False):
+                 retry_s: float = RETRY_S, inline_s: float = INLINE_S, own_products: bool = False,
+                 start_s: float = 0.0):
         self.db, self.gateway, self.root, self.retry_s = db, gateway, registry_root, retry_s
-        self.inline_s = inline_s
+        self.inline_s, self.start_s = inline_s, start_s
         self.executor = Executor(db, models)
         self.flow = MessageFlow(db, gateway, self.executor)
         self.brief = brief.BriefLoader(db, self.executor, own_products)
@@ -70,6 +71,7 @@ class Router:
         self._lanes_lock = threading.Lock()
         self._not_before: dict[tuple[str, str], float] = {}
         self._summaries: dict[tuple[str, str], str] = {}
+        self._texts: dict[str, tuple[list, dict]] = {}
         self._asking: set[str] = set()          # runs whose owner's people are being asked
         self._waiting_for_team: dict[str, bool] = {}
         self._asking_lock = threading.Lock()
@@ -84,8 +86,12 @@ class Router:
             self._adopt_bindings(row["run_id"])
         threading.Thread(target=self._loop, name="dispatcher", daemon=True).start()
 
-    def close(self) -> None:
+    def stop_waiting(self) -> None:
         self._closing = True
+        self.team.closing.set()
+
+    def close(self) -> None:
+        self.stop_waiting()
         self.wake()
         self._pool.shutdown(wait=True)
 
@@ -251,6 +257,9 @@ class Router:
                 continue
             part(run_id)
             self._part_done(run_id, name)
+            if name == "read_tools":
+                self._fetch_texts(run_id)
+                self._first_question(run_id)
             if name == "read_people":
                 self._ask_team(run_id)
 
@@ -289,11 +298,12 @@ class Router:
             done = {r[0] for r in self.db.query("SELECT part FROM setup WHERE run_id=?", (run_id,))}
             first = self.db.query("SELECT owner_brief_id FROM sessions WHERE run_id=?", (run_id,))[0][0]
             # The owner's brief first: it names the products that the other documents are about.
-            for doc in sorted(self.gateway.read(run_id, "list_documents"), key=lambda d: d["id"] != first):
+            docs, texts = self._texts.pop(run_id, None) or (self.gateway.read(run_id, "list_documents"), {})
+            for doc in sorted(docs, key=lambda d: d["id"] != first):
                 name = f"document:{doc['id']}"
                 if name in done:
                     continue
-                text = self.gateway.read(run_id, "read_document", document_id=doc["id"])["text"]
+                text = texts.get(doc["id"]) or self.gateway.read(run_id, "read_document", document_id=doc["id"])["text"]
                 if isinstance(text, str) and text.strip():
                     self._load_text(run_id, text, name)
                     self._part_done(run_id, _version(name, text))
@@ -315,11 +325,55 @@ class Router:
                 self._part_done(run_id, _version(name, text))
         return changed
 
+    def _fetch_texts(self, run_id: str) -> None:
+        """The market does one thing at a time, and while somebody thinks about a question it does nothing else. So the owner's texts are fetched
+        before the first question, and read by a model while it is thought about. What is not fetched here is read later."""
+        if {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
+            return
+        try:
+            docs = self.gateway.read(run_id, "list_documents")
+            self._texts[run_id] = (docs, {d["id"]: self.gateway.read(run_id, "read_document", document_id=d["id"])["text"] for d in docs})
+        except McpError as e:
+            log("texts_not_fetched", run_id=run_id, error=str(e)[:200])
+
+    def _first_question(self, run_id: str) -> None:
+        """In the background, beside the reading of the market's texts."""
+        with self._asking_lock:
+            if run_id in self._asking:
+                return
+            self._asking.add(run_id)
+
+        def work():
+            try:
+                self.team.first(run_id)
+            except (McpError, WriteRefused, RuntimeError) as e:
+                log("first_question_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])  # it is asked again with the others
+            with self._asking_lock:  # _ask_team looks under the same lock, so one of the two goes on with the other questions
+                read = bool(self.db.query("SELECT 1 FROM setup WHERE run_id=? AND part='read_people'", (run_id,)))
+                if not read:
+                    self._asking.discard(run_id)
+            if read:
+                self._team_work(run_id)
+        threading.Thread(target=work, name="first question", daemon=True).start()
+
+    def wait_for_start(self, run_id: str) -> None:
+        """The session is accepted when the market has been read and the owner has answered a first question, or after `start_s` in any
+        case. The contract gives 60 seconds. The first event then finds us ready."""
+        until = time.monotonic() + self.start_s
+        while time.monotonic() < until and not self._closing and not self._stopped(run_id):
+            if self.db.query("SELECT 1 FROM setup WHERE run_id=? AND part='read_people'", (run_id,)) and (
+                    self.db.query("SELECT 1 FROM team_messages WHERE run_id=?", (run_id,)) or run_id not in self._asking):
+                return
+            time.sleep(0.1)
+
     def _ask_team(self, run_id: str) -> None:
         """Ask the owner's people in the background: an answer takes them 20 seconds or more. First messages
         wait for it (_work_plan), replies do not. What fails is asked again at the next tick."""
+        with self._asking_lock:
+            if run_id in self._asking:
+                return
         try:
-            if run_id in self._asking or not self.team.open(run_id):
+            if not self.team.open(run_id):
                 return
         except (McpError, WriteRefused) as e:
             return log("team_failed", run_id=run_id, error=f"{type(e).__name__}: {e}"[:300])

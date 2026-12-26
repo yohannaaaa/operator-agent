@@ -72,7 +72,7 @@ def test_a_request_that_the_world_refuses_goes_to_the_owner_in_words(practice): 
     door, world, db = practice
     world.leads = set()  # whatever we send, this market takes no request
     says(door, reply_reader=READ, conversation={**PLAIN, "body": "Here is a promise: we will call you by Monday."})
-    assert door.deliver(seen_event("p3-airgap"))["status"] == "handled"
+    assert door.deliver(seen_event("p3-airgap"))["status"] == "deferred"
     door.deliver(seen_event("p-tick"))
     assert any("could not be requested" in p["text"] and "unknown subject" in p["text"] for p in world.made("teamchat_post"))
     assert db.query("SELECT outcome FROM outcomes WHERE prospect_id='p3_sec'")[0][0] == "handed_over"

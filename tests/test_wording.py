@@ -88,3 +88,14 @@ def test_a_claim_at_the_end_of_a_sentence_leaves_one_full_stop():
     claim = next(c for c in reg.product["delivery-harness"]["claims"] if c["id"] == "idempotent_requests")["text"]
     assert render("We say: {{claim:delivery-harness/idempotent_requests}}. Shall we talk...", reg) == f"We say: {claim} Shall we talk..."
     assert render("Wait.. what", reg) == "Wait.. what"
+
+
+@pytest.mark.parametrize("text,wrong", [
+    ("We check every change. We check every change.", "stands in it twice"), ("It is {{price:delivery-harness/pilot}}. For that, {{price:delivery-harness/pilot}}, you get one pilot.", "twice"),
+    ("Our tests run on every change. Would you like to invite a colleague to the call?", None)])
+def test_a_letter_that_repeats_itself_goes_back(run, text, wrong):  # noqa: F811
+    r = run()
+    r.event("tick")
+    m = policy.Message(r.db, ProspectView(r.db, "run-1", "ada"), RunRegistry(r.db, "run-1").current(), "reply", {**ANSWER, "body": text, "actions": [CALL]})
+    found = [f for f in policy.decide(m).findings if "contradicts or repeats" in f.reason]
+    assert (wrong in found[0].reason) if wrong else not found

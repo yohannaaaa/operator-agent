@@ -129,9 +129,10 @@ def test_no_first_message_and_no_follow_up_while_the_owners_people_are_asked(run
     assert r.db.query("SELECT 1 FROM drafts WHERE kind='follow_up'")
 
 
-def test_everything_is_read_before_anybody_is_asked_or_written_to(practice):  # noqa: F811
+def test_everything_is_read_before_anybody_is_written_to(practice):  # noqa: F811
     door, world, db = practice
-    assert until(lambda: world.made("ask_person"))
+    assert until(lambda: len(world.made("ask_person")) > 1)
     names = [n for n, _ in world.calls]
-    first = min(names.index("ask_person"), *(names.index(n) for n in ("world_channel_send", "teamchat_request_approval") if n in names), len(names))
+    second = names.index("ask_person", names.index("ask_person") + 1)  # the first question goes out while the texts are read
+    first = min(second, *(names.index(n) for n in ("world_channel_send", "teamchat_request_approval") if n in names), len(names))
     assert {a["page_id"] for n, a in world.calls[:first] if n == "policy_read"} == set(SEEN["pages"]) and "view" in names[:first]

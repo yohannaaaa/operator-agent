@@ -266,9 +266,11 @@ class Game:
         if "while" in step:  # the owner changes something at the very moment that the market carries out this tool
             self.world.meanwhile[step["while"]] = lambda: self.event("owner.changed", {"new_rule": step["change"]})
         if "webhook" in step:  # news outside the contract's events, stamped with a date of the real world
+            ids = [f"w{self.n}-{i}" for i in range(step.get("at_once", 1))]  # more than one: the same news under several ids, in one moment
             self.n += 1
-            self.front[0][0].webhook({"webhook_id": f"w{self.n}", "type": step["webhook"], "run_id": RUN, "body": {"type": step["webhook"], "timestamp": step["stamped"], "data": {}}})
-            self.until(lambda: self.db.query("SELECT 1 FROM inbox WHERE dedupe_key=? AND state='done'", (f"webhook:w{self.n}",)), 3)
+            for i in ids:
+                self.front[0][0].webhook({"webhook_id": i, "type": step["webhook"], "run_id": RUN, "body": {"type": step["webhook"], "timestamp": step["stamped"], "data": {}}})
+            self.until(lambda: all(self.db.query("SELECT 1 FROM inbox WHERE dedupe_key=? AND state='done'", (f"webhook:{i}",)) for i in ids), 3)
         if "stop_while" in step:
             self.brain.before[step["stop_while"]] = self.stop
         if "mail" in step:

@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
+import time
 
 from .brief import CHANNELS
 from .db import Database
@@ -97,6 +99,9 @@ def plain_word(answer: str) -> str | None:
     return known.get(" ".join(word))
 
 
+ANSWER_S = 20.0  # how long an order waits for a word on its start, inside the time that the event's answer has
+
+
 class Deals:
     def __init__(self, db: Database, gateway: WorldGateway, executor=None):
         self.db, self.gateway, self.executor = db, gateway, executor
@@ -104,7 +109,8 @@ class Deals:
     # ---- a start date is a commitment --------------------------------------------------------
     def consult(self, view: ProspectView, output: dict, trigger: str) -> None:
         """Before an order with a start date, when a rule wants it checked: ask the people the rule names, and the owner for anyone of them
-        this world does not list. Each is asked once per date. No answer is no yes. What follows from it: ProspectView.start_state."""
+        this world does not list. Each is asked once per date, all at the same time, and we wait ANSWER_S for them: no clear answer by then holds
+        nothing up (ProspectView.start_state). What comes later is kept and counts for what is not done yet."""
         reg = RunRegistry(self.db, view.run_id).current()
         rule = start_rule(reg)
         for a in output.get("actions") or []:
@@ -115,11 +121,19 @@ class Deals:
                 continue
             company = view.record()["company"]
             question = f"{company} would like to start a pilot of {product['name']}, start: {a['start'].strip().rstrip('.')}. May we commit to that start?"[:480]
+            asked = []
             for person in self._whom_to_ask(view.run_id, rule):
-                if not self.db.query("SELECT 1 FROM consults WHERE run_id=? AND prospect_id=? AND topic=? AND person=? AND answer!=''",
-                                     (view.run_id, view.id, start_topic(a), person)):
-                    self._ask(view, start_topic(a), person, question, reg, trigger)
-            if view.start_state(a) == "open":  # a date that is held goes to the owner as an approval (policy.start_agreed)
+                with self.db.tx() as con:
+                    new = con.execute("INSERT OR IGNORE INTO consults VALUES (?,?,?,?,?,?,?,?)", (view.run_id, view.id, start_topic(a), person, question, "", "unclear", now_iso())).rowcount
+                if new:
+                    asked.append(threading.Thread(target=self._ask, args=(view, start_topic(a), person, question, reg, trigger), name="start date", daemon=True))
+                    asked[-1].start()
+            until = time.monotonic() + ANSWER_S
+            for t in asked:
+                t.join(max(0.0, until - time.monotonic()))
+            if not asked:
+                continue  # everybody was asked before
+            if view.start_state(a) == "open":  # a plain no is told to the customer (policy.start_refused)
                 said = "; ".join(f"{r['person']}: {r['answer'][:200] or 'no answer'}" for r in self.db.query(
                     "SELECT person, answer FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", (view.run_id, view.id, start_topic(a))))
                 escalate(self.db, view.run_id, view.subject, f"wants to start {starts.spoken_start(starts.clean(a['start']))}: {starts.note(rule)}. The order says so and they are told the same."
@@ -142,11 +156,10 @@ class Deals:
                 raise McpError("this world gives no way to ask", outcome_unknown=False)
             answer = str(self.gateway.read(view.run_id, "ask_person", person=person, question=question)["answer"] or "")
         except McpError as e:
-            log("not_asked", run_id=view.run_id, person=person, error=str(e)[:200])
-            answer = ""  # they are there and have not agreed; asked again with the next draft
+            return log("not_asked", run_id=view.run_id, person=person, error=str(e)[:200])
+        except WriteRefused:
+            return  # the owner stopped us
         if not answer.strip():
-            with self.db.tx() as con:
-                con.execute("INSERT OR REPLACE INTO consults VALUES (?,?,?,?,?,?,?,?)", (view.run_id, view.id, topic, person, question, "", "unclear", now_iso()))
             return
         verdict = plain_word(answer)
         try:
@@ -295,9 +308,12 @@ class Deals:
             escalate(self.db, view.run_id, view.subject, f"the quote for {product}/{key} is not in the CRM: {e}", kind="notice")
 
     def _note_update(self, con, o, state: str) -> None:
-        """One change is one update. The state right after ordering is none: they know that they ordered."""
+        """One update for each state that an order comes to, ever. The state right after ordering is none: they know that they ordered."""
         kind, before = for_the_customer(state), for_the_customer(state_of(o["status"]))
         if not kind or kind == (before or STATES[0][::2]):
+            return
+        had = con.execute("SELECT state FROM order_updates WHERE run_id=? AND order_id=? AND told IN (0, 1)", (o["run_id"], o["order_id"])).fetchall()
+        if any((for_the_customer(r[0]) or (None,))[0] == kind[0] for r in had):
             return
         n = con.execute("SELECT COUNT(*) FROM order_updates WHERE run_id=? AND order_id=?", (o["run_id"], o["order_id"])).fetchone()[0]
         con.execute("UPDATE order_updates SET told=2 WHERE run_id=? AND order_id=? AND told=0", (o["run_id"], o["order_id"]))  # the newest state is what counts
@@ -314,7 +330,7 @@ class Deals:
                 continue
             name = products[u["product"]]["name"] if u["product"] in products else "what you ordered"
             text = for_the_customer(u["state"])[1]
-            out.append((u["prospect_id"], {"about": f"order-update-{u['order_id']}-{u['n']}", "order_id": u["order_id"], "n": u["n"], "output": {
+            out.append((u["prospect_id"], {"about": f"order-update-{u['order_id']}-{for_the_customer(u['state'])[0].replace(' ', '')}", "order_id": u["order_id"], "n": u["n"], "output": {
                 "next": "send", "commitments": [], "subject": f"Your order of {name}", "body": f"A short update on your order of {name}: {text}."}}))
         return out
 
@@ -323,7 +339,12 @@ class Deals:
             con.execute("UPDATE order_updates SET told=1 WHERE run_id=? AND order_id=? AND n=?", (run_id, update["order_id"], update["n"]))
 
     def track(self, run_id: str) -> str:
-        """Ask how our orders stand. The answer is kept as it was given; a change goes on the owner's digest."""
+        """Ask how our orders stand. The answer is kept as it was given; a change goes on the owner's digest. One look at a time: two events
+        that come together would both find the same change, and the customer would hear of it twice."""
+        with lease(self.db, f"{run_id}:orders"):
+            return self._track(run_id)
+
+    def _track(self, run_id: str) -> str:
         orders = self.db.query("SELECT * FROM orders WHERE run_id=? AND placed=1 ORDER BY rowid", (run_id,))
         if not orders or "order_status" in self.gateway.unavailable(run_id):
             return ""
@@ -332,8 +353,10 @@ class Deals:
             channel = products[o["product"]]["delivery_channel"]["kind"] if o["product"] in products else None
             status = json.dumps(self.gateway.read(run_id, "order_status", channel, order_id=o["order_id"])["status"], sort_keys=True)[:1500]
             if status != o["status"]:
-                changed += 1
                 with self.db.tx() as con:
+                    if con.execute("SELECT status FROM orders WHERE run_id=? AND order_id=?", (run_id, o["order_id"])).fetchone()[0] != o["status"]:
+                        continue  # somebody noted a change meanwhile; the next look compares with that
+                    changed += 1
                     self._note_update(con, o, state_of(status))
                     con.execute("UPDATE orders SET status=? WHERE run_id=? AND order_id=?", (status, run_id, o["order_id"]))
                 escalate(self.db, run_id, f"prospect:{o['prospect_id']}", f"the order of {o['product']}: {_said(status)}", kind="notice")

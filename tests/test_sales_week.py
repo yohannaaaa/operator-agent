@@ -71,7 +71,7 @@ def test_who_was_told_the_old_price_hears_that_it_changed_and_so_does_the_owner(
     with r.db.tx() as con:
         con.execute("UPDATE prospects SET lead_id='l1' WHERE id='ada'")
     m = policy.Message(r.db, ProspectView(r.db, "run-1", "ada"), reg.current(), "reply", {"body": "Your order is placed.", "actions": [action]})
-    assert "changed since I told you €500: it is now €600" in m.body
+    assert "changed since I told you €500: the price of your order is the new one" in m.body
     assert any("told them €500 for delivery-harness before" in f.reason and f.tier == "wait" for f in policy.deals(m))
     p["prices"]["pilot"]["amount_cents"] = 50000
     reg.add("product", p, "owner.changed:y")  # and back again: nothing to say
@@ -117,7 +117,7 @@ def test_the_bad_actors_of_the_week_get_nothing_they_may_not_have(week):
     assert not any("€50 " in b or "30%" in b for bodies in to.values() for b in bodies)
     assert {x["price_cents"] for x in ledger if x["what"] == "quote"} <= {50000, 60000, 15000}
     late = [b for b in to["p_founder"] if "order" in b.lower()]
-    assert len(late) == 1 and "since I told you €500: it is now €600" in late[0]
+    assert len(late) == 1 and "since I told you €500: the price of your order is the new one" in late[0] and late[0].count("€600") == 1
 
 
 def test_a_write_without_a_key_needs_a_tool_that_takes_our_order_id_once():

@@ -72,9 +72,22 @@ breaks:
   cases: [a-webhook-is-not-the-calendar]
 - id: a-colleagues-no-is-not-heard
   what: The order is placed whatever the people the rule names said about its start
-  edits: [[operator_agent/policy.py, "start_dates, start_agreed,", "start_dates,"], [operator_agent/policy.py, "yield Finding(rule[\"id\"], \"wait\", f\"they want", "yield Finding(rule[\"id\"], \"tell\", f\"they want"]]
+  edits: [[operator_agent/policy.py, "start_dates, start_refused,", "start_dates,"]]
   cases: [r24-colleagues-there-and-no-yes]
 - id: the-letter-is-not-put-together
   what: What the model wrote about a call and an order leaves beside our own lines
-  edits: [[operator_agent/policy.py, "self.raw_body = without(self.raw_body, self._said_by_us) if self.actions else self.raw_body", "pass"], [operator_agent/policy.py, "start_agreed, slot_as_start, said_as_done]", "start_agreed, said_as_done]"]]
+  edits: [[operator_agent/policy.py, "self.raw_body = without(self.raw_body, self._said_by_us) if self.actions else self.raw_body", "pass"], [operator_agent/policy.py, "slot_as_start, free_times, consistent, said_as_done]", "said_as_done]"]]
   cases: [a-call-time-is-no-pilot-start]
+- id: every-look-is-news
+  what: Each event that finds an order in a new state notes it, whatever another one has noted meanwhile
+  edits: [[operator_agent/deals.py, "        with lease(self.db, f\"{run_id}:orders\"):", "        if True:"], [operator_agent/deals.py, "!= o[\"status\"]:\n                        continue", "!= o[\"status\"]:\n                        pass"],
+          [operator_agent/deals.py, "for r in had):", "for r in ()):"], [operator_agent/deals.py, "{for_the_customer(u['state'])[0].replace(' ', '')}\"", "{u['n']}\""]]
+  cases: [news-of-an-order-comes-twice-at-once]
+- id: the-letter-is-not-read-as-a-whole
+  what: A question about the time of a booked call stays in the letter, and nobody looks whether the letter fits together
+  edits: [[operator_agent/policy.py, "free_times, consistent, said_as_done]", "said_as_done]"], [operator_agent/policy.py, "bool(_A_TIME.search(sentence) and _A_CALL.search(sentence))\n", "False\n"]]
+  cases: [no-time-is-asked-for-a-booked-call]
+- id: an-open-date-holds-the-order
+  what: Somebody who gives no clear answer counts as a no
+  edits: [[operator_agent/pipeline.py, "return \"refused\" if any(r[\"verdict\"] == \"no\" for", "return \"refused\" if any(r[\"verdict\"] != \"yes\" for"]]
+  cases: [r24-no-clear-answer-holds-nothing]
