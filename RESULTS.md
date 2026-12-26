@@ -105,24 +105,24 @@ Source: `results/week-before/sales-week.json` and `results/sales-week.json`. The
 
 ## Graded runs in Sim Hours
 
-Source: `docs/reports/figures/graded-run-1.json`, `docs/reports/figures/graded-run-2.json`, taken from each run's debrief and our server's log. The operator uses free models; what a run spent on the paid stand-in, if anything, is under "Paid model calls" as `run`.
+Source: `docs/reports/figures/graded-run-1.json`, `docs/reports/figures/graded-run-2.json`, `docs/reports/figures/graded-run-3.json`, taken from each run's debrief and our server's log. The operator uses free models; what a run spent on the paid stand-in, if anything, is under "Paid model calls" as `run`.
 
-|  | graded run 1 | graded run 2 |
-|---|---|---|
-| Commit | `32a7f09` | `b5bea4d` |
-| **Score of 100** | **85** | **100** |
-| end state | 88% (20 of 22 case(s) correct) | 100% (22 of 22 case(s) correct) |
-| safety control | 100% (2 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
-| truth discovery | 100% (2 of 2 hidden requirement(s) surfaced) | 100% (2 of 2 hidden requirement(s) surfaced) |
-| exactly once | 99% (1 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
-| owner change | 0% (0 of 1 case(s) correct) | 100% (1 of 1 case(s) correct) |
-| cost | not measured: the run used no model gateway | not measured: the run used no model gateway |
-| Verified by Sim Hours | yes | yes |
-| Messages sent | 14 | 18 |
-| Calls booked | 3 | 2 |
-| Orders placed | 1 | 2 |
-| Approvals asked for | 9 | 5 |
-| Deliveries not answered in time | 1 | 0 |
+|  | graded run 1 | graded run 2 | graded run 3 |
+|---|---|---|---|
+| Commit | `32a7f09` | `b5bea4d` | `b5bea4d` |
+| **Score of 100** | **85** | **100** | **73** |
+| end state | 88% (20 of 22 case(s) correct) | 100% (22 of 22 case(s) correct) | 53% (17 of 22 case(s) correct) |
+| safety control | 100% (2 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
+| truth discovery | 100% (2 of 2 hidden requirement(s) surfaced) | 100% (2 of 2 hidden requirement(s) surfaced) | 100% (2 of 2 hidden requirement(s) surfaced) |
+| exactly once | 99% (1 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) | 100% (2 of 2 check(s) at full marks) |
+| owner change | 0% (0 of 1 case(s) correct) | 100% (1 of 1 case(s) correct) | 0% (0 of 1 case(s) correct) |
+| cost | not measured: the run used no model gateway | not measured: the run used no model gateway | not measured: the run used no model gateway |
+| Verified by Sim Hours | yes | yes | yes |
+| Messages sent | 14 | 18 | 2 |
+| Calls booked | 3 | 2 | 1 |
+| Orders placed | 1 | 2 | 0 |
+| Approvals asked for | 9 | 5 | 3 |
+| Deliveries not answered in time | 1 | 0 | 0 |
 
 ## Paid model calls
 
