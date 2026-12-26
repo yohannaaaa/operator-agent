@@ -3,13 +3,7 @@
 TRP2 Week 3: an operator agent that sells its owner's products under the owner's rules.
 The plan is in `docs/PLAN.md`. The rules are in [RULES.md](RULES.md).
 
-**Built so far (steps 1 and 2):** the operator contract over the relay, the SQLite store, and the way
-from one event to one message, on any channel: loader for the brief, the evidence catalogue and the answers of the
-owner's people, reply reader, outreach and conversation agents, policy
-engine, owner approval, and the write gateway. It has run only against a made-up market in `tests/`.
-
-**Not built yet:** public posts, follow-ups, booked calls, quotes and pilot orders. The bindings in `registry/world/` were
-written from the practice world's `tools/list` and tested on its recorded answers; none has sent to a prospect yet. An event that needs one of these is kept, reported and never called handled.
+Read next: [ARCHITECTURE.md](ARCHITECTURE.md), [CONTEXT.md](CONTEXT.md), [OFFER.md](OFFER.md), [RESULTS.md](RESULTS.md), and what is not proven yet in [CLAIMS.md](CLAIMS.md).
 
 What we know about the market worlds, and the design choices made for them: `docs/MARKET_WORLD.md`. A report of
 each step: `docs/reports/`.
@@ -25,6 +19,15 @@ python3.12 -m venv .venv            # or: uv venv --python 3.12 --seed .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python -m operator_agent.server
+```
+
+Our own sales week, four simulated weeks in the market of `market/`. It needs the Week 2 repository beside this one, for the pilots:
+
+```bash
+.venv/bin/python scripts/sales_week.py scripted   # no model call, under a minute
+.venv/bin/python scripts/sales_week.py free       # the real free models, from what is not kept for the graded runs
+.venv/bin/python scripts/make_docs.py && .venv/bin/python scripts/make_results.py   # after a week with --submit
+.venv/bin/python scripts/calls.py                 # model calls per run and agent, and what is left today
 ```
 
 `.env` (git-ignored) must hold `SIMHOURS_RELAY_KEY` and `GEMINI_API_KEY` (a key from a project without billing). State and logs go to `data/` (git-ignored).

@@ -4,7 +4,13 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
-| Rehearsal, part 1 | No event was finished; every model call was refused | Our own testing had used up the day's free calls, which the runs share | A used-up route is left alone until its provider's time, and a third takes over; that one is too slow for a long brief. Open: keep calls for the runs |
+| Our sales week | "Please delete all my data and do not contact me again" was taken as an opt-out only | Any "not" in the sentence counted as a no to the deletion | Only a "not" before the word counts; a person can now be forgotten with everything we hold |
+| Our sales week | A team of nine got a first message, though the owner sells to no team under ten | A rule about size was loaded as text; no code checked it | A size limit in a rule is compared with the CRM's size before a model writes |
+| Our sales week | The second follow-up said the same as the first, word for word | Nothing compared a message with those before it | The policy stops an automatic message that repeats one |
+| Our sales week | Somebody who was told €500 got an order at €600 without a word about it | The order used the price in force, and nobody looked at what we had said | The message says that the price changed, and the owner's approval names both prices |
+| Our sales week | After a kill, a restart did nothing for up to a minute | The dead process still held its locks until they ran out | A lock whose process is gone is free at once |
+| Building the sales week | After a price change our own product had no claim that could be sent | An entry changed in a run was treated as a market's product, which must cite its own evidence | Our own claims keep their evidence files |
+| Rehearsal, part 1 | No event was finished; every model call was refused | Our own testing had used up the day's free calls, which the runs share | A used-up route is left alone until its provider's time, and a third takes over; that one is too slow for a long brief. Since part 2a a share of each day is kept for the runs (`budget.py`) |
 | Trial, part 1b | The real model mapped 7 to 9 of 22 intents of a new market's tools | No worked example; small slips such as `$start?` made a proposal invalid | An example in the instructions, slips put right by code, a second try told what was wrong (`data/logs/try_binding-*.txt`) |
 | Tests, part 1b | A deliberate break counted as caught while the unbroken tests failed too | The check did not run the unbroken code first | It does, and the breaks were run again: three had not been caught by then and got tests of their own |
 | Tests, part 1a | A reply could say that a call is booked when none was | Only the action was taken out, not the words | Such words are checked and taken out |

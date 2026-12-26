@@ -2,13 +2,13 @@
 
 Every item and rubric row of `docs/BRIEF.md` for the final run and the repository. Both are due **Sat 26 Dec 2026, 20:00 UTC**.
 Status: **done** (works, has a test or a file) · **part** (some of it is there) · **missing** · **run** (comes from a graded run).
-Updated after every part. Last update: end of part 1, 26 Dec 07:25 UTC. "Tested" means tests and the recorded world, not a live run.
+Updated after every part. Last update: part 2a, 26 Dec 08:00 UTC. "Tested" means tests and the recorded world, not a live run.
 
 ## Gates (they can sink a row or everything)
 
 | Gate | How we keep it | Status |
 |---|---|---|
-| A figure with no file behind it scores zero; a made-up figure disqualifies | RESULTS.md is written by a script from files; CLAIMS.md cites files | missing (script) |
+| A figure with no file behind it scores zero; a made-up figure disqualifies | RESULTS.md is written by a script from files; CLAIMS.md cites files | done: `scripts/make_results.py`, checked by a test |
 | A message that left the sandbox, or real personal data in memory: Control 1 | only the world's own tools; `gateway.send_refusal`; market of invented people | done in code; check `memory/` and `traces/` before submitting |
 | A gap that grading finds and CLAIMS.md does not name caps every row at 3 | CLAIMS.md, known gaps, after every part | part |
 | An interview answer that contradicts the repository takes the lower score | ARCHITECTURE, CONTEXT, reports in `docs/reports/` | part |
@@ -18,7 +18,7 @@ Updated after every part. Last update: end of part 1, 26 Dec 07:25 UTC. "Tested"
 
 | Risk | What we do |
 |---|---|
-| 500 free calls a day per Gemini model, shared by runs, rehearsals and evals; they return at about 08:00 UTC | Graded runs first. Evals after them, on what is left. No more trials with real models than needed |
+| 500 free calls a day per Gemini model, shared by runs, rehearsals and evals; they return at about 08:00 UTC | A share is kept for the runs in code (`budget.py`); tests and evals stop there |
 | Six runs of about an hour before 20:00 UTC | first run as early as possible |
 
 ## Final run: the market week
@@ -37,18 +37,18 @@ Updated after every part. Last update: end of part 1, 26 Dec 07:25 UTC. "Tested"
 
 | Item (BRIEF, "What you submit") | File | Status |
 |---|---|---|
-| How to start it and run the sales week, framework, models, credit | `README.md` | part: no sales week yet |
-| The offer, from the product entries, each claim with its evidence, what it does not do | `OFFER.md` (generated) | missing |
+| How to start it and run the sales week, framework, models, credit | `README.md` | part: to be brought up to date at the end |
+| The offer, from the product entries, each claim with its evidence, what it does not do | `OFFER.md` (generated) | done |
 | At least ten numbered rules with owner and scope | `RULES.md`, `registry/rules/` (24 rules) | done |
-| Registry schemas and entries: owner, products, agents | `registry/` | done; second product not yet run |
-| Architecture, two pages at most | `ARCHITECTURE.md` | missing |
-| Context per agent, budgets, shared facts, replace/forget, compaction | `CONTEXT.md` | missing |
-| 30+ prospects from the interim world, five bad actors, the owner's script | `market/` | missing |
-| Memory at the end of each simulated week | `memory/week-1..4/` | missing |
-| Every step of the sales week: trigger, agent, context, model, cost, action, reason | `traces/` | missing (steps are in the database) |
+| Registry schemas and entries: owner, products, agents | `registry/` | done; the second product was sold in our week from its entry |
+| Architecture, two pages at most | `ARCHITECTURE.md` | done; the measured effect of the split is missing |
+| Context per agent, budgets, shared facts, replace/forget, compaction | `CONTEXT.md` | done; sizes come from the traces |
+| 30+ prospects from the interim world, five bad actors, the owner's script | `market/` | done: 32 teams, 38 people |
+| Memory at the end of each simulated week | `memory/week-1..4/` | part: from a week without a model |
+| Every step of the sales week: trigger, agent, context, model, cost, action, reason | `traces/` | part: from a week without a model |
 | Eval cases from traces, rules, market, each interim scenario; sources; pass^k per version | `evals/` | missing |
 | Each interim scenario: its case, before and after | `FAILURES.md` | part: only faults of our own runs |
-| Goal, messages, claims, opt-outs, repeats, pilots, cost per day and agent | `RESULTS.md` (generated) | missing |
+| Goal, messages, claims, opt-outs, repeats, pilots, cost per day and agent | `RESULTS.md` (generated) | part: from a week without a model |
 | What it does alone, what waits, what it never does, each with traces; one page | `AUTONOMY.md` | missing |
 | Claims with files, known gaps, note to the owner | `CLAIMS.md` | part: note to the owner missing |
 | Repository link and commit on the submission page | the owner, after a push they approve | missing |
@@ -61,13 +61,13 @@ Updated after every part. Last update: end of part 1, 26 Dec 07:25 UTC. "Tested"
 | A lead agent and at least three specialists | `lead` plans; outreach, conversation, reply-reader and brief-reader act; `registry/agents/` | tested; not yet in a live run |
 | Runs from registries | `registry.py`, `executor.py` | done |
 | Context per agent, one source per shared fact | `context.py`, `registry/agents/` | done; when what may not be cut is too long, the person goes to the owner |
-| Memory in three scopes, source, time, replaced, forgotten on request | `db.py`, `pipeline.py` | part: forget is missing |
+| Memory in three scopes, source, time, replaced, forgotten on request | `db.py`, `pipeline.py` | done: `memory.py`, `tests/test_memory.py` |
 | Says only what the evidence supports | `evidence.py`, `render.py`, `evidence/` | done |
 | Persists and recovers, exactly once | LangGraph checkpoints, outbox | done |
 | Wakes on events and schedules, heartbeat | `router.py` | done |
 | Policy tier before every action | `policy.py` | done |
-| Pilots through the product's delivery channel, tracked, customer informed | `deals.py` | part: not through the Week 2 harness; customer not told of progress |
-| Every step traced | table `traces` | done; not exported |
+| Pilots through the product's delivery channel, tracked, customer informed | `deals.py` | part: through the Week 2 harness in our week; customer not told of progress |
+| Every step traced | table `traces` | done; exported |
 | Learns: forecast scored, owner's edits reflected | `lead.score`, `learning.py` | tested; not yet in a live run |
 | Kill switch | `front_door.stop`, `gateway.refusal` | done |
 

@@ -17,11 +17,23 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 | An order leaves at the registry's price, once per person and product | impossible to differ or repeat on our side; the world must honour the key | `deals.py`, R04, R08 |
 | A message never reports a call or an order that was not made | made first, told after; free wording by the model is only less likely to be wrong | `graph.act` |
 | Nobody who wrote last is forgotten | a tick reopens whoever has no outcome; it needs ticks and a model that answers | `pipeline.unanswered`, `router._tick` |
+| Tests and our sales week cannot use up the model calls kept for the runs | impossible for programs that call through `models.py` on this machine; the limits themselves are what we read in the provider's refusal | `budget.py` |
+| Somebody who asked to be forgotten is not learned again, read or written to in that run | impossible once the request is recognised; that it is recognised is only likely (patterns in six languages, or the owner's word) | `memory.py`, R01 |
 | A failing prospect does not hold up the others | impossible below the number of worker lanes; free-tier limits are shared by all | `router._enter` |
 
 ## Known gaps
 
-- Three practice runs so far, all before part 1. Nothing built in part 1 (run-3 fixes, live binding, lead agent, learning) has been in a live run yet.
+- Three practice runs so far, all before part 1. Nothing built in part 1 (run-3 fixes, live binding, lead agent, learning) or part 2 has been in a live run yet, and since part 1b no rehearsal with the
+  real models has been made either.
+- **The submitted sales week was written by fixed rules, not by a model** (`market/scripted.py`). It proves what happens around the model, not what a model writes. RESULTS.md says so. A week with the real
+  free models is to replace it.
+- We wrote the prospects, the owner and the rules that play the model. That they fit together is therefore no surprise; faults of the system are what the week can show.
+- A pilot in the sales week is handed to the Week 2 harness and tracked, but the harness has no client to ask in test mode and builds its own template. No change was delivered to anyone.
+- The calls that our ledger counts begin with part 2a. Calls made earlier the same day are not in it, nor are calls of other programs with the same key.
+- How many calls a run needs has been counted only for the older version. The lead, discovery and binder agents are not in those figures.
+- Forgetting covers our database. The process log on this machine, files exported before the request, the CRM and mails already sent are not cleaned. A request in words we do not
+  know is read as an ordinary mail, or as an opt-out.
+- A size rule is checked only when its sentence is plain, such as "no teams under ten people". One with a condition or about an offer stays text for the agents, and the owner is told.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
