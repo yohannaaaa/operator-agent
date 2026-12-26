@@ -45,6 +45,17 @@ class Transport:
             raise McpError(f"{type(e).__name__}: {e}"[:300], status=400) from e
 
 
+class Named:
+    """Tells the ledger of paid calls which agent asks: the one whose instructions open the text."""
+
+    def __init__(self, models, agents: dict):
+        self.models, self.agents = models, agents
+
+    def complete(self, routes, system, user, schema):
+        who = next((k for k, a in self.agents.items() if system.startswith(a["instructions"].strip())), None)
+        return self.models.complete(routes, system, user, schema, agent=who)
+
+
 def settled(db: Database, run_id: str, event_id: str, within_s: float) -> str:
     """Wait until an event is handled, or parked for a later one."""
     t0 = time.monotonic()
@@ -60,7 +71,12 @@ def main() -> None:
     port, folder, models = int(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     line = Line(("127.0.0.1", port), os.environ["SALES_WEEK_KEY"].encode())
     line.connect()
-    if models == "free":
+    if models == "paid":
+        from operator_agent import models as m
+        from operator_agent import registry
+        from market.paid import PaidModels
+        brain, wait = Named(PaidModels(m, "sales week"), registry.load(folder / "registry").agent), 600.0
+    elif models == "free":
         from operator_agent.models import Models
         brain, wait = Models(), 600.0
     else:
@@ -69,7 +85,7 @@ def main() -> None:
     db = Database(folder / "operator.db")
     gateway = WorldGateway(db, Transport(line.world()), backoff_s=0.05)
     gateway.recover()
-    router = Router(db, gateway, brain, folder / "registry", retry_s=0.2 if models != "free" else 5.0, inline_s=45, own_products=True)
+    router = Router(db, gateway, brain, folder / "registry", retry_s=0.2 if models == "scripted" else 5.0, inline_s=45, own_products=True)
     door = FrontDoor(db, stop_drain_s=2, router=router)
     router.start()
     orders, answers = line.orders(), line.answers()

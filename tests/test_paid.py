@@ -49,6 +49,7 @@ def test_a_call_is_recorded_with_model_tokens_and_cost(shop):
 def test_the_cap_is_never_passed_by_many_at_once(shop, monkeypatch):
     brain, ledger, answers, sent = shop
     monkeypatch.setattr(paid, "MAX_PAID_USD", 0.05)
+    monkeypatch.setattr(paid, "RESERVE_USD", 0.0)
     answers.append(good(cost=0.009))
     failed = []
 
@@ -95,3 +96,23 @@ def test_the_operator_cannot_reach_the_paid_key(monkeypatch):
         models.check_free(f"openrouter-paid:{paid.MODEL}")
     with pytest.raises(models.ModelError):
         models.check_free(f"openrouter:{paid.MODEL}")
+
+
+def test_evals_and_the_sales_week_leave_the_reserve(shop, monkeypatch):
+    brain, ledger, answers, sent = shop
+    answers.append(good(cost=2.19))
+    brain.complete([], "s", "u", SCHEMA)
+    with pytest.raises(models.ModelError, match="kept for a run"):
+        brain.complete([], "s", "u", SCHEMA)
+    assert len(sent) == 1 and round(paid.MAX_PAID_USD - ledger.spent(), 2) >= paid.RESERVE_USD == 0.30
+
+
+def test_the_ledger_names_the_agent_of_the_sales_week(shop):
+    from market.agent import Named
+    from operator_agent import registry
+    brain, ledger, answers, sent = shop
+    agents = registry.load().agent
+    answers.append(good())
+    for a in agents.values():
+        Named(brain, agents).complete([], a["instructions"].strip() + "\n\nmore", "u", SCHEMA)
+    assert [r["agent"] for r in ledger.rows()] == list(agents)

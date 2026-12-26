@@ -2,6 +2,7 @@
 
   .venv/bin/python scripts/sales_week.py scripted            no model call; plays the model by fixed rules (market/scripted.py)
   .venv/bin/python scripts/sales_week.py free                the real free models, from what the reserve leaves (scripts/calls.py)
+  .venv/bin/python scripts/sales_week.py paid                one paid model under the hard cap of market/paid.py; every call is in its ledger
   ... --submit                                               write traces/, memory/ and results/ in the repository
 
 Pilots go through the Week 2 harness's own front door (Factory contract v1), started here from ../delivery-harness with an
@@ -99,7 +100,7 @@ class Agent:
 
 
 def main() -> None:
-    models = next((a for a in sys.argv[1:] if a in ("scripted", "free")), "scripted")
+    models = next((a for a in sys.argv[1:] if a in ("scripted", "free", "paid")), "scripted")
     folder = ROOT / "data" / "sales-week" / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{models}-{os.getpid()}"
     folder.mkdir(parents=True)
     shutil.copytree(ROOT / "registry", folder / "registry")

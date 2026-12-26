@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_PAID_USD = 2.50
+RESERVE_USD = 0.30  # of the cap: the last cents that evals and the sales week leave for a run in Sim Hours, by the owner's word of 26 Dec
 MODEL = "google/gemini-3.5-flash-lite"
 USD_IN, USD_OUT = 0.30e-6, 2.50e-6  # a token, from OpenRouter's public list on 26 Dec 2026
 KEY = "OPENROUTER_PAID_API_KEY"
@@ -53,13 +54,17 @@ class Ledger:
     def _open(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=30, isolation_level=None)
 
+    def left(self) -> float:
+        """What evals and the sales week may still spend."""
+        return MAX_PAID_USD - RESERVE_USD - self.spent()
+
     def begin(self, most_usd: float, purpose: str, agent: str | None) -> int:
         with closing(self._open()) as con:
             con.execute("BEGIN IMMEDIATE")  # two processes cannot both take the last cents
             spent = con.execute("SELECT COALESCE(SUM(usd), 0) FROM calls").fetchone()[0]
-            if spent + most_usd > MAX_PAID_USD:
+            if spent + most_usd > MAX_PAID_USD - RESERVE_USD:
                 con.execute("ROLLBACK")
-                raise CapReached(f"${spent:.4f} of ${MAX_PAID_USD:.2f} is spent or booked")
+                raise CapReached(f"${spent:.4f} of ${MAX_PAID_USD:.2f} is spent or booked, and ${RESERVE_USD:.2f} is kept for a run")
             row = con.execute("INSERT INTO calls (at, purpose, agent, model, usd) VALUES (?,?,?,?,?)",
                               (datetime.now(timezone.utc).isoformat(timespec="seconds"), purpose, agent, MODEL, most_usd)).lastrowid
             con.execute("COMMIT")

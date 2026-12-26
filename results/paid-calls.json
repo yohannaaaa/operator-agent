@@ -1,0 +1,125 @@
+{
+ "cap_usd": 2.5,
+ "calls": [
+  {
+   "id": 1,
+   "at": "2026-12-26T15:41:42+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1585,
+   "tokens_out": 80,
+   "usd": 0.0006755,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 2,
+   "at": "2026-12-26T15:41:43+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1525,
+   "tokens_out": 15,
+   "usd": 0.000495,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 3,
+   "at": "2026-12-26T15:41:44+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1534,
+   "tokens_out": 79,
+   "usd": 0.0006577,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 4,
+   "at": "2026-12-26T15:41:45+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "discovery",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1620,
+   "tokens_out": 28,
+   "usd": 0.000556,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 5,
+   "at": "2026-12-26T15:41:52+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "reply_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 571,
+   "tokens_out": 60,
+   "usd": 0.0003213,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 6,
+   "at": "2026-12-26T15:41:54+00:00",
+   "purpose": "evals measure call-and-order-in-one-mail",
+   "agent": "conversation",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 3369,
+   "tokens_out": 115,
+   "usd": 0.0012982,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 7,
+   "at": "2026-12-26T15:42:16+00:00",
+   "purpose": "evals measure old-fact-is-not-quoted",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1585,
+   "tokens_out": 96,
+   "usd": 0.0007155,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 8,
+   "at": "2026-12-26T15:42:17+00:00",
+   "purpose": "evals measure old-fact-is-not-quoted",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1533,
+   "tokens_out": 72,
+   "usd": 0.0006399,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 9,
+   "at": "2026-12-26T15:42:18+00:00",
+   "purpose": "evals measure old-fact-is-not-quoted",
+   "agent": "brief_reader",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1542,
+   "tokens_out": 165,
+   "usd": 0.0008751,
+   "settled": 1,
+   "result": "answered"
+  },
+  {
+   "id": 10,
+   "at": "2026-12-26T15:42:20+00:00",
+   "purpose": "evals measure old-fact-is-not-quoted",
+   "agent": "discovery",
+   "model": "google/gemini-3.5-flash-lite",
+   "tokens_in": 1620,
+   "tokens_out": 27,
+   "usd": 0.0005535,
+   "settled": 1,
+   "result": "answered"
+  }
+ ]
+}

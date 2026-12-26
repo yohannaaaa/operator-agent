@@ -101,7 +101,7 @@ PAID_MARGIN_USD = 0.12  # no play starts with less than this under the cap: a pl
 def paid_left() -> float:
     sys.path.insert(0, str(ROOT))
     from market import paid
-    return paid.MAX_PAID_USD - paid.Ledger().spent()
+    return paid.Ledger().left()
 
 
 def main() -> None:

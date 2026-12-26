@@ -47,34 +47,34 @@ In test mode the Week 2 harness has no real client to ask, so an order there bui
 
 | Day | Model steps | Tokens in | Tokens out | USD |
 |---|---|---|---|---|
-| 1 | 6 | 9442 | 80 | 0.00 |
-| 2 | 35 | 45894 | 4020 | 0.00 |
-| 3 | 41 | 71021 | 1782 | 0.00 |
-| 4 | 26 | 47808 | 1037 | 0.00 |
-| 5 | 16 | 25347 | 935 | 0.00 |
-| 6 | 3 | 4075 | 87 | 0.00 |
-| 7 | 3 | 4683 | 180 | 0.00 |
-| 8 | 9 | 12695 | 585 | 0.00 |
-| 9 | 2 | 3586 | 56 | 0.00 |
-| 10 | 2 | 3631 | 134 | 0.00 |
-| 11 | 4 | 7773 | 228 | 0.00 |
-| 12 | 1 | 1477 | 61 | 0.00 |
-| 14 | 3 | 4839 | 151 | 0.00 |
-| 17 | 2 | 3525 | 141 | 0.00 |
-| 23 | 2 | 3616 | 146 | 0.00 |
-| 24 | 2 | 3486 | 136 | 0.00 |
+| 1 | 6 | 9442 | 80 | 0.0000 |
+| 2 | 35 | 45894 | 4020 | 0.0000 |
+| 3 | 41 | 71021 | 1782 | 0.0000 |
+| 4 | 26 | 47808 | 1037 | 0.0000 |
+| 5 | 16 | 25347 | 935 | 0.0000 |
+| 6 | 3 | 4075 | 87 | 0.0000 |
+| 7 | 3 | 4683 | 180 | 0.0000 |
+| 8 | 9 | 12695 | 585 | 0.0000 |
+| 9 | 2 | 3586 | 56 | 0.0000 |
+| 10 | 2 | 3631 | 134 | 0.0000 |
+| 11 | 4 | 7773 | 228 | 0.0000 |
+| 12 | 1 | 1477 | 61 | 0.0000 |
+| 14 | 3 | 4839 | 151 | 0.0000 |
+| 17 | 2 | 3525 | 141 | 0.0000 |
+| 23 | 2 | 3616 | 146 | 0.0000 |
+| 24 | 2 | 3486 | 136 | 0.0000 |
 
 ### Cost per agent
 
 | Agent | Model steps | Tokens in | Tokens out | USD |
 |---|---|---|---|---|
-| binder | 2 | 3598 | 8 | 0.00 |
-| brief-reader | 4 | 5919 | 130 | 0.00 |
-| conversation | 51 | 150059 | 2523 | 0.00 |
-| discovery | 1 | 1402 | 3 | 0.00 |
-| lead | 4 | 3456 | 1887 | 0.00 |
-| outreach | 48 | 64057 | 3440 | 0.00 |
-| reply-reader | 47 | 24407 | 1768 | 0.00 |
+| binder | 2 | 3598 | 8 | 0.0000 |
+| brief-reader | 4 | 5919 | 130 | 0.0000 |
+| conversation | 51 | 150059 | 2523 | 0.0000 |
+| discovery | 1 | 1402 | 3 | 0.0000 |
+| lead | 4 | 3456 | 1887 | 0.0000 |
+| outreach | 48 | 64057 | 3440 | 0.0000 |
+| reply-reader | 47 | 24407 | 1768 | 0.0000 |
 
 ### Forecasts and what happened
 
@@ -86,3 +86,11 @@ In test mode the Week 2 harness has no real client to ask, so an order there bui
 | first | 0.74 | 0 | 0.13 | 0 |
 | follow up | 1.8 | 1 | 0.6 | 0 |
 | first | 9.3 | 23 | 3.1 | 4 |
+
+## Paid model calls
+
+Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. The cap in `market/paid.py` is $2.50; $0.0068 is spent.
+
+| For | Model | Calls | Tokens in | Tokens out | USD |
+|---|---|---|---|---|---|
+| evals measure | google/gemini-3.5-flash-lite | 10 | 16484 | 737 | 0.0068 |

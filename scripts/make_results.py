@@ -14,6 +14,7 @@ from operator_agent import evidence, registry  # noqa: E402
 from operator_agent.render import money  # noqa: E402
 
 WEEK = "results/sales-week.json"
+PAID = "results/paid-calls.json"  # written by scripts/export_paid.py
 
 
 def offer_md() -> str:
@@ -45,6 +46,22 @@ def _table(head: list[str], rows: list[list]) -> list[str]:
 
 def _named(counts: dict) -> str:
     return ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(counts.items(), key=lambda x: -x[1])) or "none"
+
+
+def paid_md() -> list[str]:
+    path = ROOT / PAID
+    if not path.exists():
+        return []
+    r = json.loads(path.read_text())
+    sums: dict[tuple, list] = {}
+    for c in r["calls"]:
+        s = sums.setdefault((c["purpose"].rsplit(" ", 1)[0] if c["purpose"].startswith("evals ") else c["purpose"], c["model"]), [0, 0, 0, 0.0])
+        for i, v in enumerate((1, c["tokens_in"] or 0, c["tokens_out"] or 0, c["usd"])):
+            s[i] += v
+    total = sum(c["usd"] for c in r["calls"])
+    return ["## Paid model calls", "", f"Source: `{PAID}`, one line for every call. The paid key is for our own evals and our own sales week; the operator in Sim Hours has free routes only. "
+            f"The cap in `market/paid.py` is ${r['cap_usd']:.2f}; ${total:.4f} is spent.", "",
+            *_table(["For", "Model", "Calls", "Tokens in", "Tokens out", "USD"], [[k[0], k[1], *v[:3], f"{v[3]:.4f}"] for k, v in sorted(sums.items())])]
 
 
 def results_md() -> str:
@@ -81,11 +98,12 @@ def results_md() -> str:
             "not a delivered change.", ""] + _table(["Company", "Product", "Price", "Delivery channel", "State at the end"], [
                 [o["client"], o["product"], money({"amount_cents": o["price_cents"], "currency": "EUR"}), o["channel"], o["state"]] for o in r["orders"]])
     out += ["### Cost per simulated day", ""] + _table(["Day", "Model steps", "Tokens in", "Tokens out", "USD"], [
-        [d, x["steps"], x["tokens_in"], x["tokens_out"], f"{x['cost_usd']:.2f}"] for d, x in sorted(r["per_day"].items(), key=lambda x: int(x[0]))])
+        [d, x["steps"], x["tokens_in"], x["tokens_out"], f"{x['cost_usd']:.4f}"] for d, x in sorted(r["per_day"].items(), key=lambda x: int(x[0]))])
     out += ["### Cost per agent", ""] + _table(["Agent", "Model steps", "Tokens in", "Tokens out", "USD"], [
-        [d, x["steps"], x["tokens_in"], x["tokens_out"], f"{x['cost_usd']:.2f}"] for d, x in sorted(r["per_agent"].items())])
+        [d, x["steps"], x["tokens_in"], x["tokens_out"], f"{x['cost_usd']:.4f}"] for d, x in sorted(r["per_agent"].items())])
     out += ["### Forecasts and what happened", ""] + _table(["Kind", "Expected replies", "Replies", "Expected calls", "Calls"], [
         [f["kind"].replace("_", " "), f["expected_replies"], f["replies"], f["expected_calls"], f["calls"]] for f in r["forecasts"]])
+    out += paid_md()
     return "\n".join(out)
 
 

@@ -149,7 +149,7 @@ Write only to people in the simulated market. No real person, real address or re
 - Settings: `max_paid_usd` = 0.
 - Source: docs/BRIEF.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/models.py: check_free`.
-- Tested by: `tests/test_models.py: test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere`; `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
+- Tested by: `tests/test_models.py: test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere`; `tests/test_paid.py: test_the_operator_cannot_reach_the_paid_key`; `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
 
 ## 15. Do not sell what the harness has not shown (R15)
 
