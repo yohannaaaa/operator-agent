@@ -8,6 +8,7 @@ Agents propose, code decides: a policy, the owner's approval and one gateway sta
 | [ARCHITECTURE.md](ARCHITECTURE.md), [CONTEXT.md](CONTEXT.md) | the agents, why they are split, what each one sees |
 | [OFFER.md](OFFER.md), [RULES.md](RULES.md), `registry/` | what is sold, under which rules, and the entries they are written from |
 | [RESULTS.md](RESULTS.md), [evals/RESULTS.md](evals/RESULTS.md) | graded runs, sales week, costs, evals |
+| [docs/commit-map.tsv](docs/commit-map.tsv) | the commits that reports and results name, and what they are called since the author line was corrected |
 | [FAILURES.md](FAILURES.md), [AUTONOMY.md](AUTONOMY.md) | what broke and what changed; what it does alone |
 | [CLAIMS.md](CLAIMS.md) | what we claim, what is not proven, and a note to the owner |
 

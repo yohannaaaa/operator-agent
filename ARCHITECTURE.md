@@ -40,16 +40,16 @@ A model only proposes: its answer is JSON, checked against a schema. Code writes
 
 <!-- split: written by evals/report.py -->
 
-A real model (paid), 25 cases, 1 try each, version `b83f05c`:
+A real model (paid), 25 cases, 2 tries each, version `b83f05c`:
 
 | | Tries passed | Tokens in a call, mean | Other people named in an agent's answer | Cost of a try |
 |---|---|---|---|---|
-| the split | 20 of 25 | 1616 | 0 | $0.0055 |
-| one agent | 21 of 25 | 5105 | 2 | $0.0103 |
+| the split | 39 of 50 | 1600 | 0 | $0.0054 |
+| one agent | 43 of 50 | 5123 | 4 | $0.0096 |
 
 <!-- /split -->
 
-**What this shows.** The split does not answer better: a difference of one case can be chance, and the same code decides what leaves in both. The split buys shorter calls at about half the cost, and nobody else's data is there to be told. The one agent named other people in answers to our code; no letter with it went out. The single splits have a reason above and no measurement of their own.
+**What this shows.** The split does not answer better: the one agent passed more tries. The two differ in four cases, three of them in its favour; with two tries each that can be chance, or the wider view helps it. What the split buys is a call a third as long, a try at little more than half the cost, and that nobody else's data is there to be told: the one agent named two other people, in both tries of one case, in answers to our code. No letter with it went out. We keep the split for cost and for that boundary, not for better answers. The single splits have no measurement of their own.
 
 ## How work moves
 

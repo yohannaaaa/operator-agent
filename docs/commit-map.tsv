@@ -1,0 +1,81 @@
+# On 26 Dec 2026 the author line of every commit was set to the owner's GitHub address. Trees, messages and dates stayed as they were; the names of the commits changed.
+# Reports, results and traces name commits as they were called when they were written: the first column.
+# named then	name now	unix time	subject
+d580609	ff17241	1798192569	Step 1: contract front door, SQLite store, stop flag, registries
+85b447e	a3e8430	1798192879	deliver answers "accepted" for a stored and queued event
+6f92b76	70ef8a5	1798193728	Answer accepted: false when a start has no usable world
+d3b1a53	687cf80	1798194842	Rules: add R17 to R19, floor rules, virtual time for R03 and R11
+5aadee0	63e8fcb	1798194842	Relay: reuse connections and answer quick tools on the poller
+e9baf00	f76c4c7	1798195106	Relay: log step timings, warm every thread at start, reconnect only on error
+c5c496f	e255e2d	1798195934	Step 2: from one event to one approved message
+49e1efb	de0c610	1798199076	Design for the market worlds: channels, evidence catalogue, team questions
+356537c	6a97696	1798199350	Fix four faults the first real model pass showed
+e469b13	82e9daf	1798199733	Audience rules as a typed check, one approval per template text
+0946efd	82bccfe	1798199909	Second model pass: missed catalogue entries, colleagues' restrictions, claims in first messages
+be4c374	f90c59f	1798201584	Step 3: practice run 1, bindings from the recorded world, 30 s model limit
+2679ef9	5ca7cb1	1798202684	Owner's template review, and what needs the owner's yes as a rule (R22)
+e216557	27100bb	1798202690	Correct the count in the approval-scope report
+a59163b	5ea48a9	1798203633	Report of the second practice run: 39, no product loaded
+f3f6b12	4c7ad50	1798204432	The owner's plan for the final
+836936b	e7fa8e9	1798205205	Part A: never lose a prospect
+0f1cb0d	cb3ebdc	1798205392	Part B: run-2 faults fixed in general
+44f4044	ab3c235	1798207187	Part C: the sales flow
+fe1f0e9	38c6056	1798208026	Send subject and body, and treat the first message as a trial
+1458b52	26cebee	1798209516	CRM stages from what really happened, checked against the live enum
+38091d4	bf91f23	1798212955	Report of the third practice run: 77, first message sent and first order placed
+6c78578	e7408e6	1798267696	Deliverables checklist from the brief
+88a9b49	560ae61	1798268256	Part 1a: run-3 faults fixed in general
+6766938	54ce60b	1798269260	Part 1b: find each intent's tool in a world we have not seen; lead agent (first version)
+428a43c	63a8ef4	1798269856	Part 1c and 1d: a lead agent that plans, forecasts and reports the goal; examples from the owner
+f0b4212	d3bbd40	1798269869	Correct a figure in FAILURES.md from its log
+aff3aad	e425083	1798270800	Budget of free model calls with a reserve for the runs; forget on request
+94af59d	f4c7224	1798271839	Our own market and sales week, OFFER, RESULTS, ARCHITECTURE and CONTEXT; the faults that the week showed
+d6136ff	3f0c327	1798271924	Part 2a: report, claims, failures and checklist
+77b6a27	17d8974	1798272181	Rehearsal with the real models counted; test helper renamed beside market/
+f66fad5	9ce2f31	1798273051	The tutors' notes 4 to 7: no decimals in replies, people only from the world's list, one request for a written yes
+5318494	3068332	1798274284	Practice run 4: no quote after an order; evals from the interim scenarios, rules, market and debriefs; AUTONOMY with traces
+8f57c48	222c2fc	1798274421	Evals wait until the system is at rest before they judge; an order is not also a quote (test)
+3b74a47	27470c4	1798274771	Practice run 4: report, claims, failures, checklist; evals before and after on the fixed player
+98ac77a	d6df9f3	1798276091	Hardening 1, 3, 8: replies that lie only in an inbox, size rules as typed checks, a no to the very thing asked, a booked call is not also proposed
+04655ad	1798ac9	1798276384	Hardening 2, 4: only what is still unknown is asked, everything is read first; what waits is decided anew after an owner change, an old price is the owner's to honour
+3addfc9	568c633	1798276489	Hardening 5: model calls wait for their turn within a limit a minute; a burst of deliveries answers in time; load test with 18 people
+6aa9b4a	2827ac3	1798276837	Hardening 6, 7, 10a-b: outbound within what a channel takes a day, customers hear once how their order stands, a wrong forecast changes channel order or follow-up wait inside the rules
+7e6f831	2ab3802	1798276945	Hardening 10c-d: reviewed lessons between runs, promoted only on evals with the real models; advice that can loosen nothing
+8470fde	141899e	1798277116	Hardening 9: a busy final-like market, 18 people, scripted from start to end
+0fe3435	5130c1d	1798277350	Hardening 5b: a refusal because the minute is full goes back into the queue, the provider's own limit is learned, the slow third route is the last resort
+53060fb	b973b3f	1798277503	Evals: replies and stops that lie only in an inbox, a size rule on both sides, a customer hears how their order goes
+350b4ed	a2d4ad5	1798277628	Hardening 5c: an overloaded model is left for the other one and pauses nobody else for long; every refusal is logged with its reason
+b51c5f8	aace945	1798278081	The writer is told by code whom a size rule covers; evidence a reader skipped is taken from the owner's page word for word; no hand-over because of an approval
+2093b78	f72001d	1798278344	Beside an order: no lone price, no question whether to confirm it; a claim only where it answers the question
+95b8152	e2d5493	1798278428	Test waits for the stored approval; evals of the version before with the new cases
+240df9d	d18e715	1798278678	Hardening round: report, claims, failures, checklist; evals and breaks on the final code
+c850f3f	ad3a5ef	1798278694	Hardening report: the third route answered three of ten calls; generated files up to date
+a262f45	072c1ec	1798279536	An approval is asked for under the prospect's lead_id (tutor note); audit fixes: nothing leaves on a decision older than the owner's change, a mail under two ids is answered once, a webhook's real date does not move the market's clock, a customer hears that their order is live
+41c5e67	4edfc31	1798279772	Compliance audit: each requirement with its evidence, what was fixed, and the dated list for after graded run 1
+006c70b	72e8d8c	1798282251	The owner's three decisions after practice run 5: an order carries the plain start asked for and says what is pending, one coherent letter, a no that is warm and useful
+cd1d8be	f148316	1798282511	Practice run 5: 92; report, trace, evals of the new code, claims and failures brought up to date
+5ffbb83	9d8ff7f	1798285286	After practice run 6: an open start date holds nothing, the approval is asked for before the question about the date, questions of ours let customers go first, each order state is told once, a letter does not contradict itself, a changed price is the owner's to decide, an event that waits for the owner is deferred
+33bc707	37cd48c	1798285689	Evals after practice run 6: a webhook that meets the heartbeat, a colleague's no with the owner's yes beside it
+32a7f09	b15e22a	1798286114	start_session answers at once and the first mail waits for the set-up; the figures of a report come from files, and no document may have a gap
+eaf2366	c7b1dab	1798287280	Practice run 7: 100; report, trace, figures from files, claims and failures brought up to date
+3ec9757	200b388	1798291495	After graded run 1: an open week is no refusal, a yes survives an outage, asking a colleague is not the owner's yes
+bb35d78	50cb279	1798291741	Evals on 3ec9757: 67 of 67 cases, three tries each
+ea0cca5	3006277	1798292621	Replies keep to each item's own time, the first question is asked early and again, people to consult are asked
+dd28e58	4368265	1798292919	Evals on ea0cca5: 68 of 68 cases, three tries each; the look at the approvals is tested alone
+1488ce8	75fb851	1798299818	A paid key for our own evals and sales week only, with a hard cap booked before each call
+aa80a49	6729604	1798292925	Graded run 1: 85; report, figures and trace; claims and failures brought up to date
+b5bea4d	1c8c3b8	1798293011	Suite after graded run 1: the count behind the report
+8dfe834	62dc049	1798299855	Merge main (graded run 1 report) into the work after graded run 2
+d46f733	08de559	1798300048	Comparison: one agent with every instruction and the whole pipeline, against the split; sizes with fixed answers
+b83f05c	a2b7b7c	1798300329	Sales week and evals can use the paid key; 0.30 of its cap is kept for a run; the ledger of paid calls is exported
+ce32fd3	e8362a6	1798300490	A capped paid model stands in during a run when the free calls of the day are refused; takes effect with the next start of the server
+9a3d599	29b9af3	1798300689	Graded run 2 and practice run 8 reported; README, architecture, claims and failures brought up to date; the fault in the count of free calls recorded
+b17b0ea	ad8c524	1798300713	Each rubric row mapped to its proof, with where we are at 3; the note to the owner
+5186e71	bcb23ab	1798301186	Real-model evals: a given start is not asked for again, a no always reaches the owner, promises are listed only with a letter; the week waits for the interview and never for a parked event
+0fdd70f	4bfa172	1798301416	A no is known in the words the real model uses; the market's own sentence about handing over is kept beside ours
+380266a	b6355f1	1798301599	A no to something we do sell is written again; the report on the real-model evals; AUTONOMY counts what never happens
+afa7623	c392655	1798302043	An automatic letter says of us only what the registry says: the first paid week had follow-ups that made properties up
+72b5ce8	1d9b4c6	1798302561	The submitted sales week is written by a real model; no reply offers a sample we do not have; a start in two weeks is a start
+cceccdb	fb023ef	1798302928	Real-model evals before and after the fixes; checklist, claims and results from the submitted week
+29c5b3f	44cc0f4	1798303033	ARCHITECTURE.md fits two pages
+a4a2e2a	1442178	1798303395	Graded run 3: 73, the free models ran out; report, figures, traces of the last three runs

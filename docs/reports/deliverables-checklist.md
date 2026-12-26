@@ -78,7 +78,7 @@ Updated after every part. Last update: graded run 3, 26 Dec: 73 (`2026-12-26-gra
 | Row | What a 5 asks for | The file that proves it | Where we are |
 |---|---|---|---|
 | Architecture | a lead agent and specialists that match the document and the traces | `ARCHITECTURE.md`, `registry/agents/`, `traces/` | holds |
-| | a reason for each choice between one agent and several | `ARCHITECTURE.md`, "Why several, and why not more" | holds |
+| | a reason for each choice between one agent and several | `ARCHITECTURE.md`, "Why several, and why not more" | holds; measured, and the figure does not favour the split on answers, only on cost and on what an agent sees |
 | | a measured effect for each choice | `ARCHITECTURE.md`, "Measured"; `evals/results/` | **at 3**: the split as a whole is measured, not each split on its own |
 | | a second product through the same agents from its entry alone | `registry/products/backlog-audit.yaml`; its order in `results/sales-week.json` | holds: ordered and delivered in both whole weeks with a real model; first letters led with it |
 | Context architecture | per-agent context that matches CONTEXT.md, budgets measured | `CONTEXT.md` (sizes generated from the traces) | holds |

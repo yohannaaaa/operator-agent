@@ -48,11 +48,18 @@ def order(results: dict) -> list[tuple[str, str]]:
     return sorted(results, key=lambda k: (k[0] != BEFORE, k[1] != "scripted", k[0]))
 
 
+def when(version: str) -> int:
+    """The time of a version's commit. Versions are called as they were when they were played; docs/commit-map.tsv says what those commits are called now."""
+    import subprocess
+    for line in (ROOT / "docs" / "commit-map.tsv").read_text().splitlines():
+        if line.split("\t")[0] == version:
+            return int(line.split("\t")[2])
+    return int(subprocess.run(["git", "show", "-s", "--format=%ct", version], cwd=ROOT, capture_output=True, text=True).stdout.strip() or 0)
+
+
 def before_after(results: dict) -> list[str]:
     """Every two versions that the real model played, on the cases both have: what a round of fixes changed."""
-    import subprocess
-    at = lambda v: int(subprocess.run(["git", "show", "-s", "--format=%ct", v], cwd=ROOT, capture_output=True, text=True).stdout.strip() or 0)  # noqa: E731
-    real = sorted((v for v, b in results if b == "paid" and not v.endswith(ALONE)), key=at)
+    real = sorted((v for v, b in results if b == "paid" and not v.endswith(ALONE)), key=when)
     out = []
     for old, new in zip(real, real[1:]):
         a, b = results[old, "paid"], results[new, "paid"]
@@ -90,10 +97,7 @@ def results_md() -> str:
 
 def newest(results: dict) -> str:
     """The version whose fixed-answer results were kept last: git knows the order of the commits, and a version without one comes first."""
-    import subprocess
-    at = {v: subprocess.run(["git", "show", "-s", "--format=%ct", v], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "0"
-          for v, b in results if b == "scripted" and v != BEFORE and not v.endswith(ALONE)}
-    return max(at, key=lambda v: int(at[v]))
+    return max((v for v, b in results if b == "scripted" and v != BEFORE and not v.endswith(ALONE)), key=when)
 
 
 def split_table() -> str:
@@ -107,7 +111,7 @@ def split_table() -> str:
         if not a:
             continue
         both = [c for c in b if c in a]
-        k = min(len(b[c]) for c in both)
+        k = min(len(r[c]) for r in (a, b) for c in both)  # the first k tries of each case, of the one as of the other
         rows = []
         for name, r in (("the split", a), ("one agent", b)):
             tries = [t for c in both for t in r[c][:k]]
