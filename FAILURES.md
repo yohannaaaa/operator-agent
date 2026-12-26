@@ -5,7 +5,7 @@ Newest first. The reports in `docs/reports/` have the details.
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
 | Rehearsal, part 1 | No event was finished; every model call was refused | Our own testing had used up the day's free calls, which the runs share | A used-up route is left alone until its provider's time, and a third takes over; that one is too slow for a long brief. Open: keep calls for the runs |
-| Trial, part 1b | The real model mapped about a third of a new market's tools | No worked example; small slips such as `$start?` made a proposal invalid | An example in the instructions, slips put right by code, a second try told what was wrong (`data/logs/try_binding-*.txt`) |
+| Trial, part 1b | The real model mapped 7 to 9 of 22 intents of a new market's tools | No worked example; small slips such as `$start?` made a proposal invalid | An example in the instructions, slips put right by code, a second try told what was wrong (`data/logs/try_binding-*.txt`) |
 | Tests, part 1b | A deliberate break counted as caught while the unbroken tests failed too | The check did not run the unbroken code first | It does, and the breaks were run again: three had not been caught by then and got tests of their own |
 | Tests, part 1a | A reply could say that a call is booked when none was | Only the action was taken out, not the words | Such words are checked and taken out |
 | Practice run 3 | A prospect got no answer | A booking nobody asked for came with a truthful decline, and the rule blocked both | The action is dropped, the answer goes out with the hand-over; not yet seen in a live run |
