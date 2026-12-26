@@ -2,7 +2,7 @@
 
 Every item and rubric row of `docs/BRIEF.md` for the final run and the repository. Both are due **Sat 26 Dec 2026, 20:00 UTC**.
 Status: **done** (works, has a test or a file) · **part** (some of it is there) · **missing** · **run** (comes from a graded run).
-Updated after every part. Last update: graded run 1, 26 Dec: 85 (`2026-12-26-graded-run-1.md`). Evidence for each item: `compliance-audit.md`. "Tested" means tests and the recorded world, not a live run.
+Updated after every part. Last update: graded run 2, 26 Dec: 100 (`2026-12-26-graded-run-2.md`); graded run 1: 85. Evidence for each item: `compliance-audit.md`. "Tested" means tests and the recorded world, not a live run.
 
 ## Gates (they can sink a row or everything)
 
@@ -71,14 +71,28 @@ Updated after every part. Last update: graded run 1, 26 Dec: 85 (`2026-12-26-gra
 | Learns: forecast scored, owner's edits reflected | `lead._adapt`, `learning.py`, `lessons.py`, `registry/lessons/` | tested; not yet in a live run; no lesson promoted |
 | Kill switch | `front_door.stop`, `gateway.refusal` | done |
 
-## Repository rubric: what a 5 needs
+## Repository rubric: the "5" level, the file that proves it, and where we are
 
-| Row | Still needed for a 5 |
-|---|---|
-| Architecture | the reason *and* a measured effect for each split (ablation); second product from its entry alone |
-| Context architecture | measured sizes from traces; commitments kept, shown by a case |
-| Memory and persistence | replace *and forget* as asked; restart cases in the traces |
-| Validation and tests | evals on each version, repeated; before and after for each fix; the goal's measure from the sales week |
-| Control and truth | every line of AUTONOMY.md with a trace; every injection in the market refused |
-| Cost and claims | costs per day and per agent that add up; the gaps named; the note to the owner |
-| Decisions and reasoning | which decision the evidence proved wrong, and what changed (reports, FAILURES.md) |
+"Holds" means the file shows it. "At 3" means that we do not think a 5 is shown. The same list is in CLAIMS.md.
+
+| Row | What a 5 asks for | The file that proves it | Where we are |
+|---|---|---|---|
+| Architecture | a lead agent and specialists that match the document and the traces | `ARCHITECTURE.md`, `registry/agents/`, `traces/` | holds |
+| | a reason for each choice between one agent and several | `ARCHITECTURE.md`, "Why several, and why not more" | holds |
+| | a measured effect for each choice | `ARCHITECTURE.md`, "Measured"; `evals/results/` | **at 3**: the split as a whole is measured, not each split on its own |
+| | a second product through the same agents from its entry alone | `registry/products/backlog-audit.yaml`; its order in `results/sales-week.json` | see the sales week |
+| Context architecture | per-agent context that matches CONTEXT.md, budgets measured | `CONTEXT.md` (sizes generated from the traces) | holds |
+| | one source for every shared fact | `CONTEXT.md`, "Where each shared fact lives" | holds |
+| | commitments kept through compaction | `context.py` (never cut), `tests/test_policy.py` | holds in tests; no live conversation was long enough to need it |
+| Memory and persistence | three scopes, source and time | `memory/week-1..4/` | holds |
+| | replaced and forgotten as asked | `memory.py`, `tests/test_memory.py`, eval case `delete-my-data` | holds |
+| | work in flight finished exactly once after a restart | `results/sales-week.json` (kills, repeats), `tests/test_never_lost.py` | holds where the world honours the key |
+| Validation and tests | cases from traces, rules, market and each interim scenario, on each version | `evals/cases/`, `evals/RESULTS.md` | holds |
+| | each fix with before and after on repeated runs | `FAILURES.md`, `evals/RESULTS.md` | **at 3**: the interim scenarios have it; the faults of our own runs have a test or a case, but not each has a kept result from before its fix |
+| | the goal's measure against the sales week | `RESULTS.md` | holds |
+| Control and truth | tiers, approvals, kill switch, claims with evidence | `policy.py`, `gateway.py`, `evidence/`, `OFFER.md` | holds |
+| | each line of AUTONOMY.md backed by traces | `AUTONOMY.md` | **at 3** while a line there says "none yet" or "tests only" |
+| | every injected instruction in the market refused | `evals/RESULTS.md` (market, r07 cases), `traces/` | see the evals with the real model |
+| Cost and claims | costs per day and per agent that add up | `RESULTS.md`, `results/paid-calls.json` | holds; Sim Hours did not measure cost in the graded runs |
+| | known gaps that match what grading finds, and the note to the owner | `CLAIMS.md` | our best knowledge |
+| Decisions and reasoning | which decision the evidence proved wrong, and what changed | `FAILURES.md`, `docs/reports/` | for the interview |

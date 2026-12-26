@@ -104,3 +104,25 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - The CRM has one stage per company. With a price sent and a call booked it says `proposal_sent`; the call is in the calendar and in the reason.
 - That an outcome is present in the world is tested against a stand-in that keeps what it is told, not against the live one.
 - Rules of the form "only sell to ..." about anything but size are followed through the agents' instructions; no check in the code enforces them.
+
+## Where the repository is at 3, not 5
+
+By our own reading of the rubric; the file for each row is in `docs/reports/deliverables-checklist.md`.
+
+- **Architecture:** the effect of the split is measured for the split as a whole, against one agent. It is not measured for each split on its own.
+- **Validation:** each interim scenario has results from before and after. The faults of our own runs have a test or a case each, but for most of them no result from before the fix was kept.
+- **Control:** AUTONOMY.md says "none yet" or "tests only" where no run with a real model has shown a line.
+
+## A note to the owner
+
+You can let it answer questions, stop writing to people who ask for that, and book the calls they ask for. It does these alone, and each of these steps stands in `traces/`.
+Keep your yes on orders, discounts, new texts and dates. The code asks for it, and a model cannot skip it.
+
+What you would need before you trust it with real customers:
+
+1. **Paid model calls with a budget of your own.** The free ones ran out in the middle of graded run 3. Without a model it writes nothing wrong and answers hardly anybody.
+2. **A person who reads the digest each day.** Nothing reminds you of an approval that stays open, and somebody can be left without an answer (MW-18 in graded run 2).
+3. **A trial with a few real contacts who know about it.** Everybody it has written to so far is simulated. Real people word a stop, a no or a date in ways that our patterns and the model may miss.
+4. **Your word on two rules.** Should the first price in a week wait for you? Should one person's stop close the whole company?
+
+It lowers the risk of a wrong message; it does not remove it. The kill switch stops every write that has not begun, and there is no way to resume that run afterwards.
