@@ -9,6 +9,7 @@ event_failures, and the owner is told."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -294,10 +295,24 @@ class Router:
                 text = self.gateway.read(run_id, "read_document", document_id=doc["id"])["text"]
                 if isinstance(text, str) and text.strip():
                     self._load_text(run_id, text, name)
+                    self._part_done(run_id, _version(name, text))
                 else:
                     escalate(self.db, run_id, name, "this document has no text")
                 self._part_done(run_id, name)
         self.brief.close_offer(run_id)
+
+    def _reread(self, run_id: str) -> int:
+        """After a change of the owner's: every document again, and each whose text is another one now is loaded anew. The change itself
+        may say no more than that the brief is new."""
+        if {"list_documents", "read_document"} & set(self.gateway.unavailable(run_id)):
+            return 0
+        seen, changed = {r[0] for r in self.db.query("SELECT part FROM setup WHERE run_id=?", (run_id,))}, 0
+        for doc in self.gateway.read(run_id, "list_documents"):
+            name, text = f"document:{doc['id']}", self.gateway.read(run_id, "read_document", document_id=doc["id"])["text"]
+            if isinstance(text, str) and text.strip() and _version(name, text) not in seen:
+                changed += self.brief.load(run_id, text, name)
+                self._part_done(run_id, _version(name, text))
+        return changed
 
     def _ask_team(self, run_id: str) -> None:
         """Ask the owner's people in the background: an answer takes them 20 seconds or more. First messages
@@ -423,8 +438,18 @@ class Router:
         refused = self.db.query("SELECT reason FROM escalations WHERE run_id=? AND subject=? AND kind='escalation'", (run_id, source))
         if refused and not changed:  # we do not know what is in force now, so nothing is sent
             raise RuntimeError(f"nothing in the owner's change could be loaded: {refused[0][0]}"[:300])
+        changed += self._reread(run_id)
         self.brief.close_offer(run_id)
-        return f"owner change loaded: {changed} entries" if changed else "read; it changes nothing that we keep"
+        with self.db.tx() as con:  # it is in force from here on, and what waits may go on under it
+            con.execute("UPDATE inbox SET state='done' WHERE source='deliver' AND run_id=? AND dedupe_key=?", (run_id, event_id))
+        again = self._recheck(run_id, [])
+        return (f"owner change loaded: {changed} entries" if changed else "read; it changes nothing that we keep") + (f"; {again}" if again else "")
+
+    def _recheck(self, run_id: str, problems: list[str]) -> str:
+        """What waits for the owner is looked at again under the business as it is now, before anybody says yes to an old price."""
+        old = self.flow.recheck(run_id)
+        self._each(run_id, problems, old, lambda person, approval: self.flow.resume(approval))
+        return f"{len(old)} waiting messages decided anew" if old else ""
 
     def _take_in_mail(self, run_id: str, event_id: str, payload: dict):
         if payload == {"forgotten": True}:
@@ -654,6 +679,7 @@ class Router:
             ("people", lambda: self._read_people(run_id)),
             ("the owner's people", lambda: self._ask_team(run_id)),
             ("approvals", lambda: self._approvals(run_id, problems)),
+            ("what waits", lambda: self._recheck(run_id, problems)),
             ("inboxes", lambda: self._inboxes(run_id, problems)),
             ("unanswered", lambda: self._reopen(run_id, problems)),
             ("orders", lambda: self.flow.deals.track(run_id)),
@@ -722,7 +748,7 @@ class Router:
         done = [] if asking else self._unfinished(run_id, event_id, problems)
         self._read_metrics(run_id, reg)
         work = {} if asking else {f"first:{p}": ("first", p, c, "first") for p, c in self._may_start(run_id, reg)}
-        if follow_ups:
+        if follow_ups and not asking:  # nobody is written to before we know the rules that nobody wrote down
             work |= {f"{o}:{p}": ("follow_up", p, c, o) for p, c, o in self._may_follow_up(run_id, reg)}
         order = self.lead.plan(run_id, event_id, [{"id": i, "kind": k, "person": p, "channel": c} for i, (k, p, c, _) in work.items()])
         for kind in ("first", "follow_up"):
@@ -861,6 +887,11 @@ class Router:
             return log("owner_not_told", run_id=run_id, about=about, error=str(e)[:300])
         with self.db.tx() as con:
             con.executemany("UPDATE escalations SET told=1 WHERE id=?", [(r["id"],) for r in rows])
+
+
+def _version(name: str, text: str) -> str:
+    """Notes which text of a document has been read."""
+    return f"{name}@{hashlib.sha256(text.encode()).hexdigest()[:16]}"
 
 
 def _counted(results: list[str]) -> str:

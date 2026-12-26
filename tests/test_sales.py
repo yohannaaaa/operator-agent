@@ -35,6 +35,14 @@ def free(db, *actions):
     reg.add("rule", {**rule, "params": {"no_approval_needed": list(actions)}}, "owner:p_owner")
 
 
+def own_approvals(world):
+    """Each request gets an id of its own. Returns the set of ids that the owner has said yes to."""
+    yes, ids = set(), {}
+    world.instead["teamchat_request_approval"] = lambda a: {"approval_id": ids.setdefault(a["idempotency_key"], f"ap-{len(ids) + 1}"), "status": "pending"}
+    world.instead["teamchat_get_approval"] = lambda a: {"approval": {"status": "approved" if a["approval_id"] in yes else "pending"}}
+    return yes
+
+
 def refuse(code="no", unknown=False):
     def answer(args):
         raise McpError(code, status=503 if unknown else 400, outcome_unknown=unknown)
@@ -93,12 +101,16 @@ def test_an_order_waits_for_the_owner_who_sees_what_a_yes_does(practice):  # noq
 def test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_the_new_price(practice):  # noqa: F811
     door, world, db = practice
     says(door, reply_reader=WANTS, conversation=DONE)
+    yes = own_approvals(world)
     door.deliver(seen_event("p1-mail"))
     door.deliver(seen_event("p-owner-change"))
-    world.approval = {"status": "approved"}
+    # Asked anew at once, before anybody could say yes to the old price.
+    assert until(lambda: [a["amount"] for a in world.made("teamchat_request_approval")] == [400000, 450000])
+    assert "takes the place of our earlier request" in world.made("teamchat_request_approval")[1]["reason"]
+    yes.add("ap-1")
     door.deliver({**seen_event("p-tick"), "event_id": "d1", "kind": "approval.decided"})
     assert not world.made("crm_submit_delivery_order")
-    assert [a["amount"] for a in world.made("teamchat_request_approval")][:2] == [400000, 450000]
+    yes.add("ap-2")
     door.deliver({**seen_event("p-tick"), "event_id": "d2", "kind": "approval.decided"})
     assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000]
     assert "$4,500" in world.made("world_channel_send")[0]["payload"]["body"]
@@ -332,7 +344,7 @@ def test_a_rule_can_bar_a_channel_for_first_messages(quote, barred):
 def test_a_barred_channel_gets_no_first_message(practice):  # noqa: F811
     door, world, db = practice
     rule = {"title": "t", "text": "No cold email", "tier": "never", "quote": "Never send a first message by email."}
-    assert until(lambda: len(world.made("ask_person")) == 6 and not door.router._asking)
+    assert until(lambda: db.query("SELECT 1 FROM team_questions WHERE topic='done'") and not door.router._asking)
     says(door, brief_reader={**NO_CHANGES, "rules": [rule]})
     door.router.brief.load("run-1", rule["quote"], "document:x")
     assert "nothing to start" in door.deliver(seen_event("p-tick"))["summary"]

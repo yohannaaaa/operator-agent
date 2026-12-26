@@ -49,6 +49,12 @@ def problem(question: str, before: list[str], names: list[str]) -> str | None:
     return None
 
 
+def says_the_same(answers: list[str], times: int) -> bool:
+    """Whether the last of these is one that this person has now given `times` times. Then they have told us what they have to tell."""
+    said = [" ".join(re.findall(r"\w+", (a or "").lower())) for a in answers]
+    return bool(said) and bool(said[-1]) and said.count(said[-1]) >= times
+
+
 class Team:
     def __init__(self, db: Database, gateway: WorldGateway, loader: BriefLoader):
         self.db, self.gateway, self.loader = db, gateway, loader
@@ -70,7 +76,7 @@ class Team:
         most, out = entry.get("max_questions_per_person", MOST_PER_PERSON), []
         for p in staff(self.db, self.gateway, run_id):
             asked = self._asked(run_id, str(p["id"]))
-            if any(q["answer"] is None for q in asked) or not any(q["topic"] == "done" for q in asked) and len(asked) < most:
+            if any(q["answer"] is None and q["topic"] != "done" for q in asked) or not any(q["topic"] == "done" for q in asked) and len(asked) < most:
                 out.append(p)
         return out
 
@@ -87,6 +93,8 @@ class Team:
         person, told = str(p["id"]), 0
         while True:
             asked = self._asked(run_id, person)
+            if any(q["topic"] == "done" for q in asked) and all(q["answer"] is not None or q["topic"] == "done" for q in asked):
+                return
             question = next((q for q in asked if q["answer"] is None), None)  # a crash or a fault left it open
             if question is None:
                 if len(asked) >= entry.get("max_questions_per_person", MOST_PER_PERSON):
@@ -107,15 +115,17 @@ class Team:
     def _next(self, run_id: str, entry: dict, p: dict, asked: list[dict], told: int = 0) -> dict:
         person, before, names = str(p["id"]), [q["question"] for q in asked], self._names(run_id)
         row = {"run_id": run_id, "id": f"{entry['id']}-{len(asked)}:{person}", "person": person, "n": len(asked)}
+        if says_the_same([q["answer"] for q in asked], entry.get("same_answers_end_it", 3)):
+            return {**row, "topic": "done", "question": "", "built_by": "entry"}
         # What the world itself says this person can be asked comes first: it was put there to be asked.
         for text in p.get("suggested") or []:
-            if isinstance(text, str) and text.count("?") == 1 and len(text) <= MAX_QUESTION and text not in before:
+            if isinstance(text, str) and text.count("?") == 1 and len(text) <= MAX_QUESTION and not any(same_question(text, b) for b in before):
                 return {**row, "topic": "suggested", "question": text, "built_by": "world"}
         # A model makes a question only when the last answer told us something to go on from. Else the next of our own is as good.
         if not told:
-            for q in entry["questions"]:
-                if q["ask"] not in before and problem(q["ask"], before, names) is None:
-                    return {**row, "topic": q["records"], "question": q["ask"], "built_by": "entry"}
+            if ours := self._ours(run_id, entry, person, before, names):
+                return {**row, **ours}
+            return {**row, "topic": "done", "question": "", "built_by": "entry"}
         try:
             made = self._made(run_id, person, asked)
             if made["done"] and len(asked) >= 2:
@@ -127,10 +137,19 @@ class Team:
             log("question_not_used", run_id=run_id, why=why)
         except (ModelError, ContextError) as e:
             log("no_question_made", run_id=run_id, error=str(e)[:200])
+        return {**row, **(self._ours(run_id, entry, person, before, names) or {"topic": "done", "question": "", "built_by": "entry"})}
+
+    def _ours(self, run_id: str, entry: dict, person: str, before: list[str], names: list[str]) -> dict | None:
+        """The next question of the entry that this person can answer and that no text of this market has answered yet."""
+        reg = RunRegistry(self.db, run_id).current()
+        stated = [f"{r['text']} {r['quote']}" for r in reg.rule.values() if r.get("quote")] + [x for p in reg.product.values() if p["lineage"].get("run_id") for x in p["limits"]]
+        owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
+        role = "owner" if owner and owner[0][0] == person else "colleague"
         for q in entry["questions"]:
-            if q["ask"] not in before and problem(q["ask"], before, names) is None:
-                return {**row, "topic": q["records"], "question": q["ask"], "built_by": "entry"}
-        return {**row, "topic": "done", "question": "", "built_by": "entry"}
+            known = q.get("known_when") and any(re.search(q["known_when"], t) for t in stated)
+            if not known and (q.get("of", role) == role or not owner) and problem(q["ask"], before, names) is None:
+                return {"topic": q["records"], "question": q["ask"], "built_by": "entry"}
+        return None
 
     def _names(self, run_id: str) -> list[str]:
         return [n for r in self.db.query("SELECT name, company FROM prospects WHERE run_id=?", (run_id,)) for n in r]

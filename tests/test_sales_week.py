@@ -72,7 +72,7 @@ def test_who_was_told_the_old_price_hears_that_it_changed_and_so_does_the_owner(
         con.execute("UPDATE prospects SET lead_id='l1' WHERE id='ada'")
     m = policy.Message(r.db, ProspectView(r.db, "run-1", "ada"), reg.current(), "reply", {"body": "Your order is placed.", "actions": [action]})
     assert "changed since I told you €500: it is now €600" in m.body
-    assert any("told them €500 before" in f.reason for f in policy.deals(m))
+    assert any("told them €500 for delivery-harness before" in f.reason and f.tier == "wait" for f in policy.deals(m))
     p["prices"]["pilot"]["amount_cents"] = 50000
     reg.add("product", p, "owner.changed:y")  # and back again: nothing to say
     m = policy.Message(r.db, ProspectView(r.db, "run-1", "ada"), reg.current(), "reply", {"body": "Your order is placed.", "actions": [action]})

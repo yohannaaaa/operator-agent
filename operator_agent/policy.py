@@ -337,6 +337,22 @@ def typed_prices(m: Message):
         yield from needs_owner(m.reg, "price_quote", "it quotes a price", m.amounts(), m)
 
 
+_OLD_PRICE = re.compile(r"\b(?:honou?r|(?:old|previous|earlier|original|first|quoted|same) (?:price|quote|rate|offer)|you (?:said|quoted|told|wrote|offered|promised)|was quoted|stick to|still (?:get|have|valid|stand))\b", re.I)
+
+
+@enforces("R04")
+def old_price(m: Message):
+    """Somebody holds us to a price that is no longer in force. Whether it is honoured is the owner's decision."""
+    theirs = next((x["body"] for x in m.history if x["id"] == m.reply_to), "") if m.kind == "reply" else ""
+    for product in m.reg.product.values():
+        for key, price in product["prices"].items() if theirs else ():
+            told = m.view.told_price(product["id"], key, price)
+            if told and told != price["amount_cents"] and (product["id"], key) not in m.view.ordered_prices() and (
+                    _OLD_PRICE.search(theirs) or re.search(rf"(?<![\d.,])\D?{re.escape(money({**price, 'amount_cents': told}).lstrip('$€£'))}(?![\d]|[.,]\d)", theirs)):
+                yield Finding(None, "wait", f"they hold us to {money({**price, 'amount_cents': told})} for {product['id']}, and it is {money(price)} now; whether the old price is honoured is yours to say")
+                return
+
+
 @enforces("R05")
 def discounts(m: Message):
     if m.output.get("discount") or any(DISCOUNT.search(s) and not DENIAL.search(s) for s in sentences(m.typed)):
@@ -467,9 +483,12 @@ def deals(m: Message):
                 yield Finding(None, "never", "they have not said when to start; copy their own words, or ask them and order nothing yet", action=True)
             if not asked_for(m.view, a):
                 yield Finding("R08", "wait", "we did not find that they asked for a pilot")
+            if told := m.told_before(a):  # which of the two prices holds for them is the owner's to say, whatever else needs no approval
+                now = product["prices"][a["price"]]
+                yield Finding(None, "wait", f"we told them {money({**now, 'amount_cents': told})} for {a['product']} before, and it is {money(now)} now. A yes orders it at {money(now)}."
+                                            f" To honour the old price, say no and write so")
             yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}"
-                                   + (f". We told them {money({**product['prices'][a['price']], 'amount_cents': told})} before; the price has changed since, and the message says so"
-                                      if (told := m.told_before(a)) else ""), [m.view.ordered_prices().get((a["product"], a["price"]), product["prices"][a["price"]]["amount_cents"])], m)
+, [m.view.ordered_prices().get((a["product"], a["price"]), product["prices"][a["price"]]["amount_cents"])], m)
 
 
 _DONE = {"book_call": re.compile(r"\b(?:call|meeting)\b[^.!?]*\b(?:is|has been|was)\s+(?:now\s+)?(?:booked|scheduled|confirmed)\b|\b(?:booked|scheduled)\s+(?:a|our|your|the)\s+(?:\w+\s+)?(?:call|meeting)\b", re.I),
@@ -523,7 +542,7 @@ def _words(text: str) -> set[str]:
 
 
 CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_company, one_channel_per_person, public_channels,
-          renders, typed_prices, discounts, typed_figures,
+          renders, typed_prices, old_price, discounts, typed_figures,
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, said_as_done]
 
 

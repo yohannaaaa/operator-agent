@@ -348,7 +348,7 @@ def test_the_owners_people_are_asked_once_and_their_answers_become_rules(run):
             brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "refund" in text else NO_CHANGES,
             conversation={**ANSWER, "body": "You can have a refund any time."})
     learned = "SELECT entry_id, source FROM registry_versions WHERE source LIKE 'person:%'"
-    assert until(lambda: r.db.query(learned) and len(r.market.questions) == 6 and not r.router._asking)
+    assert until(lambda: r.db.query(learned) and len(r.market.questions) == 3 and not r.router._asking)
     asked = len(r.market.questions)
     assert asked and all(len(q["text"]) <= 480 for q in r.market.questions)
     assert all(q["text"].count("?") == 1 for q in r.market.questions) and len({q["text"] for q in r.market.questions}) == asked

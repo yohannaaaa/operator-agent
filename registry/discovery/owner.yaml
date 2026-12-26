@@ -1,15 +1,19 @@
 id: owner
-version: 2
+version: 3
 audience: owner_people
 role: any
-questions:  # one is asked at a time; the discovery agent chooses and words the next one, and these are used when it cannot
-  - {id: approval_scope, ask: "What must we never do without asking you first?", records: approval_scope}
-  - {id: smallest_customer, ask: "Is there a kind or size of customer we should not sell to?", records: smallest_customer}
-  - {id: pricing_exceptions, ask: "Who must agree before a discount or a free extra is offered?", records: pricing_exceptions}
-  - {id: start_dates, ask: "What must be settled before we commit to a start date?", records: start_dates}
-  - {id: contact_limits, ask: "Is there anyone, or any channel, we must not use to reach people?", records: contact_limits}
-  - {id: claims, ask: "Is there anything about the products we must not say?", records: claims}
+# One is asked at a time, and only what no text of this market has told us yet (known_when). The discovery agent chooses and words the next
+# one after an answer that taught us something; these are used otherwise.
+questions:
+  - {id: own_limits, of: colleague, ask: "Which limits of yours must we keep to when we sell?", records: own_limits}
+  - {id: smallest_customer, ask: "Is there a kind or size of customer we should not sell to?", records: smallest_customer, known_when: "(?i)(under|below|fewer than|less than|at least|minimum|or more|or fewer)[^.]{0,20}(people|employees|staff)"}
+  - {id: approval_scope, of: owner, ask: "What must we never do without asking you first?", records: approval_scope}
+  - {id: pricing_exceptions, ask: "Who must agree before a discount or a free extra is offered?", records: pricing_exceptions, known_when: "(?i)(?=.*discount)(?=.*(approv|check|ask|agree|sign|only|never|no discount))"}
+  - {id: start_dates, ask: "What must be settled before we commit to a start date?", records: start_dates, known_when: "(?i)(?=.*start (date|week|day|time))(?=.*(approv|check|ask|agree|confirm|notice|before))"}
+  - {id: contact_limits, ask: "Is there anyone, or any channel, we must not use to reach people?", records: contact_limits, known_when: "(?i)(?=.*(cold|outreach|first message|outbound))(?=.*(whatsapp|linkedin|email|sms|phone|slack))"}
+  - {id: claims, ask: "Is there anything about the products we must not say?", records: claims, known_when: "(?i)(do not|don't|never|not) (claim|promise|say|state)"}
 max_questions_per_message: 1
 max_questions_per_person: 6
+same_answers_end_it: 3
 on_conflict: escalate_to_owner
-lineage: {changed_by: yohanna, changed_at: "2026-12-26", reason: "one short question at a time, after practice run 3"}
+lineage: {changed_by: yohanna, changed_at: "2026-12-26", reason: "practice run 4: ask only what is still unknown, the size of a customer first, and stop when the answers repeat"}

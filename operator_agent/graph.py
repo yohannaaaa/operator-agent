@@ -65,6 +65,14 @@ class State(TypedDict, total=False):
     holding: bool      # this message only says that something waits; it never asks for an approval itself
 
 
+def _covered(m: policy.Message, verdict: policy.Verdict, template: dict | None) -> str:
+    """What a yes of the owner is a yes to: the exact text, what is done with it and at what price, and the rules that ask for the yes, as they
+    stood. A change of the owner's that touches none of these leaves the yes good; any other makes it a yes to something else."""
+    rules = [[f.rule, m.reg.rule.get(f.rule or "", {}).get("version"), f.reason] for f in verdict.at("wait")]
+    covers = [verdict.subject, verdict.body, m.actions, m.terms(), sorted(rules, key=str), template and template_text(template)]
+    return hashlib.sha256(json.dumps(covers).encode()).hexdigest()
+
+
 class MessageFlow:
     def __init__(self, db: Database, gateway: WorldGateway, executor: Executor):
         self.db, self.gateway, self.executor, self.deals = db, gateway, executor, Deals(db, gateway, executor)
@@ -274,8 +282,7 @@ class MessageFlow:
             pipeline.set_draft(self.db, s["draft_id"], "drafted", summary)
             return Command(goto="act", update=update)
         template = m.reg.template.get(draft["output"].get("template_id") or "")
-        covers = [verdict.subject, verdict.body, m.actions, seen, template and template_text(template)]
-        fingerprint = hashlib.sha256(json.dumps(covers).encode()).hexdigest()
+        fingerprint = _covered(m, verdict, template)
         approval = self._approval(s.get("approval_id"))
         ruled = [m.reg.rule[f.rule] for f in verdict.at("wait") if f.rule in m.reg.rule and m.reg.rule[f.rule].get("quote")]
         hold = self._hold(s, m, ruled)
@@ -307,6 +314,20 @@ class MessageFlow:
             con.execute("INSERT OR IGNORE INTO approvals (id, run_id, draft_id, rules_json, fingerprint)"
                         " VALUES (?,?,?,?,?)", (approval_id, s["run_id"], s["draft_id"], json.dumps(verdict.rules), fingerprint))
         return Command(goto="request_approval", update={**update, "approval_id": approval_id})
+
+    def recheck(self, run_id: str) -> list[tuple[str, str]]:
+        """(person, approval) of every message that waits for the owner and that the business as it is now would no longer send in this form:
+        another price, another rule. Those are decided anew, and asked for anew."""
+        runreg, out = RunRegistry(self.db, run_id), []
+        reg, conflicts = runreg.current(), brief.conflicts(self.db, run_id)
+        for a in self.db.query("SELECT a.id, a.fingerprint, a.draft_id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state='requested'"
+                               " AND a.world_id IS NOT NULL AND d.state='waiting' AND NOT EXISTS (SELECT 1 FROM approvals b WHERE b.draft_id=a.draft_id AND b.rowid>a.rowid)", (run_id,)):
+            d = pipeline.draft(self.db, a["draft_id"])
+            m = policy.Message(self.db, ProspectView(self.db, run_id, d["prospect_id"]), reg, d["kind"], d["output"], d["reply_to"], tuple(json.loads(d["fact_ids_json"])), d["id"], d["channel"])
+            verdict = policy.decide(m, conflicts)
+            if verdict.tier != "wait" or _covered(m, verdict, reg.template.get(d["output"].get("template_id") or "")) != a["fingerprint"]:
+                out.append((d["prospect_id"], a["id"]))
+        return out
 
     def _hold(self, s: State, m: policy.Message, ruled: list[dict]) -> sqlite3.Row | None:
         """What already waits for the owner's written yes, when this message wants the very same."""
@@ -367,6 +388,8 @@ class MessageFlow:
         also = ("" if not template or is_approved(template) else
                 f"\n\n---\nYour yes also approves the template '{template['id']}' for later messages to other people."
                 f" Its text:\n{template['subject']}\n{template['body']}")
+        if self.db.query("SELECT 1 FROM approvals WHERE draft_id=? AND id!=? AND world_id IS NOT NULL", (s["draft_id"], s["approval_id"])):
+            also = "\n\nThis takes the place of our earlier request for the same message, because the business has changed since. A yes to the earlier one no longer counts." + also
         lines, amount = self.deals.described(self._view(s), pipeline.draft(self.db, s["draft_id"])["output"])
         also = "".join(f"\n\nOn your yes we first {line}." for line in lines) + also
         try:
