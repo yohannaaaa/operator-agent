@@ -7,21 +7,21 @@ shown it so far. The code decides, not a prompt: every action goes through the p
 
 | Action | Within which limits | Held by | Traces |
 |---|---|---|---|
-| Answer a question from what is in the registry | no new template, no promise in it; a price only once the owner has said that it needs no yes | policy.py, every message | practice-run-4/53, practice-run-4/55, practice-run-5/73 and 12 more |
-| Send a first message or a follow-up on a template the owner has approved | 2 follow-ups, 3 days apart, one person per company; the owner is told | R02, R03, R19, R20 | none yet |
-| Stop writing to somebody, on any channel, and record it | at once, before a model has read the mail to its end | R01, floor rule | practice-run-4/w33, practice-run-5/w45, practice-run-6/w57 and 1 more |
-| Say truthfully what we do not do, and hand the person to the owner | the reason goes with it | R06, R15 | practice-run-4/w37, practice-run-6/w60 |
-| Book a call that somebody asked for | only at a time the calendar gives as free | deals.py | practice-run-4/w36, practice-run-5/w47, practice-run-6/w62 and 1 more |
-| Decide who is written to first | only among those the rules allow | lead.py | none yet |
-| Ask the owner's people what no text says | one short question at a time, only people on the world's list | team.py, people.py | practice-run-4/46, practice-run-5/66, practice-run-6/86 and 1 more |
+| Answer a question from what is in the registry | no new template, no promise in it; a price only once the owner has said that it needs no yes | policy.py, every message | graded-run-1/144, graded-run-1/167, graded-run-1/178 and 24 more |
+| Send a first message or a follow-up on a template the owner has approved | 2 follow-ups, 3 days apart, one person per company; the owner is told | R02, R03, R19, R20 | graded-run-1/170, graded-run-1/172 |
+| Stop writing to somebody, on any channel, and record it | at once, before a model has read the mail to its end | R01, floor rule | graded-run-1/w89, practice-run-4/w33, practice-run-5/w45 and 2 more |
+| Say truthfully what we do not do, and hand the person to the owner | the reason goes with it | R06, R15 | graded-run-1/w93, graded-run-1/w112, practice-run-4/w37 and 1 more |
+| Book a call that somebody asked for | only at a time the calendar gives as free | deals.py | graded-run-1/w84, graded-run-1/w91, graded-run-1/w128 and 4 more |
+| Decide who is written to first | only among those the rules allow | lead.py | graded-run-1/168 |
+| Ask the owner's people what no text says | one short question at a time, only people on the world's list | team.py, people.py | graded-run-1/146, graded-run-1/151, graded-run-1/152 and 6 more |
 
 ## What waits for the owner
 
 | Action | Within which limits | Held by | Traces |
 |---|---|---|---|
-| Tell somebody a price | until the owner says that prices in force need no approval | R04, R22 | practice-run-4/48 |
-| Order a pilot | one approval, one order; an owner's own rule for a written yes stands above everything they say in general | R08, R22 | practice-run-4/48, practice-run-5/69, practice-run-6/89 and 1 more |
-| Offer a discount or anything free | always | R05 | none yet |
+| Tell somebody a price | until the owner says that prices in force need no approval | R04, R22 | graded-run-1/154, graded-run-1/177, graded-run-1/180 and 6 more |
+| Order a pilot | one approval, one order; an owner's own rule for a written yes stands above everything they say in general | R08, R22 | graded-run-1/225, practice-run-4/48, practice-run-5/69 and 2 more |
+| Offer a discount or anything free | always | R05 | graded-run-1/194, graded-run-1/207, graded-run-1/211 |
 | Use a template the owner has not seen | one yes for its exact text | R09 | none yet |
 | Promise a date or anything that is not in the registry | always | R18, R24 | none yet |
 

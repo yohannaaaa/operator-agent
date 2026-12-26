@@ -30,7 +30,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **Correction (26 December):** a price that leaves was not always the price in force: an order that followed a call could keep the price from before a change that came in between. No live order was affected. Fixed in the gateway.
 - What the world may already have when the owner's change comes is finished as it was. That is one write that had begun, not a new one.
 - A mail that comes under two ids is known again by person, channel, subject and words, within a day; a text of fewer than four words within an hour. Somebody who really writes the same again in that time gets no second answer.
-- Approvals are asked for under the prospect's `lead_id`; practice runs 5 to 7 took them so. The owner said no each time. No approval has been granted in a live run yet.
+- Approvals are asked for under the prospect's `lead_id`; practice runs 5 to 7 took them so. The owner said no each time. Graded run 1 brought the first yes, and the order it was for was lost (`docs/reports/2026-12-26-graded-run-1.md`); the fix has not been seen in a live run.
 - After the kill switch there is no way to resume a run: the contract has none, and we built none. News about a call (`call.updated`) goes to the owner and does not change our own record of the call.
 - `README.md` is not up to date, the note to the owner is not written, and the effect of splitting the work among agents is not measured. The dated list is in `docs/reports/compliance-audit.md`.
 - Seven practice runs so far; the last four were after part 1 (reports `docs/reports/2026-12-26-practice-run-4.md`, `-5.md`, `-6.md`, `-7.md`). The scores of the last three: 92, 69, 100. One full score is one run, not a rate. They had no first messages, follow-ups or discounts, so the lead agent, the forecast
@@ -56,7 +56,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
-- Fifteen messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5, five in run 6, four in run 7); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
+- Twenty-nine messages have reached prospects in live runs (one in practice run 3, two in run 4, three in run 5, five in run 6, four in run 7, fourteen in graded run 1); each answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
@@ -80,7 +80,9 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Whether a rule wants a written yes is read from its words; an unusual wording can be missed, and then the rule waits only as far as the model said so.
 - A person whom a rule names by a role is matched by words ("Head of Operations", "ops"). A role in quite other words is not found; then the owner is asked.
 - Public posts are not built.
-- The live calendar and order tools have each been used three times (practice runs 3, 4 and 5), the quote tool once (run 4).
+- In graded run 1 a call was booked for a day that had gone by. Such times are left out now where we can read the day; a calendar with other names for its days would not be caught.
+- When one person opts out we mark the company `opted_out` in the CRM, and the graded market then refused later stages for a colleague who had written in. Not changed.
+- When the network of this computer fails, items wait at Sim Hours; graded run 1 lost its first answer that way. We now answer within the time an item has left, which lowers the risk. An outage longer than that time still loses the answer. Not yet seen in a live run.
 - Finding the tools of a market we do not know was tried on a renamed copy of the one market we recorded. A real other market may differ in more than names.
   Checks by code lower the risk of a wrong tool; a tool whose words, arguments and answers all look right and that does something else would pass until its first answer.
 - What a new tool answers to a write is known only after its first use. An answer in words we do not know passes as good.
