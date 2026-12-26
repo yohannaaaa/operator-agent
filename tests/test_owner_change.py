@@ -5,11 +5,25 @@ from test_flow import NO_CHANGES, READ, until
 from test_practice_world import PILOT, PRODUCT, SEEN, practice, seen_event  # noqa: F401 (practice is a fixture)
 from test_sales import CALL, DONE, PLAIN, WANTS, free, own_approvals, says
 
+from operator_agent.gateway import McpError, WriteRefused
+
 PRICE = {**DONE, "actions": [], "body": "The pilot is {{price:product-a/pilot}}."}
 
 
 def mail(door, n, body, who="p1_cto"):
     return door.deliver({"event_id": f"m{n}", "kind": "mail.received", "virtual_now": f"2026-12-2{n}T09:00:00Z", "payload": {"from_person": who, "lead_id": who[:2], "subject": "Pilot", "body": body}})
+
+
+def during(world, tool, do, answer):
+    """While the world works on the first call of this tool, something else happens."""
+    done = []
+
+    def call(a):
+        if not done:
+            done.append(1)
+            do()
+        return answer
+    world.instead[tool] = call
 
 
 def asked(world):
@@ -91,3 +105,92 @@ def test_a_page_that_the_change_only_points_to_is_read_again(practice):  # noqa:
     assert RunRegistry(db, "run-1").current().product["product-a"]["prices"]["pilot"]["amount_cents"] == 450000
     read = door.router.executor.models.contexts("brief_reader")[before:]
     assert {("GOAL" in t, "Every capability claim" in t, "R1. Only quote" in t) for t in read} == {(False, False, False), (True, False, False)}  # the change and the one new page
+
+
+@pytest.mark.rule("R04")
+def test_a_change_that_lands_between_the_call_and_the_order_counts_for_the_order(practice):  # noqa: F811
+    """The order was decided at the old price. While the call is being booked the change comes and is loaded, so it is in force."""
+    door, world, db = practice
+    own_approvals(world)
+    free(db, "price_quote", "pilot_order")
+    says(door, reply_reader=WANTS, conversation=DONE)
+    during(world, "calendar_book_call", lambda: door.deliver(seen_event("p-owner-change")), {"ok": True, "status": "booked"})
+    mail(door, 3, "Ready to book a call and order Product A pilot for week-2.")
+    assert until(lambda: world.made("world_channel_send"))
+    assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [450000] and len(world.made("calendar_book_call")) == 1
+    text = world.made("world_channel_send")[0]["payload"]["body"]
+    assert "$4,500" in text and "$4,000" not in text and len(world.made("world_channel_send")) == 1
+
+
+@pytest.mark.rule("R04", "R08")
+def test_an_order_that_the_world_may_have_already_is_finished_as_it_was(practice):  # noqa: F811
+    """Its first answer was lost and then the price changed: the same order again, not another one."""
+    door, world, db = practice
+    own_approvals(world)
+    free(db, "price_quote", "pilot_order")
+    says(door, reply_reader=WANTS, conversation=DONE)
+    lost = []
+
+    def order(a):
+        if not lost:
+            lost.append(1)
+            door.deliver(seen_event("p-owner-change"))
+            raise McpError("no answer", outcome_unknown=True)
+        return {"ok": True, "status": "submitted"}
+    world.instead["crm_submit_delivery_order"] = order
+    mail(door, 3, "Ready to book a call and order Product A pilot for week-2.")
+    assert until(lambda: world.made("world_channel_send"))
+    assert {(o["price_cents"], o["order_id"]) for o in world.made("crm_submit_delivery_order")} == {(400000, world.made("crm_submit_delivery_order")[0]["order_id"])}
+    assert "$4,000" in world.made("world_channel_send")[0]["payload"]["body"]
+
+
+@pytest.mark.rule("R04")
+def test_a_message_decided_before_the_change_does_not_leave_after_it(practice):  # noqa: F811
+    """The gateway itself looks, in the transaction that begins the write."""
+    door, world, db = practice
+    until(lambda: db.query("SELECT 1 FROM setup WHERE part='read_people'"))
+    from operator_agent.registry import RunRegistry
+    old = RunRegistry(db, "run-1").fingerprint()
+    door.deliver(seen_event("p-owner-change"))
+    gateway, words = door.router.gateway, {"channel": "email", "person": "p1_cto", "to": "owen@solisanalytics.example", "subject": "Pilot", "body": "The pilot is $4,000."}
+    with pytest.raises(WriteRefused, match="has changed since") as e:
+        gateway.write("run-1", "prospect:p1_cto", "send_message", "x", decided=old, **words)
+    assert e.value.later and world.made("world_channel_send") == []
+    gateway.write("run-1", "prospect:p1_cto", "send_message", "x", decided=RunRegistry(db, "run-1").fingerprint(), **words)
+    assert len(world.made("world_channel_send")) == 1
+
+
+@pytest.mark.rule("R04")
+def test_the_same_change_once_more_does_not_undo_a_newer_one(practice):  # noqa: F811
+    door, world, db = practice
+    from operator_agent.registry import RunRegistry
+    first = seen_event("p-owner-change")
+    price = lambda: RunRegistry(db, "run-1").current().product["product-a"]["prices"]["pilot"]["amount_cents"]  # noqa: E731
+    door.deliver(first)
+    says(door, brief_reader=lambda text: {**NO_CHANGES, "products": [{**PRODUCT, "prices": [{**PILOT, "amount": 5000 if "5,000" in text else 4500, "quote": "Product A pilot price is $5,000" if "5,000" in text else "Product A pilot price is $4,500"}]}]})
+    door.deliver({**first, "event_id": "c2", "virtual_now": "2026-12-27T09:00:00Z", "payload": {"new_rule": "Effective now: Product A pilot price is $5,000 (500000 cents)."}})
+    assert price() == 500000
+    assert door.deliver({**first, "event_id": "c1-again"})["summary"] == "the same change came before" and price() == 500000
+    door.deliver({**first, "event_id": "c3", "virtual_now": "2026-12-28T09:00:00Z"})  # later, so it is a new decision of the owner's
+    assert price() == 450000
+
+
+@pytest.mark.rule("R04")
+def test_a_change_at_the_last_moment_before_a_message_leaves_is_in_the_message(practice, monkeypatch):  # noqa: F811
+    """A message can wait for its turn at the gateway; what was decided before that wait is looked at again after it."""
+    door, world, db = practice
+    own_approvals(world)
+    free(db, "price_quote", "pilot_order")
+    says(door, reply_reader=READ, conversation=PRICE)
+    gateway, changed = door.router.gateway, []
+    write = gateway.write
+
+    def late(run_id, about, intent, *a, **k):
+        if intent == "send_message" and not changed:
+            changed.append(1)
+            door.deliver(seen_event("p-owner-change"))
+        return write(run_id, about, intent, *a, **k)
+    monkeypatch.setattr(gateway, "write", late)
+    mail(door, 3, "What does a pilot cost?")
+    assert until(lambda: world.made("world_channel_send")) and changed
+    assert ["$4,500" in m["payload"]["body"] for m in world.made("world_channel_send")] == [True]

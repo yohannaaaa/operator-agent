@@ -123,7 +123,7 @@ def test_someone_who_comes_back_after_a_no_is_not_declined_any_more(deal, kept):
     says(door, reply_reader=[{**READ, "intent": "interested"}, NO, READ, {**READ, "asks_for": ["call"]}], conversation=PLAIN)
     seen = []
     for n in range(4):
-        door.deliver({**seen_event("p1-mail"), "event_id": f"m{n}"})
+        door.deliver({**seen_event("p1-mail"), "event_id": f"m{n}", "payload": {**seen_event("p1-mail")["payload"], "body": f"{seen_event('p1-mail')['payload']['body']} This is my mail number {n}."}})
         seen.append(kept.stage["p1"])
     assert seen == ["qualified", "declined", "declined", "qualified"]
     agree(db, kept)

@@ -41,6 +41,7 @@ TRIES = 4
 BACKOFF_S = 0.5
 DEALS = ("book_call", "create_quote", "place_order")
 OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
+DECIDED_BEFORE = "the business has changed since this was decided, so it is decided again"
 
 # intent -> (is it a write, our fields going in, our fields coming out). '?' marks an optional field.
 # A binding may also be for one channel only: send_message.<channel> is used before send_message.
@@ -53,7 +54,7 @@ INTENTS = {
     "read_inbox": (False, {"from_channel?", "since_ms?"}, {"messages"}),
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
     "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
-    "request_approval": (True, {"title", "body", "approval_channel?", "amount_cents?"}, {"approval_id"}),
+    "request_approval": (True, {"title", "body", "lead_id?", "approval_channel?", "amount_cents?"}, {"approval_id"}),
     "get_approval": (False, {"approval_id"}, {"decision", "note?", "text?"}),
     "tell_owner": (True, {"title", "body", "approval_channel?"}, set()),
     "set_stage": (True, {"lead_id", "stage", "reason"}, set()),
@@ -74,6 +75,10 @@ INTENTS = {
 
 # (world url, token, tool, args) -> answer
 Transport = Callable[[str, str, str, dict], dict]
+
+
+# An argument of an approval tool that says whom the request is about. It takes the CRM's own id of a prospect and nothing else.
+ABOUT_WHOM = re.compile(r"(?:^|_)(?:subject|lead|prospect|account|customer)(?:_id)?$", re.I)
 
 
 class WriteRefused(Exception):
@@ -248,6 +253,8 @@ def binding_problems(entry: dict, tools: dict[str, dict]) -> list[str]:
         needed -= {"channel"}
     problems += [f"our field {f} is not passed" for f in sorted(needed - used)]
     problems += [f"unknown field {f}" for f in sorted(used - {f.rstrip("?") for f in fields_in})]
+    if intent == "request_approval":
+        problems += [f"{a} has to be the prospect's lead_id" for a, v in entry["args"].items() if ABOUT_WHOM.search(a) and v != "$lead_id"]
     if intent == "send_message" and not {"to", "person"} & used:
         problems.append("it does not say to whom")
     read = {f.partition(".")[0] for f in entry.get("result", {})}
@@ -379,15 +386,19 @@ class WorldGateway:
 
     # ---- writes ------------------------------------------------------------------------------
     def write(self, run_id: str, about: str, intent: str, occurrence: str, reply_to: str | None = None,
-              variant: str | None = None, **fields) -> dict:
+              variant: str | None = None, decided: str | None = None, **fields) -> dict:
         """Carry out an intent once, with bounded retries. `about` is what the action is about, such as
-        prospect:<id>; it is part of the key. Returns our fields from the answer."""
+        prospect:<id>; it is part of the key. `decided`: the fingerprint of the registry under which it was decided;
+        when that is no longer in force, the write does not begin. Returns our fields from the answer."""
         entry = self._binding(run_id, intent, fields.get("channel") or variant)
         for field in entry.get("values_in", {}):
             if fields.get(field) is not None:
                 ours, fields[field] = fields[field], self.their_value(run_id, intent, field, fields[field], entry)
                 if fields[field] is None:
                     raise Misfit(f"{entry['tool']} does not know the {field} {ours}")
+        if intent == "request_approval" and "lead_id" in _used(entry["args"]) and not self.db.query(
+                "SELECT 1 FROM prospects WHERE run_id=? AND 'prospect:' || id=? AND lead_id=?", (run_id, about, fields.get("lead_id"))):
+            raise Misfit(f"{entry['tool']} takes only the CRM's own id of the prospect it is about, and {fields.get('lead_id') or 'none'} is not that id")
         args = _fill(entry["args"], {**self._ours_for(run_id, fields.get("channel")), **fields})
         takes = self._tools(run_id)[entry["tool"]].get("properties", {})
         if "boost_cents" in takes:
@@ -403,7 +414,7 @@ class WorldGateway:
         if misfit:  # too long, say. Never cut: the owner would approve, or a person get, half a text.
             raise Misfit(f"{entry['tool']} would not take this: {misfit[0]}")
         back = entry.get("read_back")
-        request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "read_back": back and {
+        request = {"to": fields.get("to"), "channel": fields.get("channel"), "reply_to": reply_to, "decided": decided, "read_back": back and {
             "tool": back["tool"], "args": _fill(back["args"], fields), "items": back["items"],
             "match": _fill(back["match"], fields)}}
         if intent == "send_message" or "evidence" in entry:  # the first use of a format, or of a tool we mapped in this run, is a trial
@@ -481,12 +492,15 @@ class WorldGateway:
                 why = f"{row['tool']} is not used: its answer to our first use reports {bad[0]}" if bad else None
             if why is None and row["action"] in DEALS:
                 why = deal_refusal(con, row)
+            if why is None and row["attempts"] == 0 and (decided := stored["request"].get("decided")) and (
+                    decided != RunRegistry(self.db, row["run_id"]).fingerprint(con)):
+                why = DECIDED_BEFORE  # what the world may have already is finished as it was
             if why is None:
                 con.execute("UPDATE outbox SET state='in_flight', attempts=attempts+1, updated_at=?"
                             " WHERE idempotency_key=?", (now_iso(), key))
         if why:
             log("world_write_refused", run_id=row["run_id"], action=row["action"], reason=why)
-            raise WriteRefused(why, later=why == OWNER_CHANGE_WAITS)
+            raise WriteRefused(why, later=why in (OWNER_CHANGE_WAITS, DECIDED_BEFORE))
         url, token = self._door(row["run_id"])
         try:
             result = None

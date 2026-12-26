@@ -433,6 +433,9 @@ class Router:
         text = text if isinstance(text, str) else "\n".join(f"{k}: {v}" for k, v in (text or {}).items())
         if not text.strip():
             raise CannotHandle("the owner's change has no text where the binding says")
+        if self.db.query("SELECT 1 FROM inbox a JOIN inbox b ON b.source='deliver' AND b.run_id=a.run_id AND b.kind=a.kind AND b.state='done' AND b.rowid<a.rowid"
+                         " AND b.payload_json=a.payload_json AND b.virtual_now IS a.virtual_now WHERE a.source='deliver' AND a.run_id=? AND a.dedupe_key=?", (run_id, event_id)):
+            return "the same change came before"  # loaded once more, it could undo a newer one
         source = f"owner.changed:{event_id}"
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
             if re.match(r"\W*(?:please\W+)?(?:forget|delete|erase)\b(?!.*\b(?:not|never|if|unless)\b)", sentence, re.I):
@@ -578,6 +581,10 @@ class Router:
 
     def _store(self, view: ProspectView, event_id: str, mail: dict, channel: str):
         """The quick part: the message and an opt-out are saved before anything slow. Returns the slow part."""
+        first = None if event_id.startswith("inbox:") else view.said_already(event_id, mail.get("subject"), mail["body"], channel)
+        if first:  # events can come twice, and not always under the same id
+            log("came_twice", run_id=view.run_id, event_id=event_id, first=first)
+            return lambda: "the same message came before" if view.settled(first) else self._answer(view, first)
         view.add_reply(event_id, mail.get("subject"), mail["body"], channel)
         if memory.asks_to_be_forgotten(own_words(mail["body"])):
             view.settle(event_id, "no_reply_needed", "they asked to be forgotten")

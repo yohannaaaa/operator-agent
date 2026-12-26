@@ -112,7 +112,7 @@ def test_once_the_format_is_known_a_refusal_is_about_one_person_but_an_empty_bod
     door.deliver(seen_event("p3-airgap"))
     assert door.router.gateway.on_hold("run-1", "email") is None
     world.instead[SEND] = lambda a: {"body": ""}
-    door.deliver({**seen_event("p1-mail"), "event_id": "again"})
+    door.deliver({**seen_event("p1-mail"), "event_id": "again", "payload": {**seen_event("p1-mail")["payload"], "subject": "Once more"}})
     assert "empty body" in door.router.gateway.on_hold("run-1", "email")
 
 

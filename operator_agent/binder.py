@@ -56,7 +56,7 @@ MEANS = {
     "get_approval": ("one approval request: decision, note", ""),
     "order_status": ("how an order stands: status ('' for the whole answer)", ""),
     "send_message": ("send one message to one person", r"send|messag|mail|deliver|dm\b|write"),
-    "request_approval": ("ask the owner for a yes or no on something: title, body, amount_cents", r"approv|sign.?off|decision|permission"),
+    "request_approval": ("ask the owner for a yes or no on something: title, body, amount_cents, lead_id. An argument that says what or whom the request is about, such as subject, takes $lead_id alone; the title then goes with the body", r"approv|sign.?off|decision|permission"),
     "tell_owner": ("tell the owner something, without a question: title, body", r"chat|post|notif|note|messag|tell|inform|say|talk|announce|room"),
     "set_stage": ("set the stage of a company in the CRM, with the reason", r"stage|phase|status|step|lead|deal|pipeline|account"),
     "record_opt_out": ("record that a person must not be contacted again", r"opt|unsub|suppress|do.?not|contact"),

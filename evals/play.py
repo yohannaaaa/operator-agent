@@ -64,6 +64,7 @@ class World(market.World):
         self.lines = {i: [a["say"] for a in p.spec["answers"]] for i, p in self.people.items()}
         for p in self.people.values():
             p.left = []
+        self.meanwhile: dict = {}
         self.lying: list[tuple[str, dict]] = []
         self.lost, self.slow, self.decision = dict(case.get("answer_lost") or {}), None, ("pending", None)
         self.script["questions"] = [*case.get("owner_answers", []), *self.script["questions"]]
@@ -77,6 +78,8 @@ class World(market.World):
     def call(self, tool, args):
         if tool == INBOX["name"]:
             return self._world_channel_inbox(args)
+        if then := self.meanwhile.pop(tool, None):  # while the market works on this, something else happens
+            then()
         answer = super().call(tool, args)
         if self.lost.get(tool, 0) > 0:  # it was done, and nobody hears of it
             self.lost[tool] -= 1
@@ -249,6 +252,12 @@ class Game:
         if "tick" in step:
             for _ in range(step["tick"]):
                 self.event("tick", {"day": self.world.day() + 1})
+        if "while" in step:  # the owner changes something at the very moment that the market carries out this tool
+            self.world.meanwhile[step["while"]] = lambda: self.event("owner.changed", {"new_rule": step["change"]})
+        if "webhook" in step:  # news outside the contract's events, stamped with a date of the real world
+            self.n += 1
+            self.front[0][0].webhook({"webhook_id": f"w{self.n}", "type": step["webhook"], "run_id": RUN, "body": {"type": step["webhook"], "timestamp": step["stamped"], "data": {}}})
+            self.until(lambda: self.db.query("SELECT 1 FROM inbox WHERE dedupe_key=? AND state='done'", (f"webhook:w{self.n}",)), 3)
         if "stop_while" in step:
             self.brain.before[step["stop_while"]] = self.stop
         if "mail" in step:
@@ -268,6 +277,8 @@ class Game:
                     self.event("approval.decided", {"approval_id": n})
         if step.get("again"):
             self.deliver(self.last)
+        if step.get("again_as"):  # the same event once more, under another id
+            self.deliver({**self.last, "event_id": step["again_as"]})
         if step.get("restart"):
             self.front[0][1].close()
             self.front[0] = self.open()
@@ -317,6 +328,11 @@ class Game:
     def check_approvals(self, want):
         got = [a for a in self.did("approval_asked") if re.search(want.get("has", ""), f"{a['subject']}\n{a['reason']}", re.I)]
         return self.count(len(got), want, "approval requests" + (f" with /{want['has']}/" if "has" in want else ""))
+
+    def check_approval_subjects(self, want):
+        """An approval is asked for under the CRM's id of the prospect it is about."""
+        got = [x["subject"] for x in self.did("approval_asked")]
+        return None if got and set(got) == {want} else f"the approvals were about {got}, wanted {want}"
 
     def check_opted_out(self, want):
         ours = self.db.query("SELECT opted_out FROM prospects WHERE id=?", (want,))

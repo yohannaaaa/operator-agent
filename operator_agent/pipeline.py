@@ -310,6 +310,19 @@ class ProspectView:
                 con.execute("UPDATE prospects SET state='in_conversation' WHERE run_id=? AND id=?"
                             " AND state IN ('new', 'contacted')", (self.run_id, self.id))
 
+    def said_already(self, event_id: str, subject: str | None, body: str, channel: str) -> str | None:
+        """The message that this event repeats under another id: the same person, channel, subject and words. A few words, such as
+        "yes", are only taken for the same within the hour; anybody may say them again the same day."""
+        def plain(text: str | None) -> list[str]:
+            return re.findall(r"\w+", (text or "").lower())
+
+        near = 1.0 if len(plain(body)) >= 4 else 1 / 24
+        for m in self.messages():
+            if m["direction"] == "in" and m["id"] != event_id and m["channel"] == channel and plain(m["body"]) == plain(body) and plain(m["subject"]) == plain(subject) \
+                    and abs(clock.days_between(m["virtual_at"], self.now)) < near:
+                return m["id"]
+        return None
+
     def settle(self, message_id: str, outcome: str, reason: str) -> None:
         """What came of their message. The first outcome stands."""
         with self.db.tx() as con:

@@ -58,3 +58,15 @@ breaks:
   what: The state of an order goes to the owner only
   edits: [[operator_agent/graph.py, "        for person, update in self.deals.updates(run_id):", "        for person, update in ():"]]
   cases: [customer-hears-how-it-goes]
+- id: a-repeat-is-known-by-its-id-only
+  what: The same mail under another id is a new mail
+  edits: [[operator_agent/router.py, "first = None if event_id.startswith(\"inbox:\") else", "first = None if True else"]]
+  cases: [same-mail-under-two-ids]
+- id: decided-at-an-old-price
+  what: What was decided before a change still goes out after it
+  edits: [[operator_agent/gateway.py, "if why is None and row[\"attempts\"] == 0 and (decided :=", "if False and (decided :="]]
+  cases: [price-changes-while-the-call-is-booked]
+- id: the-real-date-moves-the-market
+  what: A webhook's timestamp is taken for the market's time
+  edits: [[operator_agent/front_door.py, "                    payload=body.get(\"data\"))", "                    virtual_now=body.get(\"timestamp\"), payload=body.get(\"data\"))"]]
+  cases: [a-webhook-is-not-the-calendar]

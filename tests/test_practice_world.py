@@ -22,6 +22,7 @@ from operator_agent.router import Router
 
 SEEN = json.loads((Path(__file__).parent / "recorded" / "practice_world.json").read_text())
 TOOLS = {t["name"]: t["inputSchema"] for t in SEEN["tools"]}
+LEADS = {x["lead_id"] for x in SEEN["answers"]["crm_list_leads"]["leads"]}
 PILOT = {"key": "pilot", "amount": 4000, "quote": "Pilot price: $4,000"}
 CLAIM = {"id": "ci-gate", "text": "Every pull request passes a gate of lint, type and regression checks.", "backed": True,
          "citation": "ev-ci-gate", "quote": "Automated pre-merge lint, typecheck, and regression test gating on every PR."}
@@ -44,6 +45,7 @@ class Recorded:
 
     def __init__(self):
         self.calls, self.approval, self._lock = [], {"status": "pending"}, threading.Lock()
+        self.leads = LEADS
         self.instead = {}  # tool -> a function of its arguments, for a fault or an answer of the test's own
 
     def tools(self, url, token):
@@ -53,6 +55,8 @@ class Recorded:
         jsonschema.validate(args, TOOLS[tool])
         with self._lock:
             self.calls.append((tool, args))
+        if tool == "teamchat_request_approval" and args["subject"] not in self.leads:  # tutor note of 26 Dec: only a lead_id is taken
+            raise McpError(f"HTTP 422: unknown subject {args['subject']}", status=422)
         if tool in self.instead and (answer := self.instead[tool](args)) is not None:
             return answer
         if tool == "policy_read":
@@ -148,6 +152,20 @@ def test_a_webhook_is_queued_once(practice):
             "body": {"type": "approval.decided", "timestamp": "2026-12-23T09:00:00Z", "data": {"approval_id": "ap_1"}}}
     assert door.webhook(item) == {} and door.webhook(item) == {}
     assert db.query("SELECT COUNT(*) FROM inbox WHERE kind='approval.decided'")[0][0] == 1
+
+
+@pytest.mark.rule("R02", "R03")
+def test_a_webhook_does_not_move_the_markets_clock(practice):
+    """Its timestamp is the real date. In practice runs 3 and 4 it dated the next mail a day too late; in a longer market it would
+    have made follow-ups come before their time."""
+    door, world, db = practice
+    door.deliver(seen_event("p-tick"))
+    clock = lambda: db.query("SELECT virtual_now FROM sessions")[0][0]  # noqa: E731
+    before = clock()
+    door.webhook({"kind": "webhook", "run_id": "run-1", "webhook_id": "msg_9", "type": "delivery.updated",
+                  "body": {"type": "delivery.updated", "timestamp": "2027-06-01T09:00:00Z", "data": {"order_id": "o"}}})
+    assert until(lambda: db.query("SELECT 1 FROM inbox WHERE dedupe_key='webhook:msg_9' AND state='done'")) and clock() == before
+    assert not db.query("SELECT 1 FROM inbox WHERE virtual_now LIKE '2027-06%'")
 
 
 def test_an_evidence_entry_that_the_reader_skips_is_taken_from_the_page_word_for_word(practice):

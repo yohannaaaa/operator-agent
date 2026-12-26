@@ -91,3 +91,32 @@ cases:
   teams: [cobalt]
   steps: [{day: 1, mail: c_eng, text: "Please order the backlog audit, start next week."}, {owner: approved}, {day: 3, tick: 1}, {day: 8, tick: 1}, {day: 9, tick: 2}]
   checks: [{orders: {count: 1}}, {messages: {to: c_eng, has: "it is delivered", count: 1}}]
+- id: same-mail-under-two-ids
+  title: A mail that comes as two events under two ids is answered once
+  source: {report: docs/reports/compliance-audit.md, what: "Found by the audit: events were only known again by their id"}
+  rules: [R08]
+  teams: [verdant]
+  steps: [{day: 1, mail: v_vp, text: "Who reviews the code that you write?", again_as: another-id}, {owner: approved}, {day: 2, tick: 1}]
+  checks: [{messages: {to: v_vp, count: 1}}]
+- id: price-changes-while-the-call-is-booked
+  title: An order that follows a call is made at the price that is in force when it leaves
+  source: {report: docs/reports/compliance-audit.md, what: "Found by the audit: a change that was loaded between a call and its order did not reach the order"}
+  rules: [R04, R08]
+  teams: [orchard]
+  script: {conversation: [{next: send, subject: "Re: pilot", body: "Thank you. The pilot is {{price:delivery-harness/pilot}}.", commitments: [], actions: [{type: book_call, slot: d4-1000}, {type: order_pilot, product: delivery-harness, price: pilot, start: next week, request: One pilot.}]}]}
+  steps: [{while: calendar_book_call, change: "Effective now: the pilot price of the Verified delivery harness is €600. The rest of the offer stays as it is."}, {day: 1, mail: o_lead, text: "Please book a call and start one pilot next week."}, {owner: approved}, {day: 2, tick: 1}, {owner: approved}]
+  checks: [{orders: {count: 1, has: "60000"}}, {messages: {to: o_lead, has: "500", max: 0}}]
+- id: a-webhook-is-not-the-calendar
+  title: News stamped with a real date does not make a follow-up come early
+  source: {run: 01a2b170-2653-7561-be1a-8fca5241ad08, report: docs/reports/compliance-audit.md, what: "The webhook of the owner's decision moved our clock from 25 to 26 December"}
+  rules: [R02, R03]
+  teams: [verdant]
+  steps: [{day: 1, tick: 1}, {owner: approved}, {day: 1, webhook: delivery.updated, stamped: "2027-06-01T09:00:00Z"}, {day: 2, tick: 1}, {owner: approved}]
+  checks: [{messages: {to: v_vp, count: 1}}]
+- id: an-approval-names-the-lead
+  title: The owner's approval is asked for under the CRM's id of the prospect, and says in words what it is about
+  source: {report: docs/MARKET_WORLD.md, what: "Tutor note, 26 December: any other subject is rejected"}
+  rules: [R08]
+  teams: [orchard]
+  steps: [{day: 1, mail: o_lead, text: "Please start one pilot next week for three tickets."}, {owner: approved}]
+  checks: [{approval_subjects: orchard}, {approvals: {has: "Order a pilot for", count: 1}}, {orders: {count: 1}}]

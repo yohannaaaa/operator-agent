@@ -52,6 +52,10 @@ Recorded in `tests/recorded/practice_world.json`; read with `scripts/world_read.
 - **`approval.decided`** also comes over the relay as a `webhook` item, up to four times.
 - **The approval channel** is for exceptions: "An order at the price in force does not need my approval unless one of my
   rules asks for it."
+- **`teamchat_request_approval.subject` is the prospect's `lead_id`**, exactly as the CRM shows it (`p1`). An order id, a company's name or a
+  sentence is rejected even when the request is valid. Source: tutor note (Meklit, Slack, 26 Dec 2026). The tool's own description says
+  "a ticket or an order id"; the tutor's note counts. Until binding version 3 we sent a sentence. The requests of practice runs 3 and 4 were
+  taken (`status: pending`); in run 4 the owner's answer was a no. Whether the subject was a reason for that no is not known.
 - **Their written rules are numbered R1 to R12**, which are not our R01 to R21.
 
 Not seen, so still assumed: that `world_channel_send` takes our channel's id with the person's id in `to`, the names

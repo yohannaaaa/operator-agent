@@ -71,6 +71,7 @@ STATES = (("just placed", r"new|placed|ordered|submitted|received|accepted|queue
           ("started", r"scheduled|started|in[ _-]?progress|running|building|working|active|under[ _-]?way", "the work on it has started"),
           ("in review", r"in[ _-]?review|testing|verifying|verification", "the work is being checked"),
           ("done", r"done|complete[d]?|delivered|shipped|released|finished|fulfilled", "it is delivered"),
+          ("live", r"live|deployed|in[ _-]?production", "it is live"),
           ("late", r"delayed|late|blocked|on[ _-]?hold|paused|waiting", "it is held up at the moment. The owner knows about it"),
           ("off", r"failed|cancell?ed|rejected|refused|error", "it could not be carried out as ordered. The owner knows about it"))
 
@@ -196,19 +197,20 @@ class Deals:
 
     # ---- the actions -------------------------------------------------------------------------
     def begun(self, view: ProspectView, output: dict) -> bool:
-        """Once one of them has been tried, it is finished as it was; it is not decided anew."""
-        return any(self.gateway.attempted(view.run_id, view.subject, *self._name(view, a)) for a in output.get("actions") or [])
+        """Once an order has been tried, it is finished as it was; it is not decided anew. A booked call holds no price, so an
+        order that was to follow it is."""
+        return any(self.gateway.attempted(view.run_id, view.subject, *self._name(view, a)) for a in output.get("actions") or [] if a["type"] == "order_pilot")
 
     def _name(self, view: ProspectView, a: dict) -> tuple[str, str]:
         return ("book_call", f"call:{a['slot']}") if a["type"] == "book_call" else ("place_order", order_id(view.run_id, view.id, a["product"]))
 
-    def carry_out(self, view: ProspectView, output: dict, reg: Registry, approval: str) -> None:
+    def carry_out(self, view: ProspectView, output: dict, reg: Registry, approval: str, decided: str | None = None) -> None:
         for a in sorted(output.get("actions") or [], key=lambda a: a["type"]):  # the call before the order
-            (self._book if a["type"] == "book_call" else self._order)(view, a, reg, approval)
+            (self._book if a["type"] == "book_call" else self._order)(view, a, reg, approval, decided)
         ordered = view.ordered_prices()  # an order is itself the record of its price; a quote after it would be a step back
         for product, key in dict.fromkeys(refs(f"{output.get('subject') or ''}\n{output.get('body') or ''}", "price")):
             if (product, key) not in ordered:
-                self._quote(view, reg, product, key, approval)
+                self._quote(view, reg, product, key, approval, decided)
 
     def _write(self, view: ProspectView, intent: str, occurrence: str, **fields) -> dict:
         try:
@@ -224,7 +226,7 @@ class Deals:
                 raise
             raise NotDone(f"the world refused it: {plain(e)}") from e
 
-    def _book(self, view: ProspectView, a: dict, reg: Registry, approval: str) -> None:
+    def _book(self, view: ProspectView, a: dict, reg: Registry, approval: str, decided: str | None) -> None:
         slot = a["slot"]
         if any(c["slot"] == slot for c in view.calls()):
             return
@@ -234,11 +236,11 @@ class Deals:
                 if slot not in free:
                     raise NotDone(f"{slot} is not a free time. Free are: {', '.join(free) or 'none'}")
             p = view.record()
-            self._write(view, "book_call", f"call:{slot}", lead_id=p["lead_id"], slot=slot, attendees=p["name"])
+            self._write(view, "book_call", f"call:{slot}", decided=decided, lead_id=p["lead_id"], slot=slot, attendees=p["name"])
             view.record_call(slot)
 
     @enforces("R04", "R08", "R24")
-    def _order(self, view: ProspectView, a: dict, reg: Registry, approval: str) -> None:
+    def _order(self, view: ProspectView, a: dict, reg: Registry, approval: str, decided: str | None) -> None:
         number, product, p = order_id(view.run_id, view.id, a["product"]), reg.product[a["product"]], view.record()
         if any(o["order_id"] == number for o in view.orders()):
             return
@@ -247,7 +249,7 @@ class Deals:
             raise NotDone(f"orders for {a['product']} go through {channel}, which we cannot reach here")
         if not self.gateway.attempted(view.run_id, view.subject, "place_order", number):
             view.reserve_order(number, a["product"], a["price"], price["amount_cents"])
-        self._write(view, "place_order", number, variant=channel, order_id=number, lead_id=p["lead_id"], product=a["product"],
+        self._write(view, "place_order", number, variant=channel, decided=decided, order_id=number, lead_id=p["lead_id"], product=a["product"],
                     company=p["company"], request=a["request"], start=self._start(view, a, reg), price_cents=price["amount_cents"], approval=approval)
         placed = view.record_order(number)
         escalate(self.db, view.run_id, view.subject, f"ordered {a['product']} ({placed['price_key']}) at {money({**price, 'amount_cents': placed['price_cents']})} through {tool}, as {number}", kind="notice")
@@ -269,14 +271,14 @@ class Deals:
             return kind, own or general
         return kind, None
 
-    def _quote(self, view: ProspectView, reg: Registry, product: str, key: str, approval: str) -> None:
+    def _quote(self, view: ProspectView, reg: Registry, product: str, key: str, approval: str, decided: str | None) -> None:
         """A price we state is on record in the CRM, at the amount the message shows. A new price is a new quote."""
         p, price = view.record(), reg.product[product]["prices"][key]
         price = {**price, "amount_cents": view.ordered_prices().get((product, key), price["amount_cents"])}
         if not p["lead_id"] or "create_quote" in self.gateway.unavailable(view.run_id):
             return
         try:
-            self._write(view, "create_quote", f"{product}/{key}:{price['amount_cents']}", lead_id=p["lead_id"], product=product,
+            self._write(view, "create_quote", f"{product}/{key}:{price['amount_cents']}", decided=decided, lead_id=p["lead_id"], product=product,
                         price_cents=price["amount_cents"], discount_pct=0, approval=approval)
         except NotDone as e:  # the price is right all the same; only its record is missing
             escalate(self.db, view.run_id, view.subject, f"the quote for {product}/{key} is not in the CRM: {e}", kind="notice")

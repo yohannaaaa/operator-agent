@@ -179,7 +179,7 @@ def test_a_crash_between_the_order_and_the_message_repeats_neither(deal, monkeyp
 def test_a_second_message_cannot_order_or_book_twice(deal):
     door, world, db = deal
     door.deliver(seen_event("p1-mail"))
-    door.deliver({**seen_event("p1-mail"), "event_id": "again"})
+    door.deliver({**seen_event("p1-mail"), "event_id": "again", "payload": {**seen_event("p1-mail")["payload"], "subject": "Once more"}})
     assert len(world.made("crm_submit_delivery_order")) == 1 and len(world.made("calendar_book_call")) == 1
     assert "They ordered product-a" in door.router.executor.models.contexts("conversation")[-1]
 

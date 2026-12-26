@@ -147,7 +147,7 @@ def test_a_first_message_that_a_rule_holds_is_not_sent_nor_asked_for_again(pract
     for n in range(1, 4):
         tick(door, n)
         world.approval = {"status": "rejected", "note": NOTE}
-    asked = [a["subject"] for a in world.made("teamchat_request_approval")]
+    asked = [a["reason"].split("\n")[0] for a in world.made("teamchat_request_approval")]
     assert asked and len(asked) == len(set(asked)) and world.made("world_channel_send") == []
     assert db.query("SELECT 1 FROM escalations WHERE reason LIKE '%first message was not sent%'")
 
@@ -178,7 +178,7 @@ def test_the_note_does_not_free_what_a_rule_holds_and_nothing_is_asked_twice(dea
     door, world, db = held(deal)
     for n in range(2, 5):
         tick(door, n)
-    assert world.made("crm_submit_delivery_order") == [] and len([a for a in world.made("teamchat_request_approval") if "p1" in json.dumps(a) or "Owen" in a["subject"]]) == 1
+    assert world.made("crm_submit_delivery_order") == [] and len([a for a in world.made("teamchat_request_approval") if "p1" in json.dumps(a) or "Owen" in a["reason"]]) == 1
     assert len(to(world)) == 1 and "waits for the owner's written approval" in to(world)[0] and "Nothing is ordered yet" in to(world)[0]
     reason = db.query("SELECT reason FROM escalations WHERE subject='prospect:p1_cto' AND kind='escalation'")[-1][0]
     assert RULE in reason
@@ -200,7 +200,7 @@ def test_a_later_yes_to_the_same_request_carries_it_out_once(deal):  # noqa: F81
 
 def test_asked_again_the_same_wish_is_told_that_it_waits_and_makes_no_new_request(deal):  # noqa: F811
     door, world, db = held(deal)
-    door.deliver({**seen_event("p1-mail"), "event_id": "again"})
+    door.deliver({**seen_event("p1-mail"), "event_id": "again", "payload": {**seen_event("p1-mail")["payload"], "subject": "Once more"}})
     assert len(world.made("teamchat_request_approval")) == 1 and len(to(world)) == 2 and world.made("crm_submit_delivery_order") == []
     world.approval = {"status": "approved"}
     door.router._approvals("run-1", [])

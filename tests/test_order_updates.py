@@ -92,3 +92,16 @@ def test_an_update_that_did_not_get_through_is_sent_later_and_only_the_newest(or
 def no_model():
     from operator_agent.models import ModelError
     return ModelError("no free model answered")
+
+
+def test_the_states_of_the_live_market_are_all_known():
+    """What the delivery service of practice run 4 sent: accepted, building, live."""
+    assert [for_the_customer(s)[1] for s in ("accepted", "building", "live")] == [None, "the work on it has started", "it is live"]
+    assert for_the_customer("not live") is None and for_the_customer("to go live") is None
+
+
+def test_the_customer_hears_that_it_is_live(ordered):
+    door, world, db, state = ordered
+    state["is"] = "live"
+    news(door, 1), news(door, 2)
+    assert len(bodies(world)) == 2 and bodies(world)[1].endswith("it is live.")

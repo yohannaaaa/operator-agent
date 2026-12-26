@@ -14,6 +14,7 @@ import threading
 from conftest import start_args
 from test_practice_world import SEEN, Recorded
 
+
 OLD, NEW = 400000, 450000
 SIZE_RULE = "Pilot orders from companies under 10 people need my written approval."
 SCOPE = "Quotes and orders at the price in force need no approval from me."
@@ -48,6 +49,7 @@ class FinalLike(Recorded):
     def __init__(self, only: set[str] | None = None):
         super().__init__()
         self.people = [p for p in PEOPLE if not only or p[0] in only]
+        self.leads = {p[0] for p in self.people}
         self.now, self.approvals, self.orders, self.lying, self.log = "2026-12-22T09:00:00Z", {}, {}, {}, []
         listed = copy.deepcopy(SEEN["answers"]["world_channel_list"])
         base = next(c for c in listed["channels"] if c["id"] == "practice_email")

@@ -420,12 +420,14 @@ class MessageFlow:
         also = "".join(f"\n\nOn your yes we first {line}." for line in lines) + also
         try:
             answer = self.gateway.write(
-                s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"], amount_cents=amount,
+                s["run_id"], f"prospect:{s['prospect_id']}", "request_approval", s["approval_id"], amount_cents=amount, lead_id=p["lead_id"],
                 title=(f"Order a pilot for {p['company']}, and tell {p['name']}?" if amount else
                        f"Send this message to {p['name']} at {p['company']} by {s['channel']}?")[:200],
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
-        except (Unavailable, Misfit) as e:
-            # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
+        except (Unavailable, Misfit, WriteFailed) as e:
+            if isinstance(e, WriteFailed) and (e.retryable or e.uncertain):
+                raise
+            # The request cannot be made, or the world has refused it for good, and asking again would change nothing. Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
             why = f"an approval could not be requested: {plain(e)}"
             escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", why)
             if s["kind"] == "reply":
@@ -455,7 +457,7 @@ class MessageFlow:
         approval = self._approval(s.get("approval_id"))
         yes = approval["world_id"] if approval and approval["state"] == "approved" else ""
         try:
-            self.deals.carry_out(view, draft["output"], runreg.current(), yes or "")
+            self.deals.carry_out(view, draft["output"], runreg.current(), yes or "", s["registry"])
         except NotDone as e:
             if s["tries"] < MAX_TRIES:
                 return self._again(s, "blocked", f"{e}. Nothing of what you wrote about it is true, so do not say it")
@@ -471,7 +473,7 @@ class MessageFlow:
             return Command(goto="decide")
         draft = pipeline.draft(self.db, s["draft_id"])
         try:
-            self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"],
+            self.gateway.write(s["run_id"], subject, "send_message", s["occurrence"], reply_to=s["reply_to"], decided=s["registry"],
                                channel=s["channel"], to=view.contacts().get(s["channel"]), person=s["prospect_id"],
                                subject=s["subject"], body=s["body"], evidence=s.get("evidence", []))
         except WriteRefused as e:

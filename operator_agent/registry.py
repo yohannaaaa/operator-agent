@@ -146,9 +146,9 @@ class RunRegistry:
         with self.db.tx() as con:
             return self._read(con)
 
-    def fingerprint(self) -> str:
-        """Changes whenever anything an owner approves against changes."""
-        reg = self.current()
+    def fingerprint(self, con=None) -> str:
+        """Changes whenever anything an owner approves against changes. `con`: read inside that transaction."""
+        reg = self._read(con) if con else self.current()
         versions = [[k, i, e["version"]] for k in APPROVED_AGAINST for i, e in sorted(getattr(reg, k).items())]
         return hashlib.sha256(json.dumps(versions).encode()).hexdigest()[:16]
 
