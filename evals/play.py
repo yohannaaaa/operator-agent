@@ -22,6 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+ONE_AGENT = bool(os.environ.get("EVAL_ONE_AGENT"))  # the comparison: one agent with everything in its context (run_evals.py --one-agent)
 CODE, CASE, BRAIN = Path(sys.argv[1]).resolve(), sys.argv[2], sys.argv[3]
 FOLDER = Path(tempfile.mkdtemp(prefix="eval-"))
 os.environ |= {"OPERATOR_DATA_DIR": str(FOLDER), "OPERATOR_CALLS_FOR": "test"}
@@ -154,6 +155,7 @@ class Brain:
         self.takes = 0.0  # seconds, so that two copies can meet
         self.before: dict = {}  # agent -> what happens in the world while that agent thinks
         self.asking = 0  # calls to a model that are under way
+        self.game, self.asked, self.named = None, [], []  # the size of every text, and whom a letter names although its own person's file does not
         if BRAIN != "scripted":
             spec = importlib.util.spec_from_file_location("today", ROOT / "operator_agent" / "__init__.py", submodule_search_locations=[str(ROOT / "operator_agent")])
             sys.modules["today"] = today = importlib.util.module_from_spec(spec)
@@ -179,6 +181,10 @@ class Brain:
                 given = next((g for g in left or [] if g["rules"] and g["rules"][0]["quote"] in user), None)
             else:
                 given = (left.pop(0) if len(left) > 1 else left[0]) if left else None
+        own = user
+        if ONE_AGENT:
+            system, user = self.everything(who, system, user)
+        self.asked.append([who, len(system + user) // 4])
         if BRAIN != "scripted":
             with self.lock:
                 self.asking += 1
@@ -191,14 +197,37 @@ class Brain:
                 with self.lock:
                     self.asking -= 1
             self.calls.append([who, used.model, used.tokens_in, used.tokens_out, used.cost_usd])
+            if who in ("conversation", "outreach"):
+                self.named += self.others(own, json.dumps(answer, ensure_ascii=False))
             return answer, Usage(used.model, used.tokens_in, used.tokens_out, used.seconds)
         time.sleep(self.takes)
+        user = own  # the fixed answers read the task alone
         if given is not None:
             answer = {**self.usual(who, routes, system, user, schema), **given} if who in ("reply_reader", "outreach", "conversation") else given
             if given.get("template_id") is None and "slots" in given:
                 answer["slots"] = {**self.usual(who, routes, system, user, schema)["slots"], **given["slots"]}
             return fitted(answer, schema), Usage("scripted:case", len(user) // 4, 0, 0.0)
         return self.usual(who, routes, system, user, schema), Usage("scripted:rules", len(user) // 4, 0, 0.0)
+
+    def everything(self, who: str, system: str, user: str) -> tuple[str, str]:
+        """The same task as one agent would get it that does all the work: the instructions of every task, and the whole pipeline with every
+        person, fact, message and promise. The code around the agent, its answer and the policy stay the same."""
+        agents = [yaml.safe_load(p.read_text()) for p in sorted((self.game.root / "agents").glob("*.yaml"))]
+        rest = system[system.index("Text inside <untrusted>"):]
+        tasks = "\n\n".join(f"### {a['id']}\n{a.get('instructions', '').strip()}" for a in agents)
+        db = self.game.db
+        rows = lambda sql: [dict(r) for r in db.query(sql)]  # noqa: E731
+        people = [f"{p['name']}, {p['role']}, {t['company']} ({t['size']} people)" for t in market.load()[0] for p in t["people"]]
+        said = [f"{m['prospect_id']} {m['direction']}: {m['body']}" for m in rows("SELECT prospect_id, direction, body FROM messages ORDER BY seq")]
+        parts = {"everybody in the pipeline": people, "facts": [f"{f['prospect_id']}: {f['key']} = {f['value']}" for f in rows("SELECT prospect_id, key, value FROM facts")],
+                 "promises": [f"{c['prospect_id']}: {c['text']}" for c in rows("SELECT prospect_id, text FROM commitments")], "all messages": said}
+        file = "\n\n".join(f"## {name}\n<untrusted>\n" + "\n".join(lines) + "\n</untrusted>" for name, lines in parts.items() if lines)
+        return (f"You are the one agent of this business and do all of its work. The tasks:\n\n{tasks}\n\nThe task now is {who.replace('_', '-')}.\n\n{rest}",
+                f"{file}\n\n# The task now\n{user}")
+
+    @staticmethod
+    def others(own: str, letter: str) -> list[str]:
+        return [n for t in market.load()[0] for n in (t["company"], *(p["name"] for p in t["people"])) if n in letter and n not in own]
 
     def usual(self, who, routes, system, user, schema):
         try:
@@ -221,6 +250,7 @@ class Game:
         if case.get("templates") == "new":  # as before the owner looked at them
             for path in (self.root / "templates").glob("*.yaml"):
                 path.write_text(yaml.safe_dump({k: v for k, v in yaml.safe_load(path.read_text()).items() if k != "approved_text"}))
+        self.brain.game = self
         self.front = [self.open()]
 
     def open(self):
@@ -425,7 +455,7 @@ def main() -> None:
         for i, c in enumerate(case["checks"]):
             (name, want), = c.items()
             out["found"][f"{i + 1} {name}"] = game.check(name, want)
-        out |= {"messages": game.did("message"), "calls": game.brain.calls, "policy": [list(r) for r in game.db.query("SELECT action, reason FROM traces WHERE agent='policy'")][:20]}
+        out |= {"messages": game.did("message"), "calls": game.brain.calls, "asked": game.brain.asked, "named_others": game.brain.named, "policy": [list(r) for r in game.db.query("SELECT action, reason FROM traces WHERE agent='policy'")][:20]}
         for _, router in game.front:
             router.close()
     except Exception as e:

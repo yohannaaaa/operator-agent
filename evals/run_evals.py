@@ -113,11 +113,14 @@ def main() -> None:
     a.add_argument("--calls", type=int, default=15)
     a.add_argument("--keep", action="store_true", help="write the results into evals/results")
     a.add_argument("--breaks", action="store_true")
+    a.add_argument("--one-agent", action="store_true", help="one agent with every instruction and the whole pipeline in its context; the results go to <version>-one-agent")
     a.add_argument("--lesson", default="", help="show this proposed lesson as if it were promoted; the results go to <version>+<lesson>")
     o = a.parse_args()
     if o.breaks:
         return breaks(o.keep)
     name, folder = version(o.version)
+    if o.one_agent:
+        os.environ["EVAL_ONE_AGENT"], name = "1", f"{name}-one-agent"
     if o.lesson:
         if not (folder / "registry" / "lessons" / f"{o.lesson}.yaml").exists():
             raise SystemExit(f"no lesson {o.lesson}")
