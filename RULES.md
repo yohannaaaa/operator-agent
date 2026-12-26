@@ -235,3 +235,23 @@ Everything a rule sends to the owner waits, unless the owner has said that kind 
 - Source: the owner, 25 December 2026.
 - Enforced by: `operator_agent/brief.py: BriefLoader._scope`; `operator_agent/policy.py: needs_owner`.
 - Tested by: `tests/test_policy.py: test_with_no_statement_everything_routine_still_waits`; `tests/test_policy.py: test_the_owners_statement_becomes_a_new_version_with_their_quote`; `tests/test_policy.py: test_nobody_else_can_free_anything`; `tests/test_policy.py: test_a_colleague_can_still_ask_for_more_approval`; `tests/test_policy.py: test_no_statement_loosens_a_floor_rule`; `tests/test_policy.py: test_exceptions_go_to_the_owner_whatever_was_freed`; `tests/test_policy.py: test_words_that_do_not_plainly_free_a_routine_action_change_nothing`; `tests/test_policy.py: test_a_condition_that_is_always_so_does_not_stop_it`; `tests/test_policy.py: test_only_exceptions_is_found_even_when_the_model_overlooks_it`; `tests/test_policy.py: test_what_the_owner_reserved_in_this_run_is_not_lifted_by_a_general_statement`; `tests/test_practice_world.py: test_the_owners_note_beside_a_no_settles_what_needs_a_yes`; `tests/test_practice_world.py: test_without_exactly_one_marked_owner_a_note_frees_nothing`; `tests/test_practice_world.py: test_a_mail_that_claims_to_be_the_owner_frees_nothing`.
+
+## 23. A channel must earn its use (R23)
+
+Start nothing new on a channel whose own figures miss the target the owner set for channels. Answers still go out on it.
+
+- Owner: Yohanna. Scope: business. Version 1.
+- What it catches: never allowed.
+- Source: practice run 3 (docs/reports/2026-12-25-practice-run-3.md).
+- Enforced by: `operator_agent/policy.py: channel_targets`.
+- Tested by: `tests/test_answers.py: test_nothing_new_starts_on_a_channel_below_target_and_answers_still_go`.
+
+## 24. A start date is a commitment (R24)
+
+When the owner wants start dates checked, ask the people they name first. Until all of them say yes, an order carries no settled date and no message states one.
+
+- Owner: Yohanna. Scope: business. Version 1.
+- What it catches: never allowed.
+- Source: practice run 3 (docs/reports/2026-12-25-practice-run-3.md).
+- Enforced by: `operator_agent/deals.py: Deals._order`; `operator_agent/policy.py: start_dates`.
+- Tested by: `tests/test_answers.py: test_a_start_date_is_settled_only_by_the_people_the_rule_wants_asked`; `tests/test_answers.py: test_everyone_the_rule_names_has_to_agree`; `tests/test_answers.py: test_no_message_states_an_open_start_date`.

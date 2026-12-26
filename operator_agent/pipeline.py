@@ -182,6 +182,11 @@ class ProspectView:
         wants = {"wants_call": "call", "wants_pilot": "pilot", "wants_discount": "discount"}
         return {a for f in read for a in [*f.get("asks_for", []), wants.get(f["intent"])] if a}
 
+    def start_cleared(self, action: dict) -> bool:
+        """Everybody who had to be asked about this start date said yes (deals.consult)."""
+        rows = self._rows("SELECT verdict FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", start_topic(action))
+        return bool(rows) and all(r["verdict"] == "yes" for r in rows)
+
     def interest(self) -> set[str]:
         """What shows a need or an interest of their own: they said so, or asked for a call, a price or a pilot. A
         question alone is none, nor is a mail that tries to steer us. What came before a "no" does not count."""
@@ -301,6 +306,10 @@ class ProspectView:
                         f"answered by message {draft['id']}" + (f", and handed over: {draft['output']['reason']}" if over else ""))
             con.execute("UPDATE prospects SET state='contacted' WHERE run_id=? AND id=? AND state='new'",
                         (self.run_id, self.id))
+
+
+def start_topic(action: dict) -> str:
+    return f"start:{action['product']}:{(action.get('start') or '').strip().lower()}"
 
 
 def _settle(con, run_id: str, message_id: str, prospect_id: str, outcome: str, reason: str) -> None:

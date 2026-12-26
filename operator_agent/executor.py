@@ -54,6 +54,8 @@ OUTPUTS = {
         "allOf": [_when("next", "send", body=FILLED), _when("next", "send_and_hand_to_owner", body=FILLED, reason=FILLED),
                   _when("next", "hand_to_owner", reason=FILLED),
                   _when("next", "no_reply", reason=FILLED)]},
+    "verdict": _object(["verdict"], verdict={"enum": ["yes", "no", "unclear"]}, quote=_TEXT),
+    "question": _object(["done"], done={"type": "boolean"}, topic=_TEXT, question=_TEXT),
     "business_changes": _object(
         ["products", "rules"],
         goal={"anyOf": [{"type": "null"}, _object(["text", "measure", "quote"], text=_TEXT, measure=_TEXT, quote=_TEXT)]},

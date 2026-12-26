@@ -195,7 +195,7 @@ def test_a_write_the_crm_refuses_is_on_the_owners_list(deal, kept):
     says(door, reply_reader=NO, conversation=PLAIN)
     door.deliver(seen_event("p1-mail"))
     reasons = [r[0] for r in db.query("SELECT reason FROM escalations WHERE subject='crm'")]
-    assert len(reasons) == 1 and "refused set_stage" in reasons[0]
+    assert len(reasons) == 1 and "refused set stage" in reasons[0]
 
 
 def test_a_write_that_does_not_fit_the_crm_is_on_the_owners_list(deal, kept, monkeypatch):

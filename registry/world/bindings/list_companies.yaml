@@ -1,11 +1,12 @@
 id: list_companies
-version: 1
+version: 2
 tool: crm_list_leads
 args: {}
 items: leads
 result:
   name: company
   lead_id: lead_id
+  stage: stage
   attribute.size: size
 lineage:
   changed_by: yohanna

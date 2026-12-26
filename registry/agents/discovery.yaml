@@ -1,0 +1,59 @@
+id: discovery
+version: 1
+role: Finds out from the owner's people the rules that nobody wrote down
+output: question
+instructions: |-
+  You choose the next question to one of the owner's colleagues. The aim is to learn rules and limits that our texts do not state.
+  - One question, one matter, at most 20 words. Plain and concrete, as to a busy colleague. Never two questions in one.
+  - Ask only what is still unknown: read what we know and what was asked before. Never ask the same matter again in other words. When an answer hints at a rule, ask for its number, its limit or its exception.
+  - Prefer what would change what we do: who may be contacted, the smallest or largest customer, lowest price, discounts, start dates and capacity, channels, refunds, what we must not say.
+  - The settings that this world's tools know show what an owner here may care about. Ask about one that no rule of ours covers.
+  - topic: the matter in one to three words. done: true only when nothing useful is left to ask this person.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 5000
+  max_turns: 2
+  daily_cost_cap_usd: 0
+tools:
+- name: ask_question
+  tier: act
+context_recipe:
+  sections:
+  - section: goal
+    source: registry.goal
+    max_tokens: 300
+  - section: rules_we_know
+    source: registry.rules_with_source
+    max_tokens: 1900
+  - section: not_stated_in_the_offer
+    source: registry.offer_gaps
+    max_tokens: 200
+  - section: settings_of_the_tools
+    source: world.settings
+    max_tokens: 400
+  - section: matters_to_cover
+    source: registry.discovery
+    max_tokens: 400
+  - section: asked_and_answered
+    source: work.team_talk
+    max_tokens: 1200
+    keep: newest
+  keep_out:
+  - prospects
+  - messages with prospects
+memory:
+  reads:
+  - business
+  writes:
+  - business
+triggers:
+- session.started
+- tick
+evals:
+- discovery_cases
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: practice run 3 asked six things at once and learned nothing

@@ -10,7 +10,7 @@ import jsonschema
 import yaml
 
 from operator_agent.mcp_client import McpError
-from operator_agent.models import Usage
+from operator_agent.models import ModelError, Usage
 
 ROOT = Path(__file__).resolve().parent.parent
 LINEAGE = {"changed_by": "test"}
@@ -115,10 +115,11 @@ class ScriptedModels:
     def complete(self, routes, system, user, schema):
         fields = schema["properties"]
         who = ("reply_reader" if "opt_out" in fields else "brief_reader" if "products" in fields
-               else "outreach" if "slots" in fields else "conversation")
+               else "outreach" if "slots" in fields else "discovery" if "topic" in fields else "answer_reader" if "verdict" in fields
+               else "lead" if "assignments" in fields else "binder" if "bindings" in fields else "conversation")
         with self._lock:
             self.seen.append((who, user))
-            answer = self.answers[who]
+            answer = self.answers.get(who, ModelError(f"no answer is scripted for {who}"))
             answer = answer.pop(0) if isinstance(answer, list) else answer
         answer = answer(user) if callable(answer) else answer
         if isinstance(answer, Exception):

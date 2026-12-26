@@ -44,6 +44,10 @@ properties:
     description: "Our field -> {their value: our value}."
     type: object
     additionalProperties: {type: object}
+  scale:
+    description: "Our field -> factor from their unit to ours, such as basis points to percent: 0.01."
+    type: object
+    additionalProperties: {type: number}
   values_in:
     description: "Our field -> {our value: their value}, for values that their tool does not know under our name."
     type: object

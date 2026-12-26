@@ -1,0 +1,13 @@
+id: R24
+version: 1
+title: A start date is a commitment
+text: When the owner wants start dates checked, ask the people they name first. Until all of them say yes, an order carries no settled date and no message states one.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: practice run 3 (docs/reports/2026-12-25-practice-run-3.md)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: the third practice run ordered with a start date that nobody had checked

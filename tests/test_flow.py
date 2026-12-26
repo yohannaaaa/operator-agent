@@ -347,10 +347,10 @@ def test_the_owners_people_are_asked_once_and_their_answers_become_rules(run):
             brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "refund" in text else NO_CHANGES,
             conversation={**ANSWER, "body": "You can have a refund any time."})
     learned = "SELECT entry_id, source FROM registry_versions WHERE source LIKE 'person:%'"
-    assert until(lambda: r.db.query(learned))
+    assert until(lambda: r.db.query(learned) and len(r.market.questions) == 6 and not r.router._asking)
     asked = len(r.market.questions)
     assert asked and all(len(q["text"]) <= 480 for q in r.market.questions)
-    assert "refunds" in " ".join(q["text"] for q in r.market.questions)
+    assert all(q["text"].count("?") == 1 for q in r.market.questions) and len({q["text"] for q in r.market.questions}) == asked
     r.event("tick")
     r.restart()
     r.event("tick")
@@ -463,7 +463,7 @@ DECLINE = {"next": "send_and_hand_to_owner", "commitments": [], "reason": "Needs
 def test_a_truthful_no_and_a_hand_over_go_together(run):
     r = run(conversation=DECLINE)
     r.mail("Can you install it on our own servers?")
-    assert [m["text"] for m in r.market.sent] == [DECLINE["body"]]
+    assert [m["text"] for m in r.market.sent] == ["Hi Ada,\n\n" + DECLINE["body"]]
     assert r.one("SELECT state FROM prospects") == "handed_to_owner"
     assert r.one("SELECT outcome FROM outcomes") == "handed_over"
     assert [n["detail"] for n in r.market.notes] == [DECLINE["reason"]]       # at once, and on its own

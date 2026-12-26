@@ -12,11 +12,15 @@ import re
 
 from .brief import CHANNELS
 from .db import Database
-from .gateway import McpError, Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, refusal
+from .gateway import McpError, Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, plain, refusal
 from .log import log
-from .pipeline import ProspectView, escalate, lease
+from .context import ContextError, Task
+from .log import now_iso
+from .models import ModelError
+from .pipeline import ProspectView, escalate, lease, start_topic
+from .policy import asked_for, start_rule
 from .registry import Registry, RunRegistry
-from .render import money, refs
+from .render import money, refs, spoken, without
 from .rules import enforces
 
 
@@ -36,9 +40,90 @@ def tidy(output: dict) -> dict:
     return output
 
 
+SAYS = {"book_call": re.compile(r"\b(?:booked|scheduled|book(?:ing)?|set (?:up )?(?:a|the|our|your) (?:call|meeting))\b|\b(?:call|meeting)\b.*\b(?:set|confirmed|arranged)\b", re.I),
+        "order_pilot": re.compile(r"\border(?:ed|ing)?\b|\bpilot\b.*\b(?:placed|started|confirmed|set up|under way)\b", re.I)}
+
+
+def dropped(output: dict, gone: list[dict]) -> dict:
+    """The message without these actions and without the sentences that speak of them as done."""
+    def speaks(sentence: str) -> bool:
+        return any(SAYS[a["type"]].search(sentence) or a.get("slot") and (a["slot"] in sentence or spoken(a["slot"]) in sentence) for a in gone)
+
+    left = [a for a in output.get("actions") or [] if a not in gone]
+    return {**output, "actions": left, "body": without(output.get("body") or "", speaks)}
+
+
+def unasked(view: ProspectView, output: dict, declines: bool) -> list[dict]:
+    """Actions nobody asked for. An order the reader may have missed goes to the owner instead (policy.deals), except in
+    an answer that turns their request down."""
+    return [a for a in output.get("actions") or [] if not asked_for(view, a) and (a["type"] == "book_call" or declines)]
+
+
+def _said(status: str) -> str:
+    """The state in an order's answer, in words; the whole answer is kept in the orders table."""
+    found = re.search(r'"(?:status|state|stage)": "([^"]+)"', status)
+    return f"it is now '{found[1]}'" if found else re.sub(r'[{}"\[\]]', "", status)[:160]
+
+
 class Deals:
-    def __init__(self, db: Database, gateway: WorldGateway):
-        self.db, self.gateway = db, gateway
+    def __init__(self, db: Database, gateway: WorldGateway, executor=None):
+        self.db, self.gateway, self.executor = db, gateway, executor
+
+    # ---- a start date is a commitment --------------------------------------------------------
+    def consult(self, view: ProspectView, output: dict, trigger: str) -> None:
+        """Before an order with a start date, when a rule wants it checked: ask the people the rule names, else the owner.
+        Each is asked once per date. No answer is no yes, and the date then stays open."""
+        reg = RunRegistry(self.db, view.run_id).current()
+        rule = start_rule(reg)
+        for a in output.get("actions") or []:
+            if a["type"] != "order_pilot" or not (a.get("start") or "").strip() or not rule or view.start_cleared(a):
+                continue
+            product = reg.product.get(a["product"])
+            if not product or not asked_for(view, a):
+                continue
+            company = view.record()["company"]
+            question = f"{company} would like to start a pilot of {product['name']} in {a['start'].strip()}. May we commit to that start?"[:480]
+            for person in self._whom_to_ask(view.run_id, rule):
+                if not self.db.query("SELECT 1 FROM consults WHERE run_id=? AND prospect_id=? AND topic=? AND person=?",
+                                     (view.run_id, view.id, start_topic(a), person)):
+                    self._ask(view, start_topic(a), person, question, reg, trigger)
+            if not view.start_cleared(a):
+                said = "; ".join(f"{r['person']}: {r['answer'][:200] or 'no answer'}" for r in self.db.query(
+                    "SELECT person, answer FROM consults WHERE run_id=? AND prospect_id=? AND topic=?", (view.run_id, view.id, start_topic(a))))
+                escalate(self.db, view.run_id, view.subject, f"wants to start in {a['start'].strip()}. The date is still open: your rule wants it checked, and"
+                         f" nobody has plainly agreed ({said or 'nobody could be asked'}). Please settle it.", kind="notice")
+
+    def _whom_to_ask(self, run_id: str, rule: dict) -> list[str]:
+        if {"ask_person", "list_team"} & set(self.gateway.unavailable(run_id)):
+            return []
+        words = f"{rule.get('quote', '')} {rule['text']}"
+        try:
+            team = [str(p["id"]) for p in self.gateway.read(run_id, "list_team")]
+        except McpError:
+            return []
+        named = [p for p in team if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", words)]
+        owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
+        return named or [r[0] for r in owner]
+
+    def _ask(self, view: ProspectView, topic: str, person: str, question: str, reg: Registry, trigger: str) -> None:
+        try:
+            answer = str(self.gateway.read(view.run_id, "ask_person", person=person, question=question)["answer"] or "")
+        except McpError as e:
+            log("not_asked", run_id=view.run_id, person=person, error=str(e)[:200])
+            return  # asked again with the next draft
+        verdict = "unclear"
+        try:
+            read, _ = self.executor.run(view.run_id, reg.agent["answer-reader"], Task(reg, text=f"Question: {question}\nAnswer: {answer}"), trigger)
+            said = " ".join((read.get("quote") or "").split()).lower()
+            verdict = read["verdict"] if said and said in " ".join(answer.split()).lower() else "unclear"
+        except (ModelError, ContextError) as e:
+            log("answer_not_read", run_id=view.run_id, error=str(e)[:200])
+        with self.db.tx() as con:
+            con.execute("INSERT OR IGNORE INTO consults VALUES (?,?,?,?,?,?,?,?)",
+                        (view.run_id, view.id, topic, person, question, answer[:2000], verdict, now_iso()))
+            # What they said may be a rule for everybody: it is read like any other answer of theirs.
+            con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
+                        (view.run_id, f"consult:{view.id}:{topic}:{person}"[:200], person, answer))
 
     # ---- before the message is written -------------------------------------------------------
     def free_slots(self, view: ProspectView) -> tuple[str, ...]:
@@ -65,7 +150,7 @@ class Deals:
         reg, lines, amount = RunRegistry(self.db, view.run_id).current(), [], 0
         for a in output.get("actions") or []:
             if a["type"] == "book_call":
-                lines.append(f"book the call at {a['slot']}")
+                lines.append(f"book the call for {spoken(a['slot'])}")
             else:
                 price = reg.product[a["product"]]["prices"][a["price"]]
                 amount += price["amount_cents"]
@@ -99,7 +184,7 @@ class Deals:
         except WriteFailed as e:
             if e.uncertain or e.retryable:
                 raise
-            raise NotDone(f"the world refused it: {e}") from e
+            raise NotDone(f"the world refused it: {plain(e)}") from e
 
     def _book(self, view: ProspectView, a: dict, reg: Registry, approval: str) -> None:
         slot = a["slot"]
@@ -114,7 +199,7 @@ class Deals:
             self._write(view, "book_call", f"call:{slot}", lead_id=p["lead_id"], slot=slot, attendees=p["name"])
             view.record_call(slot)
 
-    @enforces("R04", "R08")
+    @enforces("R04", "R08", "R24")
     def _order(self, view: ProspectView, a: dict, reg: Registry, approval: str) -> None:
         number, product, p = order_id(view.run_id, view.id, a["product"]), reg.product[a["product"]], view.record()
         if any(o["order_id"] == number for o in view.orders()):
@@ -125,9 +210,14 @@ class Deals:
         if not self.gateway.attempted(view.run_id, view.subject, "place_order", number):
             view.reserve_order(number, a["product"], a["price"], price["amount_cents"])
         self._write(view, "place_order", number, variant=channel, order_id=number, lead_id=p["lead_id"], product=a["product"],
-                    company=p["company"], request=a["request"], start=a["start"].strip(), price_cents=price["amount_cents"], approval=approval)
+                    company=p["company"], request=a["request"], start=self._start(view, a, reg), price_cents=price["amount_cents"], approval=approval)
         placed = view.record_order(number)
         escalate(self.db, view.run_id, view.subject, f"ordered {a['product']} ({placed['price_key']}) at {money({**price, 'amount_cents': placed['price_cents']})} through {tool}, as {number}", kind="notice")
+
+    def _start(self, view: ProspectView, a: dict, reg: Registry) -> str:
+        """What the order says about its start: their date, or that it is open while a rule wants it checked."""
+        start = a["start"].strip()
+        return start if start_rule(reg) is None or view.start_cleared(a) else f"to be confirmed (asked for: {start})"[:200]
 
     def channel(self, run_id: str, product: dict) -> tuple[str, str | None]:
         """(the delivery channel the product's entry names, the tool that reaches it). A product that names none
@@ -165,5 +255,5 @@ class Deals:
                 changed += 1
                 with self.db.tx() as con:
                     con.execute("UPDATE orders SET status=? WHERE run_id=? AND order_id=?", (status, run_id, o["order_id"]))
-                escalate(self.db, run_id, f"prospect:{o['prospect_id']}", f"order {o['order_id']}: {status[:180]}", kind="notice")
+                escalate(self.db, run_id, f"prospect:{o['prospect_id']}", f"the order of {o['product']}: {_said(status)}", kind="notice")
         return f"{changed} orders changed" if changed else ""

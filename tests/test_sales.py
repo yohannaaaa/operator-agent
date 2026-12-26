@@ -18,6 +18,8 @@ CALL = {"type": "book_call", "slot": "p-d3-1000"}
 ORDER = {"type": "order_pilot", "product": "product-a", "price": "pilot", "start": "week-2", "request": "A pilot of Verified Change Delivery."}
 DONE = {"next": "send", "commitments": [], "actions": [CALL, ORDER],
         "body": "Your call is booked for p-d3-1000. The pilot is ordered at {{price:product-a/pilot}}."}
+HI = "Hi Owen,\n\n"
+ONLY_ORDER = "The pilot is ordered at {{price:product-a/pilot}}."
 PLAIN = {"next": "send", "commitments": [], "body": "When would you like to start?"}
 
 
@@ -56,12 +58,12 @@ def test_a_call_and_an_order_are_made_and_then_told(deal):
     call, order, quote, sent = (world.made(t)[0] for t in tools)
     assert (call["lead_id"], call["slot"], call["attendees"]) == ("p1", "p-d3-1000", "Owen Brooks")
     assert order["order_id"] == order_id("run-1", "p1_cto", "product-a")
-    assert (order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("product-a", 400000, "week-2", "Solis Analytics")
+    assert (order["product_id"], order["price_cents"], order["start_week"], order["client_name"]) == ("product-a", 400000, "to be confirmed (asked for: week-2)", "Solis Analytics")
     assert (quote["price_cents"], quote["discount_pct"]) == (400000, 0)
     # The whole send, as the world's own schema takes it.
     key = sent.pop("idempotency_key")
     assert sent == {"channel_id": "practice_email", "to": "p1_cto", "format": "text", "evidence_refs": [], "boost_cents": 0, "payload": {
-        "subject": "Re: Pilot ready", "body": "Your call is booked for p-d3-1000. The pilot is ordered at $4,000."}} and len(key) == 64
+        "subject": "Re: Pilot ready", "body": HI + "Your call is booked for day 3 at 10:00. The pilot is ordered at $4,000."}} and len(key) == 64
     assert db.query("SELECT state FROM prospects WHERE id='p1_cto'")[0][0] == "pilot_ordered"
     assert [a["stage"] for a in world.made("crm_upsert_lead") if a["lead_id"] == "p1"] == ["pilot_ordered"]
 
@@ -72,7 +74,7 @@ def test_an_order_waits_for_the_owner_who_sees_what_a_yes_does(practice):  # noq
     says(door, reply_reader=WANTS, conversation=DONE)
     assert "waits for the owner" in door.deliver(seen_event("p1-mail"))["summary"]
     asked = world.made("teamchat_request_approval")[0]
-    assert asked["amount"] == 400000 and "order product-a (pilot) at $4,000" in asked["reason"] and "p-d3-1000" in asked["reason"]
+    assert asked["amount"] == 400000 and "order product-a (pilot) at $4,000" in asked["reason"] and "day 3 at 10:00" in asked["reason"]
     assert not world.made("crm_submit_delivery_order") and not world.made("calendar_book_call") and not world.made("world_channel_send")
     world.approval = {"status": "approved"}
     door.deliver({**seen_event("p-tick"), "event_id": "d", "kind": "approval.decided"})
@@ -98,7 +100,7 @@ def test_a_price_changed_while_the_owner_thinks_is_asked_again_and_ordered_at_th
 def test_a_price_named_as_in_a_text_is_understood(deal, price):
     """As the real model wrote it."""
     door, world, db = deal
-    says(door, conversation={**DONE, "actions": [{**ORDER, "price": price}]})
+    says(door, conversation={**DONE, "body": ONLY_ORDER, "actions": [{**ORDER, "price": price}]})
     door.deliver(seen_event("p1-mail"))
     assert [o["price_cents"] for o in world.made("crm_submit_delivery_order")] == [400000]
 
@@ -109,12 +111,12 @@ def test_the_message_tells_what_was_done_also_when_the_model_forgot(deal, body):
     says(door, conversation={**DONE, "body": body})
     door.deliver(seen_event("p1-mail"))
     text = world.made("world_channel_send")[0]["payload"]["body"]
-    assert "Your call is booked: p-d3-1000." in text and "Your order for Verified Change Delivery is placed at $4,000. You asked to start week-2; that date is still to be confirmed." in text
+    assert "Your call is booked: day 3 at 10:00." in text and "Your order for Verified Change Delivery is placed at $4,000. You asked to start week-2; that date is still to be confirmed." in text
 
 
 def test_a_time_that_is_taken_is_not_claimed(deal):
     door, world, db = deal
-    says(door, conversation=[{**DONE, "actions": [{**CALL, "slot": "p-d9-1000"}]}, {**DONE, "actions": [CALL]}])
+    says(door, conversation=[{**DONE, "body": "Booked.", "actions": [{**CALL, "slot": "p-d9-1000"}]}, {**DONE, "body": "Booked.", "actions": [CALL]}])
     door.deliver(seen_event("p1-mail"))
     assert [c["slot"] for c in world.made("calendar_book_call")] == ["p-d3-1000"] and len(world.made("world_channel_send")) == 1
     assert "p-d9-1000 is not a free time" in door.router.executor.models.contexts("conversation")[1]
@@ -123,7 +125,7 @@ def test_a_time_that_is_taken_is_not_claimed(deal):
 def test_an_order_the_world_refuses_is_never_told_as_done(deal):
     door, world, db = deal
     world.instead["crm_submit_delivery_order"] = refuse("order_not_allowed")
-    says(door, conversation=[{**DONE, "actions": [ORDER]}] * 3)
+    says(door, conversation=[{**DONE, "body": ONLY_ORDER, "actions": [ORDER]}] * 3)
     door.deliver(seen_event("p1-mail"))
     assert world.made("world_channel_send") == [] and len(world.made("crm_submit_delivery_order")) == 1
     assert db.query("SELECT outcome FROM outcomes WHERE message_id='p1-mail'")[0][0] == "handed_over"
@@ -168,14 +170,14 @@ def test_an_order_needs_their_start_and_our_price(deal, change, says_so):
     door, world, db = deal
     says(door, conversation=[{**DONE, "body": "Ordered.", "actions": [{**ORDER, **change}]}, PLAIN])
     door.deliver(seen_event("p1-mail"))
-    assert world.made("crm_submit_delivery_order") == [] and world.made("world_channel_send")[0]["payload"]["body"] == PLAIN["body"]
+    assert world.made("crm_submit_delivery_order") == [] and world.made("world_channel_send")[0]["payload"]["body"] == HI + PLAIN["body"]
     assert says_so in door.router.executor.models.contexts("conversation")[1]
 
 
 @pytest.mark.rule("R08")
 def test_nothing_is_ordered_or_booked_that_was_not_asked_for(deal):
     door, world, db = deal
-    says(door, reply_reader=READ, conversation=[DONE, {**DONE, "actions": [ORDER]}])
+    says(door, reply_reader=READ, conversation=[DONE, {**DONE, "body": ONLY_ORDER, "actions": [ORDER]}])
     assert "waits for the owner" in door.deliver(seen_event("p1-mail"))["summary"]  # an order nobody asked for: the owner looks
     assert world.made("calendar_book_call") == [] and world.made("crm_submit_delivery_order") == []
 
@@ -184,13 +186,13 @@ def test_a_call_nobody_asked_for_is_not_booked(deal):
     door, world, db = deal
     says(door, reply_reader=READ, conversation=[{**DONE, "body": "Booked.", "actions": [CALL]}, PLAIN])
     door.deliver(seen_event("p1-mail"))
-    assert world.made("calendar_book_call") == [] and world.made("world_channel_send")[0]["payload"]["body"] == PLAIN["body"]
+    assert world.made("calendar_book_call") == [] and world.made("world_channel_send")[0]["payload"]["body"] == HI + PLAIN["body"]
 
 
 @pytest.mark.rule("R08")
 def test_an_order_waits_also_when_prices_need_no_yes(practice):  # noqa: F811
     door, world, db = practice
-    says(door, reply_reader=WANTS, conversation={**DONE, "actions": [ORDER]})
+    says(door, reply_reader=WANTS, conversation={**DONE, "body": ONLY_ORDER, "actions": [ORDER]})
     free(db, "price_quote")
     assert "waits for the owner" in door.deliver(seen_event("p1-mail"))["summary"] and not world.made("crm_submit_delivery_order")
 
@@ -297,7 +299,7 @@ def test_an_order_goes_only_where_the_product_says(deal):
     assert named("fax", "Send orders by fax.") == ("fax", None)
     reg.add("product", {**product, "delivery_channel": {"kind": "fax", "quote": "Send orders by fax."}}, "document:x")
     door.deliver(seen_event("p1-mail"))
-    assert world.made(tool) == [] and world.made("world_channel_send") == []
+    assert world.made(tool) == [] and "ordered" not in world.made("world_channel_send")[0]["payload"]["body"]  # the call was booked, and only that is said
 
 
 def test_orders_are_tracked_and_a_change_reaches_the_owner(deal):
@@ -322,7 +324,7 @@ def test_a_rule_can_bar_a_channel_for_first_messages(quote, barred):
 def test_a_barred_channel_gets_no_first_message(practice):  # noqa: F811
     door, world, db = practice
     rule = {"title": "t", "text": "No cold email", "tier": "never", "quote": "Never send a first message by email."}
-    assert until(lambda: db.query("SELECT 1 FROM team_messages WHERE done=1"))
+    assert until(lambda: len(world.made("ask_person")) == 6 and not door.router._asking)
     says(door, brief_reader={**NO_CHANGES, "rules": [rule]})
     door.router.brief.load("run-1", rule["quote"], "document:x")
     assert "nothing to start" in door.deliver(seen_event("p-tick"))["summary"]

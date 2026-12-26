@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 8  # 6, 7 and 8 only add tables
+SCHEMA_VERSION = 9  # 6 to 9 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -283,6 +283,94 @@ CREATE TABLE IF NOT EXISTS team_messages (
   body   TEXT NOT NULL,
   done   INTEGER NOT NULL DEFAULT 0,     -- 1: read, and its rules added
   PRIMARY KEY (run_id, id)
+);
+
+-- What each of them was asked, one short question at a time (team.py). The answer has the same id.
+CREATE TABLE IF NOT EXISTS team_questions (
+  run_id   TEXT NOT NULL REFERENCES sessions(run_id),
+  id       TEXT NOT NULL,
+  person   TEXT NOT NULL,
+  n        INTEGER NOT NULL,
+  topic    TEXT NOT NULL,
+  question TEXT NOT NULL,
+  built_by TEXT NOT NULL,                -- world (its own suggestion), discovery (the agent) or entry (registry/discovery)
+  PRIMARY KEY (run_id, id)
+);
+
+-- What colleagues said when a rule wanted them asked before we commit to something, such as a start date.
+CREATE TABLE IF NOT EXISTS consults (
+  run_id      TEXT NOT NULL REFERENCES sessions(run_id),
+  prospect_id TEXT NOT NULL,
+  topic       TEXT NOT NULL,             -- start:<product>:<their words>
+  person      TEXT NOT NULL,
+  question    TEXT NOT NULL,
+  answer      TEXT NOT NULL,
+  verdict     TEXT NOT NULL CHECK (verdict IN ('yes', 'no', 'unclear')),
+  at          TEXT NOT NULL,
+  PRIMARY KEY (run_id, prospect_id, topic, person)
+);
+
+-- What the world's own figures say about a channel of ours, read before the channel is used.
+CREATE TABLE IF NOT EXISTS channel_metrics (
+  run_id      TEXT NOT NULL REFERENCES sessions(run_id),
+  channel     TEXT NOT NULL,
+  roi_pct     REAL,
+  cac_cents   REAL,
+  spend_cents REAL,
+  at          TEXT NOT NULL,
+  PRIMARY KEY (run_id, channel)
+);
+
+-- What the owner changed or refused, kept as an example for the next message of that kind (learning.py).
+CREATE TABLE IF NOT EXISTS examples (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  about      TEXT NOT NULL,              -- a template id, or 'reply'
+  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'rejection')),
+  ours       TEXT NOT NULL,              -- without the names of the person and the company
+  theirs     TEXT NOT NULL,              -- the owner's text, or their words beside the no
+  source     TEXT NOT NULL,              -- approval:<id>
+  at         TEXT NOT NULL,
+  UNIQUE (run_id, source)
+);
+
+-- The lead agent's plan for a tick, the work it handed out, and what it expected (lead.py).
+CREATE TABLE IF NOT EXISTS plans (
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  trigger    TEXT NOT NULL,
+  made_by    TEXT NOT NULL CHECK (made_by IN ('lead', 'default')),
+  goal_state TEXT NOT NULL,              -- the figures it was made from
+  at_risk    INTEGER NOT NULL,
+  reason     TEXT NOT NULL,
+  virtual_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, trigger)
+);
+CREATE TABLE IF NOT EXISTS assignments (
+  run_id      TEXT NOT NULL REFERENCES sessions(run_id),
+  trigger     TEXT NOT NULL,
+  task        TEXT NOT NULL,             -- first:<prospect> or follow_up-<n>:<prospect>
+  prospect_id TEXT NOT NULL,
+  specialist  TEXT NOT NULL,
+  decision    TEXT NOT NULL CHECK (decision IN ('now', 'hold')),
+  rank        INTEGER NOT NULL,
+  reason      TEXT NOT NULL,
+  PRIMARY KEY (run_id, trigger, task)
+);
+CREATE TABLE IF NOT EXISTS forecasts (
+  run_id           TEXT NOT NULL REFERENCES sessions(run_id),
+  trigger          TEXT NOT NULL,
+  kind             TEXT NOT NULL,        -- first or follow_up
+  people_json      TEXT NOT NULL,
+  expected_replies REAL NOT NULL,
+  expected_calls   REAL NOT NULL,
+  made_by          TEXT NOT NULL,
+  made_at          TEXT NOT NULL,        -- virtual time
+  due_at           TEXT NOT NULL,
+  replies          INTEGER,              -- what happened; NULL: not scored yet
+  calls            INTEGER,
+  scored_at        TEXT,
+  change           TEXT,                 -- what is done differently after a wrong forecast
+  PRIMARY KEY (run_id, trigger, kind)
 );
 
 -- The parts of opening a session that are finished.

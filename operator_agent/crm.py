@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from .db import Database
-from .gateway import Misfit, WorldGateway, WriteFailed, WriteRefused
+from .gateway import McpError, Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, plain
 from .log import log
 from .pipeline import ProspectView, escalate, lease
 from .registry import Registry, RunRegistry
@@ -82,7 +82,7 @@ def _tell(db: Database, gateway: WorldGateway, run_id: str, about: str, intent: 
         log("crm_write_failed", run_id=run_id, about=about, intent=intent, error=str(e)[:300])
         if e.uncertain or e.retryable:
             return f"{about} {intent}: {e}"[:200]
-        escalate(db, run_id, "crm", f"the CRM refused {intent} for {about}: {e}"[:300])
+        escalate(db, run_id, "crm", f"the CRM refused {intent.replace('_', ' ')} for {about}: {plain(e)}"[:300], kind="notice")
     return None
 
 
@@ -95,13 +95,25 @@ def sync(db: Database, gateway: WorldGateway, run_id: str, person: str | None = 
         behind += [_tell(db, gateway, run_id, f"prospect:{p['id']}", "record_opt_out", "opt-out", person=p["id"],
                          reason="They asked not to be contacted again.") for p in concerned if p["opted_out"]]
     if "set_stage" not in missing:
+        seen: dict[str, str] = {}  # read at most once per round, and only when there is something to write
         for lead in dict.fromkeys(p["lead_id"] for p in concerned if p["lead_id"]):
             with lease(db, f"{run_id}:crm:{lead}"):
-                behind.append(_stage(db, gateway, run_id, lead))
+                behind.append(_stage(db, gateway, run_id, lead, seen))
     return [b for b in behind if b]
 
 
-def _stage(db: Database, gateway: WorldGateway, run_id: str, lead: str) -> str | None:
+def _in_the_world(gateway: WorldGateway, run_id: str, seen: dict) -> dict:
+    """lead -> the stage that the CRM itself shows now. The world sets some stages by itself, such as when it takes an order."""
+    if not seen:
+        try:
+            seen.update({str(c["lead_id"]): c.get("stage") for c in gateway.read(run_id, "list_companies") if c.get("lead_id")})
+        except (McpError, Unavailable, WriteRefused) as e:  # then we write as before; the key still prevents a double
+            log("crm_not_read", run_id=run_id, error=str(e)[:200])
+        seen.setdefault("", None)
+    return seen
+
+
+def _stage(db: Database, gateway: WorldGateway, run_id: str, lead: str, seen: dict) -> str | None:
     reg = RunRegistry(db, run_id).current()
     people = [happened(ProspectView(db, run_id, r["id"]), reg) for r in
               db.query("SELECT id FROM prospects WHERE run_id=? AND lead_id=? ORDER BY rowid", (run_id, lead))]
@@ -122,4 +134,10 @@ def _stage(db: Database, gateway: WorldGateway, run_id: str, lead: str) -> str |
         return None
     else:
         occurrence = last  # it did not get through: the same change, under the same key
+    theirs = _in_the_world(gateway, run_id, seen).get(lead)
+    if theirs is not None and theirs == gateway.their_value(run_id, "set_stage", "stage", stage):
+        gateway.confirm(run_id, f"lead:{lead}", "set_stage", occurrence, {"seen_in_the_crm": theirs})
+        return None
+    if theirs == "pilot_ordered":  # the furthest there is; an order is not undone by what a later message says
+        return None
     return _tell(db, gateway, run_id, f"lead:{lead}", "set_stage", occurrence, lead_id=lead, stage=stage, reason=true[stage][:2000])

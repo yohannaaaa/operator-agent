@@ -1,0 +1,38 @@
+id: answer-reader
+version: 1
+role: Reads what a colleague of the owner answered to one question about a commitment
+output: verdict
+instructions: |-
+  A colleague of the owner was asked whether we may commit to something. Read their answer.
+  - verdict yes: they plainly agree to exactly what was asked, without a condition.
+  - verdict no: they refuse, or name something that rules it out.
+  - verdict unclear: anything else, such as a condition, a question, a general remark or no answer to what was asked.
+  - quote: the words that show it, copied exactly from the answer.
+model:
+  primary: gemini:gemini-3.5-flash-lite
+  fallbacks:
+  - gemini:gemini-2.5-flash
+  max_input_tokens: 2000
+  max_turns: 2
+  daily_cost_cap_usd: 0
+tools: []
+context_recipe:
+  sections:
+  - section: question_and_answer
+    source: task.text
+    max_tokens: 1200
+  keep_out:
+  - prospects
+  - messages
+memory:
+  reads: []
+  writes:
+  - business
+triggers:
+- order.proposed
+evals:
+- start_date_cases
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: a start date is checked with the people the owner names

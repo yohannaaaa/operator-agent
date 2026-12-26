@@ -1,27 +1,51 @@
-"""Asks the owner's people the discovery questions (registry/discovery/), once and early, and turns
-their answers into rules with their source. brief.py decides what an answer may change: a rule may be
-added or made stricter, nothing may be loosened."""
+"""Finds out from the owner's people the rules that nobody wrote down.
+
+Each is asked one short question at a time. The next one is built from what is still unknown: the discovery agent
+reads what we know, what was asked and what was answered, and code checks its question (one matter, short, not asked
+before, no prospect in it). Without a usable one the entry in registry/discovery/ gives the next. Every answer is
+turned into rules with their source before the next question. brief.py decides what an answer may change: a rule may
+be added or made stricter, nothing may be loosened."""
 
 from __future__ import annotations
 
+import json
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from .brief import BriefLoader
+from .context import ContextError, Task
 from .db import Database
 from .gateway import WorldGateway
+from .log import log
+from .models import ModelError
 from .registry import RunRegistry
 
-MAX_QUESTION = 480  # characters in one question to a person
+MAX_QUESTION = 200   # characters
+MAX_WORDS = 28
+MOST_PER_PERSON = 6  # when the entry does not say
+SAME = 0.6           # share of the telling words that two questions have in common
 
 
-def batches(questions: list[str], most: int) -> list[str]:
-    out = [[]]
-    for q in questions:
-        if out[-1] and (len(out[-1]) == most or len(" ".join([*out[-1], q])) > MAX_QUESTION):
-            out.append([])
-        out[-1].append(q)
-    return [" ".join(b) for b in out]
+def _telling(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - {
+        "what", "when", "which", "there", "have", "that", "this", "with", "your", "about", "before", "must", "should", "would", "could", "any", "from", "does"}
+
+
+def same_question(a: str, b: str) -> bool:
+    x, y = _telling(a), _telling(b)
+    return " ".join(a.lower().split()) == " ".join(b.lower().split()) or bool(x and y) and len(x & y) / min(len(x), len(y)) >= SAME
+
+
+def problem(question: str, before: list[str], names: list[str]) -> str | None:
+    """Why this question is not asked, or None."""
+    if not question.strip() or question.count("?") != 1 or len(question) > MAX_QUESTION or len(question.split()) > MAX_WORDS:
+        return "it is not one short question"
+    if any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", question, re.I) for n in names if n):
+        return "it names a prospect"
+    if any(same_question(question, b) for b in before):
+        return "it was asked before"
+    return None
 
 
 class Team:
@@ -29,34 +53,89 @@ class Team:
         self.db, self.gateway, self.loader = db, gateway, loader
         self._learning = threading.Lock()
 
-    def missing(self, run_id: str) -> list[tuple[str, str, str]]:
-        """(answer id, person, question) for every question that has no answer yet."""
-        if {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
+    def _entry(self, run_id: str) -> dict | None:
+        return next((e for e in RunRegistry(self.db, run_id).current().discovery.values() if e["audience"] == "owner_people"), None)
+
+    def _asked(self, run_id: str, person: str | None = None) -> list[dict]:
+        return [dict(r) for r in self.db.query(
+            "SELECT q.*, m.body AS answer FROM team_questions q LEFT JOIN team_messages m USING (run_id, id) WHERE q.run_id=?"
+            " AND (? IS NULL OR q.person=?) ORDER BY q.rowid", (run_id, person, person))]
+
+    def _people(self, run_id: str) -> list[dict]:
+        """Whoever still has a question to answer."""
+        entry = self._entry(run_id)
+        if not entry or {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
             return []
-        asked = {r[0] for r in self.db.query("SELECT id FROM team_messages WHERE run_id=?", (run_id,))}
-        out = []
-        for entry in RunRegistry(self.db, run_id).current().discovery.values():
-            if entry["audience"] == "owner_people":
-                texts = batches([q["ask"] for q in entry["questions"]], entry.get("max_questions_per_message", 99))
-                out += [(f"{entry['id']}-{n}:{p['id']}", str(p["id"]), text)
-                        for p in self.gateway.read(run_id, "list_team") for n, text in enumerate(texts)]
-        return [q for q in out if q[0] not in asked]
+        most, out = entry.get("max_questions_per_person", MOST_PER_PERSON), []
+        for p in self.gateway.read(run_id, "list_team"):
+            asked = self._asked(run_id, str(p["id"]))
+            if any(q["answer"] is None for q in asked) or not any(q["topic"] == "done" for q in asked) and len(asked) < most:
+                out.append(p)
+        return out
 
     def open(self, run_id: str) -> bool:
         """Is there a question to ask, or an answer not yet turned into rules?"""
-        return bool(self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND done=0", (run_id,))
-                    or self.missing(run_id))
+        return bool(self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND done=0", (run_id,)) or self._people(run_id))
 
     def ask(self, run_id: str) -> None:
-        def one(question: tuple[str, str, str]) -> None:
-            key, person, text = question
-            answer = self.gateway.read(run_id, "ask_person", person=person, question=text)["answer"]
+        entry = self._entry(run_id)
+        with ThreadPoolExecutor(3, "team") as pool:
+            list(pool.map(lambda p: self._interview(run_id, entry, p), self._people(run_id)))
+
+    def _interview(self, run_id: str, entry: dict, p: dict) -> None:
+        person = str(p["id"])
+        while True:
+            asked = self._asked(run_id, person)
+            question = next((q for q in asked if q["answer"] is None), None)  # a crash or a fault left it open
+            if question is None:
+                if len(asked) >= entry.get("max_questions_per_person", MOST_PER_PERSON):
+                    return
+                question = self._next(run_id, entry, p, asked)
+                with self.db.tx() as con:
+                    con.execute("INSERT OR IGNORE INTO team_questions VALUES (?,?,?,?,?,?,?)", tuple(question[k] for k in (
+                        "run_id", "id", "person", "n", "topic", "question", "built_by")))
+                    if question["topic"] == "done":
+                        con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body, done) VALUES (?,?,?,'',1)", (run_id, question["id"], person))
+                        return
+            answer = self.gateway.read(run_id, "ask_person", person=person, question=question["question"])["answer"]
             with self.db.tx() as con:
                 con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
-                            (run_id, key, person, str(answer or "")))
+                            (run_id, question["id"], person, str(answer or "")))
+            self.learn(run_id)  # so that the next question starts from what this answer told us
 
-        with ThreadPoolExecutor(3, "team") as pool:
-            list(pool.map(one, self.missing(run_id)))
+    def _next(self, run_id: str, entry: dict, p: dict, asked: list[dict]) -> dict:
+        person, before, names = str(p["id"]), [q["question"] for q in asked], self._names(run_id)
+        row = {"run_id": run_id, "id": f"{entry['id']}-{len(asked)}:{person}", "person": person, "n": len(asked)}
+        # What the world itself says this person can be asked comes first: it was put there to be asked.
+        for text in p.get("suggested") or []:
+            if isinstance(text, str) and text.count("?") == 1 and len(text) <= MAX_QUESTION and text not in before:
+                return {**row, "topic": "suggested", "question": text, "built_by": "world"}
+        try:
+            made = self._made(run_id, person, asked)
+            if made["done"] and len(asked) >= 2:
+                return {**row, "topic": "done", "question": "", "built_by": "discovery"}
+            text = " ".join((made.get("question") or "").split())
+            why = problem(text, before, names)
+            if why is None:
+                return {**row, "topic": (made.get("topic") or "other")[:60], "question": text, "built_by": "discovery"}
+            log("question_not_used", run_id=run_id, why=why)
+        except (ModelError, ContextError) as e:
+            log("no_question_made", run_id=run_id, error=str(e)[:200])
+        for q in entry["questions"]:
+            if q["ask"] not in before and problem(q["ask"], before, names) is None:
+                return {**row, "topic": q["records"], "question": q["ask"], "built_by": "entry"}
+        return {**row, "topic": "done", "question": "", "built_by": "entry"}
+
+    def _names(self, run_id: str) -> list[str]:
+        return [n for r in self.db.query("SELECT name, company FROM prospects WHERE run_id=?", (run_id,)) for n in r]
+
+    def _made(self, run_id: str, person: str, asked: list[dict]) -> dict:
+        reg = RunRegistry(self.db, run_id).current()
+        talk = [f"{'To them' if q['person'] == person else 'To a colleague'}: {q['question']} Answer: {json.dumps((q['answer'] or 'none')[:500])}"
+                for q in self._asked(run_id) if q["topic"] != "done"]
+        lines = {"work.team_talk": talk, "world.settings": self.gateway.unused_settings(run_id)}
+        made, _ = self.loader.executor.run(run_id, reg.agent["discovery"], Task(reg, lines=lines), f"ask:{person}")
+        return made
 
     def keep_note(self, con, run_id: str, approval: str, note: str | None) -> None:
         """What the owner wrote beside a decision, on their own approval channel, is a statement of theirs."""
@@ -80,7 +159,8 @@ class Team:
     def _learn(self, run_id: str) -> int:
         changed = 0
         for m in self.db.query("SELECT * FROM team_messages WHERE run_id=? AND done=0 ORDER BY rowid", (run_id,)):
-            if m["body"].strip():
+            known = self.db.query("SELECT 1 FROM team_messages WHERE run_id=? AND person=? AND body=? AND done=1", (run_id, m["person"], m["body"]))
+            if m["body"].strip() and not known:  # the same words from the same person say nothing new
                 changed += self.loader.load(run_id, m["body"], self._source(run_id, m))
             with self.db.tx() as con:
                 con.execute("UPDATE team_messages SET done=1 WHERE run_id=? AND id=?", (run_id, m["id"]))

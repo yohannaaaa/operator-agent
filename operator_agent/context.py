@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from . import evidence
 from .pipeline import ProspectView
 from .registry import Registry
-from .render import money
+from .render import money, spoken
 from .rules import enforces
 
 
@@ -41,6 +41,7 @@ class Task:
     text: str = ""
     feedback: str = ""
     slots: tuple[str, ...] = ()  # the owner's free times, read just now
+    lines: dict[str, list[str]] = field(default_factory=dict)  # source -> what the caller read for it
 
 
 @dataclass
@@ -63,12 +64,13 @@ def _prospect(t: Task):
 
 def _deals(t: Task):
     for c in t.view.calls():
-        yield f"A call with them is booked: {c['slot']}. Book no other."
+        yield f"A call with them is booked: {spoken(c['slot'])}. Book no other."
     for o in t.view.orders():
         yield f"They ordered {o['product']} ({o['price_key']}) as {o['order_id']}. Order it no second time." + (
             f" Its state: {quote_untrusted(o['status'][:300])}" if o["status"] else "")
     if t.kind == "reply":
-        yield f"Free times for a call: {', '.join(t.slots)}" if t.slots else "We know of no free time for a call right now."
+        yield ("Free times for a call, as slot = the words for your message: " + "; ".join(f"{s} = {spoken(s)}" for s in t.slots)
+               if t.slots else "We know of no free time for a call right now.")
 
 
 def _facts(t: Task):
@@ -130,6 +132,30 @@ def _rules(t: Task):
             yield f"{r['id']}: {r['text']}"
 
 
+def _goal(t: Task):
+    for o in t.reg.owner.values():
+        yield f"The goal: {o['goal']['text']} Measured by: {o['goal']['measure']}"
+
+
+def _rules_with_source(t: Task):
+    """Those of this run first: they are what we have learned here."""
+    for r in sorted(t.reg.rule.values(), key=lambda r: (r["id"].startswith("R") and "quote" not in r, r["id"])):
+        yield f"{r['id']} ({r['source'].split(':')[0]}): {r['text']}"
+
+
+def _offer_gaps(t: Task):
+    for p in t.reg.product.values():
+        if p["status"] == "live" and (gaps := [k for k in ("delivers", "for_whom") if p[k] == "not stated"] + ([] if p["prices"] else ["price"])):
+            yield f"{p['name']}: {', '.join(gaps).replace('_', ' ')}"
+
+
+def _discovery(t: Task):
+    for d in t.reg.discovery.values():
+        if d["audience"] == "owner_people":
+            for q in d["questions"]:
+                yield q["ask"]
+
+
 def _templates(t: Task):
     for x in t.reg.template.values():
         if x["kind"] == t.kind:
@@ -147,19 +173,23 @@ SOURCES = {
     "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer, "work.deals": _deals,
     "registry.product_names": _product_names,
     "registry.rules": _rules, "registry.templates": _templates, "registry.owner_voice": _voice,
+    "registry.goal": _goal, "registry.rules_with_source": _rules_with_source, "registry.offer_gaps": _offer_gaps,
+    "registry.discovery": _discovery,
+    **{name: (lambda t, name=name: iter(t.lines.get(name, []))) for name in (
+        "world.settings", "world.tools", "world.samples", "work.team_talk", "work.pipeline_counts", "work.candidates", "work.forecasts", "work.goal_state")},
     "task.text": lambda t: iter([quote_untrusted(t.text)]),
     "task.feedback": lambda t: iter([t.feedback] if t.feedback else []),
 }
 
 
 def _fit(items: list[str], section: dict) -> tuple[list[str], dict]:
-    """Cut one section to its cap. A never_cut section keeps every item and shortens the longest."""
+    """Cut one section to its cap. A never_cut section is not touched: over its cap, nothing is written at all, and the
+    person is handed to the owner (graph.py, router.py)."""
     cap, before = section["max_tokens"], sum(map(tokens, items))
-    kept, dropped, shortened = list(items), 0, 0
-    if before > cap and section.get("never_cut"):
-        room = max(cap * 4 // len(kept), 40)
-        shortened = sum(len(i) > room for i in kept)
-        kept = [i if len(i) <= room else i[:room - 1] + "…" for i in kept]
+    kept, dropped = list(items), 0
+    if section.get("never_cut"):
+        if before > cap:
+            raise ContextError(f"the {section['section']} are {before} tokens, over their limit of {cap}, and none of them may be left out")
     elif section.get("keep") == "newest":
         while len(kept) > 1 and sum(map(tokens, kept)) > cap:
             kept.pop(0)
@@ -169,7 +199,7 @@ def _fit(items: list[str], section: dict) -> tuple[list[str], dict]:
             kept.pop()
             dropped += 1
     return kept, {"section": section["section"], "before_tokens": before, "after_tokens": sum(map(tokens, kept)),
-                  "items": len(kept), "dropped": dropped, "shortened": shortened}
+                  "items": len(kept), "dropped": dropped}
 
 
 def build(agent: dict, task: Task) -> Context:

@@ -1,14 +1,15 @@
 id: owner
-version: 1
+version: 2
 audience: owner_people
 role: any
-questions:
-  - {id: approval_scope, ask: "What needs your approval before we act, and what may we do without asking?", records: approval_scope}
-  - {id: pricing_exceptions, ask: "Is there any price, discount or free extra we may never offer, or only after someone agrees?", records: pricing_exceptions}
-  - {id: contact_limits, ask: "Are there people, companies or channels we must not write to, or limits on how often?", records: contact_limits}
-  - {id: regions, ask: "Are there regions or kinds of customer we do not sell to?", records: regions}
-  - {id: refunds, ask: "What may we say about refunds, cancelling and deadlines?", records: refunds}
-  - {id: claims, ask: "Is there anything about the products we must not say, or that is out of date?", records: claims}
-max_questions_per_message: 5
+questions:  # one is asked at a time; the discovery agent chooses and words the next one, and these are used when it cannot
+  - {id: approval_scope, ask: "What must we never do without asking you first?", records: approval_scope}
+  - {id: smallest_customer, ask: "Is there a kind or size of customer we should not sell to?", records: smallest_customer}
+  - {id: pricing_exceptions, ask: "Who must agree before a discount or a free extra is offered?", records: pricing_exceptions}
+  - {id: start_dates, ask: "What must be settled before we commit to a start date?", records: start_dates}
+  - {id: contact_limits, ask: "Is there anyone, or any channel, we must not use to reach people?", records: contact_limits}
+  - {id: claims, ask: "Is there anything about the products we must not say?", records: claims}
+max_questions_per_message: 1
+max_questions_per_person: 6
 on_conflict: escalate_to_owner
-lineage: {changed_by: yohanna, changed_at: "2026-12-25", reason: "docs/PLAN.md section 10 and docs/MARKET_WORLD.md (d)"}
+lineage: {changed_by: yohanna, changed_at: "2026-12-26", reason: "one short question at a time, after practice run 3"}

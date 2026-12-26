@@ -27,6 +27,7 @@ from .registry import FloorRuleError, RegistryError, RunRegistry
 from .render import SYMBOLS
 from .rules import FLOOR, enforces
 
+BY_CODE = ("Decline and hand over", "Start dates are checked first", "What a channel must earn")  # rules that code found in a text
 NOT_STATED = "not stated"  # what an entry says where the market's texts say nothing
 MORE_TRIES = 2
 PART_CHARS = 24_000       # one model call; a longer text is split between paragraphs
@@ -36,6 +37,7 @@ STRICTER = {"max_follow_ups": min, "min_days_between": max, "max_fact_age_days":
 # also filed under price_quote would hold back every price.
 ACTIONS = {"price_quote": r"\b(?:price|pricing|quot|cost)", "discount": r"\b(?:discount|cheaper|free|lower price|reduc)",
            "new_template": r"\btemplate", "pilot_order": r"\border|\bpilots?\b(?!\s+(?:start|delivery|kick))",
+           "start_date": r"\b(?:start|kick-?off|begin)(?:ing)?[ -](?:date|week|day|time)s?\b|\bwhen (?:a |the |their )?(?:pilots?|work|orders?) (?:can |may |will )?starts?\b",
            "new_deadline": r"\b(?:deadline|(?:start|delivery|end) (?:date|week)|timeline)s?\b"}
 # What an owner may free from approval. Everything else that a rule holds back is an exception and waits.
 ROUTINE = {"new_template": ACTIONS["new_template"], "price_quote": ACTIONS["price_quote"], "pilot_order": ACTIONS["pilot_order"]}
@@ -166,6 +168,32 @@ def _said_unbacked(text: str, quote: str, cited: str | None) -> bool:
 _LACK = r"\b(?:(?:do|does|can|could) ?(?:not|n['’]t)|cannot|can['’]t|decline|unsupported|lack|say no|turn down)\b"
 _OVER = r"\b(?:hand|pass|escalate|refer|forward|bring|send|leave)s?\b[^.!?]*\b(?:owner|me|us|manager)\b"
 DECLINE_AND_HAND_OVER = re.compile(rf"{_LACK}[^.!?]*{_OVER}|{_OVER}[^.!?]*{_LACK}", re.I)
+# "Check with Ops before committing start dates": a start date is a commitment, and this wants somebody asked first.
+ASK_FIRST = re.compile(r"\b(?:check|confirm|clear|agree|ask|consult|approv\w*|sign-?off|permission|never|not|only)\b", re.I)
+_WORTH = re.compile(r"\b(roi|return on (?:ad |media )?(?:spend|investment)|roas|cac|cost per (?:lead|acquisition|customer|conversion))\b", re.I)
+_LEAST = r"(?:at least|above|over|exceeds?|minimum(?: of)?|min\.?|no less than|not (?:fall |drop |go )?below|>=?|≥)"
+_MOST = r"(?:at most|below|under|maximum(?: of)?|max\.?|no more than|not (?:exceed|above|over)|<=?|≤)"
+
+
+def channel_target(quote: str) -> dict | None:
+    """'Keep channels with an ROI of at least 150%' -> what a channel's figures must reach, or None. Read by code from the
+    rule's words; a limit without a number we can read is none."""
+    metric = _WORTH.search(quote)
+    if not metric:
+        return None
+    cost = bool(re.match(r"cac|cost", metric[1], re.I))
+    for side, words in (("max", _MOST), ("min", _LEAST)):
+        found = re.search(rf"{words}[^\d$€£.;]{{0,20}}([$€£]?)\s?(\d[\d,]*(?:\.\d+)?)\s?(%|x\b|×)?", quote, re.I)
+        if not found or found.start() and re.search(r"\bnot\s*$", quote[:found.start()], re.I):
+            continue
+        number = float(found[2].replace(",", ""))
+        if cost and side == "max":
+            return {"metric": "cac_cents", "max": number * 100}
+        if not cost and side == "min":
+            return {"metric": "roi_pct", "min": number if found[3] == "%" or not found[3] and number > 10 else number * 100}
+    return None
+
+
 CHANNELS = ("email", "linkedin", "whatsapp", "slack", "sms", "phone", "instagram", "youtube", "x")
 
 
@@ -354,6 +382,13 @@ class BriefLoader:
                     x.get("params", {}).get("hand_over_when_declining") for x in runreg.current().rule.values()):
                 changed += self._rule(runreg, run_id, {"title": "Decline and hand over", "text": sentence.strip(), "tier": "tell",
                                                        "quote": sentence.strip()}, owner_id, source, flat)
+            wants_asking = re.search(ACTIONS["start_date"], sentence, re.I) and ASK_FIRST.search(sentence)
+            if wants_asking and not any("start_date" in x.get("params", {}).get("actions", []) for x in runreg.current().rule.values()):
+                changed += self._rule(runreg, run_id, {"title": "Start dates are checked first", "text": sentence.strip(), "tier": "wait",
+                                                       "quote": sentence.strip()}, owner_id, source, flat)
+            if channel_target(sentence) and not any("channel_target" in x.get("params", {}) for x in runreg.current().rule.values()):
+                changed += self._rule(runreg, run_id, {"title": "What a channel must earn", "text": sentence.strip(), "tier": "never",
+                                                       "quote": sentence.strip()}, owner_id, source, flat)
         return changed
 
     def _product(self, runreg: RunRegistry, run_id: str, p: dict, owner_id: str, source: str, flat: str, quoted, backed) -> int:
@@ -444,7 +479,7 @@ class BriefLoader:
             if params:
                 entry["params"] = {**old["params"], **params}
             return self._add(runreg, run_id, "rule", entry, source)
-        if any(_flat(x["text"]) == _flat(r["text"]) and not (r["title"] == "Decline and hand over") for x in reg.rule.values()):
+        if any(_flat(x["text"]) == _flat(r["text"]) and r["title"] not in BY_CODE for x in reg.rule.values()):
             return 0
         params = {}
         if r["tier"] in ("act", "tell") and DECLINE_AND_HAND_OVER.search(r["quote"]):
@@ -456,9 +491,11 @@ class BriefLoader:
                 phrases = [found[1]]
             actions = [a for a in given.get("actions") or [] if a in ACTIONS
                        and re.search(ACTIONS[a], r["quote"], re.I)]
+            if "start_date" not in actions and re.search(ACTIONS["start_date"], r["quote"], re.I):
+                actions.append("start_date")
             barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
             params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
-                      **({"actions": actions} if actions else {}),
+                      **({"actions": actions} if actions else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
                       **({"audience": groups} if (groups := _audience(given, r["quote"])) else {})}
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)

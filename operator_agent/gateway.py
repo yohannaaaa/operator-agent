@@ -46,7 +46,7 @@ OWNER_CHANGE_WAITS = "an owner change is not loaded yet"
 # A binding may also be for one channel only: send_message.<channel> is used before send_message.
 INTENTS = {
     "list_prospects": (False, set(), {"id", "name", "company", "role?", "contact?", "attribute?"}),
-    "list_companies": (False, set(), {"name", "lead_id?", "attribute?"}),
+    "list_companies": (False, set(), {"name", "lead_id?", "stage?", "attribute?"}),
     "list_contacts": (False, set(), {"person", "channel", "address"}),
     "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
@@ -64,7 +64,8 @@ INTENTS = {
     "order_status": (False, {"order_id"}, {"status"}),
     "list_documents": (False, set(), {"id"}),
     "read_document": (False, {"document_id"}, {"text"}),
-    "list_team": (False, set(), {"id"}),
+    "list_team": (False, set(), {"id", "suggested?"}),  # suggested: questions the world itself says this person can be asked
+    "channel_metrics": (False, {"from_channel?"}, {"roi_pct?", "cac_cents?", "spend_cents?"}),
     "list_owner": (False, set(), {"id"}),  # the owner alone, as the world marks them; never their colleagues
     "ask_person": (False, {"person", "question"}, {"answer"}),
 }
@@ -175,6 +176,15 @@ def deal_refusal(con: sqlite3.Connection, row: sqlite3.Row) -> str | None:
     return None
 
 
+def plain(error) -> str:
+    """What an error says, for a person: the world's own words without the JSON around them."""
+    text = str(error)
+    for name in ("detail", "message", "error"):
+        if found := re.search(rf'"{name}"\s*:\s*"((?:[^"\\]|\\.)+)"', text):
+            return found[1][:200]
+    return re.sub(r"\{.*", "", text, flags=re.S).strip(" :")[:200] or "no reason given"
+
+
 def dig(data, path: str):
     """'a.b' inside nested dicts; '' is the whole answer; None when it is not there."""
     for part in path.split(".") if path else []:
@@ -273,6 +283,12 @@ class WorldGateway:
             if all(found.values()):
                 out[intent] = "; ".join(f"{i}: {', '.join(p)}" for i, p in found.items()) or "no binding"
         return out
+
+    def unused_settings(self, run_id: str) -> list[str]:
+        """What the world's tools let somebody set and no binding of ours uses. A hint at what an owner here may have rules about."""
+        used = {b["tool"] for b in RunRegistry(self.db, run_id).current().binding.values()}
+        return [f"{name}: {', '.join(k for k in schema.get('properties', {}) if not re.search('idempot|key$', k))}"
+                for name, schema in sorted(self._tools(run_id).items()) if name not in used and schema.get("properties")]
 
     def can_send(self, run_id: str, channel: str) -> bool:
         try:
@@ -467,8 +483,11 @@ class WorldGateway:
             if result is None:
                 result = self._transport(url, token, row["tool"], stored["args"])
         except McpError as e:
-            # Uncertain stays uncertain: a refused second try says nothing about the first one.
-            state = ("uncertain" if e.outcome_unknown or row["state"] == "uncertain"
+            # A clear refusal of a repeat is final. Had the first try been carried out, the tool would have
+            # answered this key with that result (or the read-back would have shown it). A refusal at the door,
+            # such as an expired token, says nothing about the first try.
+            at_the_door = row["state"] == "uncertain" and e.status in (401, 403, 407, 408, 409)
+            state = ("uncertain" if e.outcome_unknown or at_the_door or row["state"] == "uncertain" and e.retryable
                      else "pending" if e.retryable else "failed")
             self._finish(key, state, error=str(e)[:300])
             log("world_write_failed", run_id=row["run_id"], action=row["action"], state=state, status=e.status)
@@ -503,6 +522,12 @@ class WorldGateway:
         with self.db.tx() as con:
             con.execute("UPDATE outbox SET state=?, result_json=?, error=?, updated_at=? WHERE idempotency_key=?",
                         (state, None if result is None else json.dumps(result), error, now_iso(), key))
+
+    def confirm(self, run_id: str, about: str, intent: str, occurrence: str, seen: dict) -> None:
+        """The world itself shows that this write is in place, so it is not tried again."""
+        with self.db.tx() as con:
+            con.execute("UPDATE outbox SET state='sent', result_json=?, error=NULL, updated_at=? WHERE idempotency_key=? AND state IN"
+                        " ('pending', 'uncertain')", (json.dumps(seen), now_iso(), idempotency_key(run_id, about, intent, occurrence)))
 
     def recover(self) -> int:
         """At start-up: a row left in_flight belonged to a process that died, so its outcome is unknown."""
@@ -539,6 +564,8 @@ def _pick(entry: dict, item: dict) -> dict | None:
 
 def _ours(entry: dict, item: dict) -> dict:
     out = {field: dig(item, path) for field, path in entry.get("result", {}).items()}
+    for field, factor in entry.get("scale", {}).items():
+        out[field] = out[field] * factor if isinstance(out.get(field), (int, float)) else None
     for field, names in entry.get("values", {}).items():
         out[field] = names.get(str(out.get(field)), out.get(field))
     return out

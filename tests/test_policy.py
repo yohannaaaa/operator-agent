@@ -223,17 +223,21 @@ def test_an_undeclared_promise_waits(ada):
     assert verdict(ada, promise, commitments=[{"text": "deliver the first change by Friday"}]).tier == "act"
 
 
-def test_commitments_are_kept_whatever_the_section_cap(ada):
-    ada.record_sent({"id": "d1", "kind": "reply", "channel": "email", "reply_to": None}, "s", "b", [{"text": f"promise {n} " + "x" * 400} for n in range(20)])
+def test_commitments_are_whole_in_the_context_or_nothing_is_written(ada):
     reg = RunRegistry(ada.db, "run-1").current()
+    promise = lambda n, size: {"text": f"promise {n} " + "x" * size + " end"}  # noqa: E731
+    ada.record_sent({"id": "d1", "kind": "reply", "channel": "email", "reply_to": None}, "s", "b", [promise(n, 100) for n in range(20)])
     text = build(reg.agent["conversation"], Task(reg, ada, "reply")).text
-    assert all(f"promise {n} " in text for n in range(20))
+    assert all(f"promise {n} " + "x" * 100 + " end" in text for n in range(20))
+    ada.record_sent({"id": "d2", "kind": "reply", "channel": "email", "reply_to": None}, "s", "b", [promise(n, 400) for n in range(20)])
+    with pytest.raises(ContextError, match="none of them may be left out"):
+        build(reg.agent["conversation"], Task(reg, ada, "reply"))
 
 
 def test_a_context_over_its_limit_is_an_error_not_a_cut(ada):
     reg = RunRegistry(ada.db, "run-1").current()
     with pytest.raises(ContextError):
-        build(reg.agent["reply-reader"], Task(reg, text="x" * 20000))
+        build(reg.agent["reply-reader"], Task(reg, text="x" * 60000))
 
 
 # ---- the brief -------------------------------------------------------------------------------------
@@ -708,7 +712,7 @@ def test_a_rule_about_dates_is_not_one_about_orders(db, run, quote, orders):
     load(db, run, quote, "document:brief", rules=[rule])
     rules = RunRegistry(db, run).current().rule
     assert ("quote" in rules["R08"]) == orders
-    assert orders or [r["params"]["actions"] for r in rules.values() if r.get("quote") == quote] == [["new_deadline"]]
+    assert orders or [r["params"]["actions"] for r in rules.values() if r.get("quote") == quote] == [["new_deadline", "start_date"]]
 
 
 @pytest.mark.parametrize("quote,wanted", [

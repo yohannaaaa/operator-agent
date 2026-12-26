@@ -1,5 +1,5 @@
 id: outreach
-version: 3
+version: 4
 role: First messages and follow-ups that lead to booked calls
 output: templated_message
 instructions: |-
@@ -13,7 +13,7 @@ model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
-  max_input_tokens: 6000
+  max_input_tokens: 7000
   max_turns: 2
   daily_cost_cap_usd: 0
 tools:
@@ -36,7 +36,7 @@ context_recipe:
     keep: newest
   - section: commitments
     source: work.commitments
-    max_tokens: 600
+    max_tokens: 1000
     never_cut: true
   - section: messages
     source: work.messages

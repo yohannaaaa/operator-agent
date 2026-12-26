@@ -1,0 +1,15 @@
+id: channel_metrics
+version: 1
+tool: world_channel_metrics
+args:
+  channel_id: $from_channel
+result:
+  roi_pct: roi_bp
+  cac_cents: cac_cents
+  spend_cents: spend_cents
+scale:
+  roi_pct: 0.01
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: from tools/list and the recorded answer of practice run 01a2ad19; roi_bp is read as basis points

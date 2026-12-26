@@ -20,7 +20,7 @@ from . import brief, clock, crm, pipeline, policy
 from .context import ContextError, Task
 from .db import Database
 from .executor import Executor
-from .gateway import McpError, Unavailable, WorldGateway, WriteFailed, WriteRefused, dig
+from .gateway import McpError, Unavailable, WorldGateway, WriteFailed, WriteRefused, dig, plain
 from .graph import MessageFlow
 from .log import log, now_iso
 from .pipeline import ProspectView, escalate
@@ -204,7 +204,7 @@ class Router:
         log("event_failed", run_id=key[0], event_id=key[1], attempts=attempts, error=error)
         if attempts >= MAX_ATTEMPTS and not self.db.query("SELECT 1 FROM escalations WHERE run_id=? AND subject=?",
                                                            (key[0], f"event:{key[1]}")):
-            escalate(self.db, key[0], f"event:{key[1]}", f"not handled yet; it is tried again at the next tick: {error}")
+            escalate(self.db, key[0], f"event:{key[1]}", f"not handled yet; it is tried again at the next tick. The reason: {plain(e)}")
 
     def _unpark(self, run_id: str, tick: str) -> None:
         with self.db.tx() as con:
@@ -471,8 +471,15 @@ class Router:
             return stopped
         if message["reader_json"] is None:
             reg = RunRegistry(self.db, view.run_id).current()
-            fields, _ = self.executor.run(view.run_id, reg.agent["reply-reader"],
-                                          Task(reg, text=own_words(message["body"]) or message["body"]), event_id)
+            try:
+                fields, _ = self.executor.run(view.run_id, reg.agent["reply-reader"],
+                                              Task(reg, text=own_words(message["body"]) or message["body"]), event_id)
+            except ContextError as e:  # never half a letter: what we do not read, the owner reads
+                why = f"their message is too long for us to read in full, so nobody has answered it: {e}"
+                escalate(self.db, view.run_id, view.subject, why)
+                view.set_state("handed_to_owner")
+                view.settle(event_id, "handed_over", why)
+                return "too long to read; handed to the owner"
             for f in fields["facts"]:
                 view.add_fact(f["key"], f["value"], view.subject, event_id)
             if fields["opt_out"]:
@@ -568,6 +575,8 @@ class Router:
             n = 1 + sum(m["kind"] == "follow_up" for m in view.messages())
             if policy.may_follow_up(self.db, view, reg):
                 due.append((p["id"], view.channel(), f"follow_up-{n}"))
+        if due:
+            self._read_metrics(run_id, reg)
         due = self._one_until_approved(run_id, reg, "follow_up", due)
         results = self._each(run_id, problems, due, lambda person, channel, occurrence:
                              self.flow.run(run_id, person, "follow_up", channel, occurrence, event_id))
@@ -581,6 +590,20 @@ class Router:
         asked = self.db.query("SELECT 1 FROM drafts WHERE run_id=? AND kind=? AND state IN ('drafted', 'waiting')", (run_id, kind))
         return [] if asked else chosen[:1]
 
+    def _read_metrics(self, run_id: str, reg) -> None:
+        """What the world's figures say about each channel of ours, before one is used. Only when a rule sets a target."""
+        if not any("channel_target" in r.get("params", {}) for r in reg.rule.values()):
+            return
+        if "channel_metrics" in self.gateway.unavailable(run_id):
+            return escalate(self.db, run_id, "channels", "you set a target for channels, and this market shows us no figures to check it with", kind="notice")
+        for ours in self.db.query("SELECT channel, id FROM our_channels WHERE run_id=? AND use='send'", (run_id,)):
+            seen = self.gateway.read(run_id, "channel_metrics", from_channel=ours["id"])
+            with self.db.tx() as con:
+                con.execute("INSERT OR REPLACE INTO channel_metrics VALUES (?,?,?,?,?,?)",
+                            (run_id, ours["channel"], seen.get("roi_pct"), seen.get("cac_cents"), seen.get("spend_cents"), pipeline.virtual_now(self.db, run_id)))
+            for rule, why in policy.missed_targets(self.db, run_id, reg, ours["channel"]):
+                escalate(self.db, run_id, "channels", f"nothing new is started on {ours['channel']}: {why}", rule, kind="notice")
+
     def _start_first(self, run_id: str, event_id: str, problems: list[str]) -> str:
         """First messages to everyone who may have one, and to whoever was left half-way."""
         with self._asking_lock:
@@ -591,8 +614,9 @@ class Router:
         if not policy.on_offer(reg):
             return NOTHING_ON_OFFER
         results = self._unfinished(run_id, event_id, problems)
+        self._read_metrics(run_id, reg)
         order = reg.rule.get("R20", {}).get("params", {}).get("channel_order", ["email"])
-        usable = [c for c in order if c not in policy.no_first_on(reg) and self.gateway.can_send(run_id, c)]
+        usable = [c for c in order if c not in policy.no_first_on(reg) and not policy.missed_targets(self.db, run_id, reg, c) and self.gateway.can_send(run_id, c)]
         for p in self.db.query("SELECT id, company FROM prospects WHERE run_id=? AND state='new' AND opted_out=0"
                                " ORDER BY rowid", (run_id,)):
             view = ProspectView(self.db, run_id, p["id"])

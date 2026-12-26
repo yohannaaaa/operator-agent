@@ -20,16 +20,24 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from . import brief, pipeline, policy
-from .context import Task
+from .context import ContextError, Task
 from .db import Database
-from .deals import Deals, NotDone, tidy
+from .deals import Deals, NotDone, dropped, tidy, unasked
 from .executor import Executor
-from .gateway import Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, refusal
+from .gateway import Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, plain, refusal
 from .log import now_iso
 from .pipeline import ProspectView, escalate
 from .registry import RunRegistry
 from .render import citations, commitments, is_approved, template_text
 from .rules import enforces
+
+def _asked(message: dict | None) -> str:
+    """What they want, for the owner: their questions as the reader found them, else their own words."""
+    if not message:
+        return ""
+    questions = "; ".join(json.loads(message["reader_json"] or "{}").get("questions", []))
+    return f"They asked: {(questions or message['body'])[:300].rstrip('. ')}."
+
 
 AGENT_FOR = {"first": "outreach", "follow_up": "outreach", "reply": "conversation"}
 MAX_TRIES = 3
@@ -56,7 +64,7 @@ class State(TypedDict, total=False):
 
 class MessageFlow:
     def __init__(self, db: Database, gateway: WorldGateway, executor: Executor):
-        self.db, self.gateway, self.executor, self.deals = db, gateway, executor, Deals(db, gateway)
+        self.db, self.gateway, self.executor, self.deals = db, gateway, executor, Deals(db, gateway, executor)
         con = sqlite3.connect(db.path, check_same_thread=False, timeout=30)
         g = StateGraph(State)
         for node in (self.draft, self.decide, self.request_approval, self.wait_approval, self.act, self.send):
@@ -133,13 +141,22 @@ class MessageFlow:
         agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
         thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
         slots = self.deals.free_slots(view) if s["kind"] == "reply" else ()
-        output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"], slots=slots),
-                                        s["trigger"], thread)
+        try:
+            output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"], slots=slots),
+                                            s["trigger"], thread)
+        except ContextError as e:  # part of it would have to be left out, and we do not write from half a memory
+            return self._too_long(s, view, e)
         output, draft_id = tidy(output), f"{thread}:{tries}"
-        if s["kind"] == "reply" and output["next"] == "send" and (no := policy.declined(reg, output)):
-            asked = "; ".join(json.loads(last["reader_json"] or "{}").get("questions", [])) or last["body"]
-            output = {**output, "body": f"{output['body'].rstrip()}\n\nI have passed this on to the owner.",
-                      "next": "send_and_hand_to_owner", "reason": f"They asked: {asked[:300]}. We answered: {no[:300]}"}
+        unwanted = []
+        if s["kind"] == "reply" and output["next"].startswith("send"):
+            no = policy.declined(reg, output)
+            unwanted = unasked(view, output, bool(no) or output["next"] == "send_and_hand_to_owner")
+            if unwanted:  # nobody asked for it: the answer goes without
+                output = dropped(output, unwanted)
+            if output["next"] == "send" and no and output["body"]:
+                output = {**output, "body": f"{output['body'].rstrip()}\n\nI have passed this on to the owner.",
+                          "next": "send_and_hand_to_owner", "reason": f"{_asked(last)} We answered: {no[:300]}"}
+            output["times"] = list(slots)
         with self.db.tx() as con:
             con.execute("INSERT OR REPLACE INTO drafts (id, run_id, prospect_id, occurrence, kind, channel, agent,"
                         " reply_to, output_json, fact_ids_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -147,7 +164,15 @@ class MessageFlow:
                          s["reply_to"], json.dumps(output), json.dumps(ctx.fact_ids), now_iso()))
         s = {**s, "draft_id": draft_id}
         update = {"draft_id": draft_id, "tries": tries, "approval_id": ""}
+        if unwanted and not output["body"]:
+            if tries < MAX_TRIES:
+                again = self._again(s, "blocked", "it only spoke of something they did not ask for. Answer what they asked, with no call and no order")
+                return Command(goto="draft", update={**update, **again.update})
+            end = self._hand_over(s, view, f"{_asked(last)} We found no answer of our own to that.")
+            return Command(goto=END, update={**update, **end.update})
         if output["next"] in ("send", "send_and_hand_to_owner"):
+            if s["kind"] == "reply":
+                self.deals.consult(view, output, s["trigger"])
             return Command(goto="decide", update=update)
         if output["next"] == "no_reply":
             self._settle(s, "no_reply_needed", output.get("reason") or "the agent gave no reason")
@@ -164,6 +189,33 @@ class MessageFlow:
         else:
             end = self._hand_over(s, view, output.get("reason") or "the agent could not answer this itself")
         return Command(goto=END, update={**update, **end.update})
+
+    def _too_long(self, s: State, view: ProspectView, e: ContextError) -> Command:
+        why = f"no message was written, because there is more to keep in mind than fits: {e}"
+        escalate(self.db, s["run_id"], view.subject, why)
+        if s["kind"] == "reply":
+            view.set_state("handed_to_owner")
+            self._settle(s, "handed_over", why)
+        return Command(goto=END, update={"outcome": f"parked and handed to the owner: {e}"})
+
+    def _without_actions(self, s: State, view: ProspectView, why: str) -> Command | None:
+        """A call or an order that cannot be made must not cost them their answer. The words that remain go out, and the
+        owner takes the rest. None when nothing remains to be said."""
+        output = pipeline.draft(self.db, s["draft_id"])["output"]
+        done = {c["slot"] for c in view.calls()} | {o["product"] for o in view.orders()}
+        gone = [a for a in output.get("actions") or [] if (a["slot"] if a["type"] == "book_call" else a["product"]) not in done]
+        left = dropped(output, gone)
+        for kind, true in (("book_call", view.calls()), ("order_pilot", view.orders())):
+            if not true:  # nor may the rest speak of one that was never made
+                left["body"] = dropped({"body": left["body"]}, [{"type": kind}])["body"]
+        if s["kind"] != "reply" or not gone or not left["body"]:
+            return None
+        left |= {"next": "send_and_hand_to_owner", "reason": f"{_asked(view.last_reply())} We could not do it ourselves: {why}"[:900]}
+        if "owner" not in left["body"].lower():
+            left["body"] += "\n\nI have passed the rest on to the owner."
+        with self.db.tx() as con:
+            con.execute("UPDATE drafts SET output_json=? WHERE id=?", (json.dumps(left), s["draft_id"]))
+        return Command(goto="decide")
 
     def _held(self, s: State, view: ProspectView, why: str) -> Command:
         """Nothing can reach them now. Whoever wrote to us is the owner's; the others were promised nothing."""
@@ -194,7 +246,7 @@ class MessageFlow:
         self.executor.trace(s["run_id"], s["trigger"], f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}",
                             "policy", verdict.tier, "; ".join(f.reason for f in verdict.findings) or None)
         update = {"subject": verdict.subject, "body": verdict.body, "registry": seen,
-                  "evidence": citations(m.raw_subject + m.raw_body, m.reg, verdict.subject + verdict.body)}
+                  "evidence": citations(m.raw_subject + m.raw_body, m.reg, m.raw_body + verdict.subject + verdict.body)}
         reasons = "; ".join(f.reason for f in verdict.at(verdict.tier))
         floor = [f for f in verdict.findings if f.floor]
         if floor:  # no approval can lift a floor rule
@@ -202,8 +254,10 @@ class MessageFlow:
         if verdict.tier == "never":
             if s["tries"] < MAX_TRIES and all(f.redraft for f in verdict.at("never")):
                 return self._again(s, "blocked", reasons, summary)
+            if all(f.action for f in verdict.at("never")) and (rest := self._without_actions(s, view, reasons)):
+                return rest
             if s["kind"] == "reply" and not view.record()["opted_out"]:
-                return self._hand_over(s, view, f"no answer passed the rules: {reasons}", verdict.rules[0], summary)
+                return self._hand_over(s, view, f"{_asked(view.last_reply())} No answer passed the rules: {reasons}", verdict.rules[0], summary)
             if s["kind"] == "reply":
                 self._out_of_date(s)  # only an opt-out leads here
             return self._end(s, "blocked", f"blocked: {reasons}", summary)
@@ -259,7 +313,7 @@ class MessageFlow:
                 body=f"It needs your yes because:\n{why}\n\nSubject: {s['subject']}\n\n{s['body']}{also}")
         except (Unavailable, Misfit) as e:
             # Nothing is sent without the yes: the draft stays waiting and the owner's list says so.
-            why = f"an approval could not be requested: {e}"
+            why = f"an approval could not be requested: {plain(e)}"
             escalate(self.db, s["run_id"], f"prospect:{s['prospect_id']}", why)
             if s["kind"] == "reply":
                 self._view(s).set_state("handed_to_owner")
@@ -292,7 +346,7 @@ class MessageFlow:
         except NotDone as e:
             if s["tries"] < MAX_TRIES:
                 return self._again(s, "blocked", f"{e}. Nothing of what you wrote about it is true, so do not say it")
-            return self._hand_over(s, view, str(e))
+            return self._without_actions(s, view, plain(e)) or self._hand_over(s, view, f"{_asked(view.last_reply())} {e}")
         return Command(goto="send")
 
     def send(self, s: State) -> Command:
@@ -319,7 +373,7 @@ class MessageFlow:
         except WriteFailed as e:
             if e.retryable or e.uncertain:
                 raise
-            return self._hand_over(s, view, f"the world refused our message: {e}")
+            return self._hand_over(s, view, f"the world refused our message: {plain(e)}")
         view.record_sent(draft, s["subject"], s["body"], commitments(draft["output"], reg))
         if draft["output"]["next"] == "send_and_hand_to_owner":
             escalate(self.db, s["run_id"], view.subject, draft["output"]["reason"])

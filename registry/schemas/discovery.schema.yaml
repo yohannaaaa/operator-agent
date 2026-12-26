@@ -23,6 +23,7 @@ properties:
           type: string
         ask_next: {type: string}
   max_questions_per_message: {type: integer, minimum: 1}
+  max_questions_per_person: {type: integer, minimum: 1}
   on_conflict:
     description: Two sources disagree. The fact is not used until this is done.
     enum: [ask_decider, ask_second_source, escalate_to_owner]

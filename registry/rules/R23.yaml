@@ -1,0 +1,13 @@
+id: R23
+version: 1
+title: A channel must earn its use
+text: Start nothing new on a channel whose own figures miss the target the owner set for channels. Answers still go out on it.
+owner: yohanna
+scope:
+  type: business
+tier: never
+source: practice run 3 (docs/reports/2026-12-25-practice-run-3.md)
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: the third practice run found a channel below the owner's target
