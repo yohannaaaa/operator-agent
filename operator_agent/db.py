@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 11  # 6 to 11 only add tables
+SCHEMA_VERSION = 12  # 6 to 12 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -417,6 +417,28 @@ CREATE TABLE IF NOT EXISTS forgotten (
   virtual_at   TEXT NOT NULL,
   at           TEXT NOT NULL,
   upto         INTEGER NOT NULL          -- the newest message at that time: what older ones said does not come back
+);
+
+-- Every message seen in a channel's inbox, and the event as which it was worked on (inboxes.py).
+CREATE TABLE IF NOT EXISTS inbox_seen (
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  item       TEXT NOT NULL,              -- inbox:<channel id>:<its own id>
+  channel_id TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  words      TEXT NOT NULL,              -- a hash of the text
+  ids_json   TEXT NOT NULL,
+  at_ms      INTEGER,                    -- by the inbox's own clock
+  virtual_at TEXT NOT NULL,
+  event_id   TEXT NOT NULL,              -- the delivered event it is, or its own name when it came only here
+  also       TEXT,                       -- a later event that brought the same message
+  PRIMARY KEY (run_id, item)
+);
+-- When we last looked into an inbox.
+CREATE TABLE IF NOT EXISTS inbox_looks (
+  run_id     TEXT NOT NULL REFERENCES sessions(run_id),
+  channel_id TEXT NOT NULL,
+  at         TEXT NOT NULL,
+  PRIMARY KEY (run_id, channel_id)
 );
 
 CREATE TABLE IF NOT EXISTS event_failures (

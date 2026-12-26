@@ -123,6 +123,10 @@ def virtual_now(db: Database, run_id: str) -> str:
     return db.query("SELECT virtual_now FROM sessions WHERE run_id=?", (run_id,))[0][0] or now_iso()
 
 
+def virtual_now_in(con, run_id: str) -> str:
+    return con.execute("SELECT virtual_now FROM sessions WHERE run_id=?", (run_id,)).fetchone()[0] or now_iso()
+
+
 def unanswered(db: Database, run_id: str) -> list[dict]:
     """People who wrote last and got nothing: no outcome, no queued task, no approval the owner is looking
     at. Empty is the promise this system makes; the heartbeat (router._tick) takes up whoever is in it."""

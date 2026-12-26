@@ -1,0 +1,12 @@
+id: read_inbox
+version: 1
+tool: world_channel_inbox
+args:
+  channel_id: $from_channel
+  since_ms: $since_ms
+result:
+  messages: messages
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: from tools/list; its answer was not seen yet, so inboxes.py reads each message by its content

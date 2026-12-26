@@ -14,7 +14,7 @@ from operator_agent.registry import RunRegistry
 from operator_agent.render import greeted, spoken
 
 ASK = "Do you support a fully isolated installation?"
-NO = "We do not support an isolated installation."
+NO = "We do not support an air-gapped on-prem installation."
 
 
 def body(world, n=0):

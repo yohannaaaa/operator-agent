@@ -36,13 +36,15 @@ WRITES = {"send", "post", "create", "add", "book", "submit", "place", "update", 
 KEY = re.compile(r"idempot|dedup|request_id|client_token|once_key|unique_key", re.I)
 MONEY_ARG = re.compile(r"price|amount|cost|total|value|cents|minor|fee", re.I)
 MINOR = re.compile(r"cents?\b|minor|pence", re.I)
-WHOLE = {"price_cents": "integer", "amount_cents": "integer", "discount_pct": "integer", "evidence": "array"}
+WHOLE = {"price_cents": "integer", "amount_cents": "integer", "discount_pct": "integer", "since_ms": "integer", "evidence": "array"}
 # intent -> (what it is for, words of which one must stand in the tool's name, description or arguments)
 MEANS = {
     "list_prospects": ("everyone in the market: id, name, company (a display text may hold all three: use patterns)", ""),
     "list_companies": ("the CRM's list of prospect companies: name and lead_id (the CRM's record id), stage if shown", ""),
     "list_contacts": ("how people can be reached: person (id), channel (such as email), address. One row per person and channel", ""),
     "list_send_channels": ("our own channels to write to single people from: id, channel. Not the channels that belong to a person, and no broadcast", ""),
+    "list_inboxes": ("all our own channels, also those we only post on: id, channel. Not the channels that belong to a person", ""),
+    "read_inbox": ("the messages that came in on one of our channels: messages (the list)", ""),
     "list_approval_channels": ("the channel on which the owner decides: id, channel, person (the owner's id)", ""),
     "list_team": ("the owner and the owner's colleagues, never prospects: id; suggested: questions they can be asked", ""),
     "list_owner": ("the owner alone, exactly one row: id", ""),
@@ -62,10 +64,10 @@ MEANS = {
     "create_quote": ("record a price quoted to a company", r"quot|proposal|offer|estimate"),
     "place_order": ("place an order for a pilot", r"order|purchas|deliver|job|fulfil"),
 }
-GROUPS = (("list_prospects", "list_companies", "list_contacts", "list_send_channels", "list_approval_channels", "list_team", "list_owner", "list_documents"),
+GROUPS = (("list_prospects", "list_companies", "list_contacts", "list_send_channels", "list_inboxes", "list_approval_channels", "list_team", "list_owner", "list_documents"),
           ("send_message", "request_approval", "get_approval", "tell_owner", "set_stage", "record_opt_out", "ask_person"),
-          ("list_slots", "book_call", "create_quote", "place_order", "order_status", "read_document", "channel_metrics"))
-MARKET = ("list_prospects", "list_companies", "list_contacts", "list_send_channels", "list_owner", "list_team", "list_approval_channels", "list_documents")
+          ("list_slots", "book_call", "create_quote", "place_order", "order_status", "read_document", "channel_metrics", "read_inbox"))
+MARKET = ("list_prospects", "list_companies", "list_contacts", "list_send_channels", "list_inboxes", "list_owner", "list_team", "list_approval_channels", "list_documents")
 
 
 def _words(name: str) -> set[str]:
@@ -170,12 +172,12 @@ def confirm(intent: str, entry: dict, answer, known: dict) -> tuple[str | None, 
         return "channel does not hold the name of a channel", seen
     if intent == "list_contacts" and ids and not ids & {str(r["person"]) for r in rows}:
         return "person is nobody in the market", seen
-    if intent == "list_send_channels":
+    if intent in ("list_send_channels", "list_inboxes"):
         theirs = {str(r["address"]) for r in known.get("list_contacts", [])}
         raw = [i for i in items if isinstance(i, dict) and _pick(entry, i) is not None]
         if any(theirs & {str(v) for v in i.values() if isinstance(v, (str, int))} for i in raw):
             return "some of these channels belong to a person", seen
-        if any(re.search(r"broadcast|inbound.only", json.dumps(i), re.I) for i in raw):
+        if intent == "list_send_channels" and any(re.search(r"broadcast|inbound.only", json.dumps(i), re.I) for i in raw):
             return "some of these channels do not write to one person", seen
     if intent == "list_owner" and len(rows) != 1:
         return "the owner is not one person here", seen
@@ -361,7 +363,7 @@ class Binder:
     def _try_reads(self, run_id: str, done: dict[str, str], known: dict) -> None:
         """New reads that need an argument, tried with one we know. A read that fails here is noted, not repaired."""
         first = lambda intent: next((r["id"] for r in known.get(intent, [])), None)  # noqa: E731
-        for intent, fields in (("read_document", {"document_id": first("list_documents")}), ("list_slots", {"owner": first("list_owner")}),
+        for intent, fields in (("read_document", {"document_id": first("list_documents")}), ("list_slots", {"owner": first("list_owner")}), ("read_inbox", {"from_channel": first("list_inboxes"), "since_ms": 0}),
                                ("channel_metrics", {"from_channel": first("list_send_channels")})):
             if intent not in done or None in fields.values() or time.monotonic() > self._until:
                 continue

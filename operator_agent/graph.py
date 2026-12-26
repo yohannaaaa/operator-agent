@@ -27,6 +27,7 @@ from .executor import Executor
 from .gateway import Misfit, Unavailable, WorldGateway, WriteFailed, WriteRefused, plain, refusal
 from .log import now_iso
 from .pipeline import ProspectView, escalate
+from .reader import own_words
 from .registry import RunRegistry
 from .render import citations, commitments, is_approved, template_text
 from .rules import enforces
@@ -153,6 +154,9 @@ class MessageFlow:
         unwanted = []
         if s["kind"] == "reply" and output["next"].startswith("send"):
             no = policy.declined(reg, output)
+            if policy.turns_down(output) and tries == 1 and not given and last and (beside := policy.beside_the_question(own_words(last["body"]), output["body"], reg)):
+                self.executor.trace(s["run_id"], s["trigger"], thread, "policy", "again", beside)
+                return Command(goto="draft", update={"tries": tries, "feedback": f"Your last draft was not sent: {beside}. Write a new one."})
             unwanted = unasked(view, output, bool(no) or output["next"] == "send_and_hand_to_owner")
             if unwanted:  # nobody asked for it: the answer goes without
                 output = dropped(output, unwanted)

@@ -59,6 +59,8 @@ class Recorded:
             return SEEN["pages"][args["page_id"]]
         if tool == "teamchat_get_approval":
             return {"approval": self.approval}
+        if tool == "world_channel_inbox":  # never seen; an empty one stands in
+            return {"messages": []}
         return SEEN["answers"].get(tool, {"ok": True})
 
     def made(self, tool):

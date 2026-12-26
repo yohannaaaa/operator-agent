@@ -18,7 +18,7 @@ from . import clock
 from .db import Database
 from .pipeline import ProspectView
 from .registry import Registry
-from .render import RenderError, _word, commitments, for_people, greeted, is_approved, money, raw_text, refs, render, spoken, without_placeholders
+from .render import RenderError, _word, commitments, for_people, greeted, is_approved, money, raw_text, refs, render, spoken, without, without_placeholders
 from .rules import FLOOR, enforces
 
 TIERS = ["act", "tell", "wait", "never"]
@@ -93,6 +93,7 @@ class Message:
         ordered = self.view.ordered_prices()
         try:
             self.raw_subject, self.raw_body = raw_text(self.output, self.reg)
+            self.raw_body = without(self.raw_body, self._asks_for_what_is_done) if self.actions else self.raw_body
             if self.kind == "reply":  # an answer keeps the subject of the message it answers
                 theirs = next((x["subject"] for x in reversed(self.history) if x["direction"] == "in"), None)
                 self.raw_subject = ""
@@ -100,8 +101,9 @@ class Message:
             else:
                 self.subject = for_people(render(self.raw_subject, self.reg, ordered, cite), self.slots, self.reg)
             body = render(self.raw_body, self.reg, ordered, cite)
-            if body.strip():
-                self.body = for_people(greeted(body, self.prospect["name"]) + self._what_was_done(ordered), self.slots, self.reg)
+            done = self._what_was_done(ordered) if body.strip() or self.output.get("body") else ""
+            if body.strip() or done:
+                self.body = for_people(greeted(body, self.prospect["name"]).rstrip() + done, self.slots, self.reg)
         except RenderError as e:
             self.render_error = e
 
@@ -121,6 +123,15 @@ class Message:
         price = self.reg.product.get(product, {"prices": {}})["prices"].get(key)
         told = price and self.view.told_price(product, key, price)
         return told if told and told != self.view.ordered_prices().get((product, key), price["amount_cents"]) else None
+
+    def _asks_for_what_is_done(self, sentence: str) -> bool:
+        """'Shall we talk on Monday at 10:00?' in a message that also says that this call is booked."""
+        if not sentence.endswith("?"):
+            return False
+        kinds = {a["type"] for a in self.actions}
+        times = [w for a in self.actions if a.get("slot") for w in (a["slot"], spoken(a["slot"]))]
+        return ("book_call" in kinds and not _MORE_ABOUT_IT.search(sentence) and (any(w in sentence for w in times) or bool(_OFFERS_CALL.search(sentence)))
+                or "order_pilot" in kinds and bool(_OFFERS_ORDER.search(sentence)))
 
     def _what_was_done(self, ordered: dict) -> str:
         """What a message sets in motion is told in it, in our words when the model forgot."""
@@ -157,6 +168,11 @@ class Message:
 
     def param(self, rule: str, name: str, default):
         return self.reg.rule.get(rule, {}).get("params", {}).get(name, default)
+
+
+_OFFERS_CALL = re.compile(r"\b(?:shall|should|can|could|may|might) (?:we|i|you)\b[^?]*\b(?:talk|call|meet|speak|chat)\b|\b(?:would you like|do you want|are you (?:free|available|open)|how about|(?:would|does|do) \w+ (?:\w+ )?(?:suit|work))\b[^?]*\b(?:talk|call|meet|speak|chat|you)", re.I)
+_MORE_ABOUT_IT = re.compile(r"\b(?:invite|bring|join|colleague|who|what|which|topics?|agenda|cover|discuss|number)\b", re.I)
+_OFFERS_ORDER = re.compile(r"\b(?:shall|should|may|can) (?:i|we)\b[^?]*\b(?:place|order|go ahead|proceed)\b|\b(?:would you like|do you want)\b[^?]*\b(?:place|order|go ahead|proceed)\b", re.I)
 
 
 def sentences(text: str) -> list[str]:
@@ -225,20 +241,31 @@ def audience(m: Message):
     """Rules about who may be written to, checked against what the CRM says about the company. `values`
     are the rule's own words; `related` are other names for them that a model added, so they only wait.
     A field that the CRM gives for nobody cannot be checked: see unchecked_audiences."""
-    known = m.view.attributes()
     for rule in m.reg.rule.values():
-        for a in rule.get("params", {}).get("audience", []):
-            value = m.prospect["company"] if a["field"] == "company" else known.get(a["field"])
-            if value is None:
-                if a["field"] in crm_fields(m.db, m.view.run_id):
-                    yield Finding(rule["id"], "wait", f"the CRM does not say their {a['field']}: {rule['text']}", person=True)
-            elif "below" in a or "above" in a:
-                if (outside := _outside(value, a)) is not False:
-                    yield Finding(rule["id"], rule["tier"] if outside else "wait", f"their {a['field']} is {value}: {rule['text']}", person=True)
-            elif any(_same_group(value, v) for v in a["values"]):
-                yield Finding(rule["id"], rule["tier"], f"their {a['field']} is {value}: {rule['text']}", person=True)
-            elif any(_same_group(value, v) for v in a.get("related", [])):
-                yield Finding(rule["id"], "wait", f"their {a['field']}, {value}, may fall under: {rule['text']}", person=True)
+        if not rule.get("params", {}).get("audience_actions_only"):
+            yield from _falls_under(m, rule)
+
+
+SIZE_NAMES = ("size", "company_size", "team_size", "employees", "employee_count", "number_of_employees", "headcount", "staff", "people")
+
+
+def _falls_under(m: Message, rule: dict):
+    """A finding for each group of the rule that this person's company is in, or may be in."""
+    known = m.view.attributes()
+    if "size" not in known and (named := next((known[n] for n in SIZE_NAMES if n in known), None)):
+        known["size"] = named
+    for a in rule.get("params", {}).get("audience", []):
+        value = m.prospect["company"] if a["field"] == "company" else known.get(a["field"])
+        if value is None:
+            if a["field"] in crm_fields(m.db, m.view.run_id):
+                yield Finding(rule["id"], "wait", f"the CRM does not say their {a['field']}: {rule['text']}", person=True)
+        elif "below" in a or "above" in a:
+            if (outside := _outside(value, a)) is not False:
+                yield Finding(rule["id"], rule["tier"] if outside else "wait", f"their {a['field']} is {value}: {rule['text']}", person=True)
+        elif any(_same_group(value, v) for v in a["values"]):
+            yield Finding(rule["id"], rule["tier"], f"their {a['field']} is {value}: {rule['text']}", person=True)
+        elif any(_same_group(value, v) for v in a.get("related", [])):
+            yield Finding(rule["id"], "wait", f"their {a['field']}, {value}, may fall under: {rule['text']}", person=True)
 
 
 def _outside(value: str, a: dict) -> bool | None:
@@ -258,7 +285,8 @@ def _same_group(value: str, word: str) -> bool:
 
 
 def crm_fields(db: Database, run_id: str) -> set[str]:
-    return {r[0] for r in db.query("SELECT DISTINCT field FROM attributes WHERE run_id=?", (run_id,))}
+    found = {r[0] for r in db.query("SELECT DISTINCT field FROM attributes WHERE run_id=?", (run_id,))}
+    return found | ({"size"} if found & set(SIZE_NAMES) else set())
 
 
 def unchecked_audiences(db: Database, run_id: str, reg: Registry):
@@ -268,8 +296,9 @@ def unchecked_audiences(db: Database, run_id: str, reg: Registry):
             if a["field"] == "company":
                 found = {r[0] for r in db.query("SELECT DISTINCT company FROM prospects WHERE run_id=?", (run_id,))}
             else:
-                found = {r[0] for r in db.query("SELECT DISTINCT value FROM attributes WHERE run_id=? AND field=?",
-                                                (run_id, a["field"]))}
+                names = SIZE_NAMES if a["field"] == "size" else (a["field"],)
+                found = {r[0] for r in db.query(f"SELECT DISTINCT value FROM attributes WHERE run_id=? AND field IN ({','.join('?' * len(names))})",
+                                                (run_id, *names))}
             if not found:
                 yield rule, (f"the CRM gives no {a['field']}, so '{rule['text']}' is followed through the agents'"
                              " instructions only; no check in the code stops a breach")
@@ -305,7 +334,7 @@ def typed_prices(m: Message):
     if MONEY.search(m.typed):
         yield Finding("R04", "never", "a price is typed in; use {{price:product/key}}")
     if refs(m.raw_subject + m.raw_body, "price"):
-        yield from needs_owner(m.reg, "price_quote", "it quotes a price", m.amounts())
+        yield from needs_owner(m.reg, "price_quote", "it quotes a price", m.amounts(), m)
 
 
 @enforces("R05")
@@ -313,6 +342,7 @@ def discounts(m: Message):
     if m.output.get("discount") or any(DISCOUNT.search(s) and not DENIAL.search(s) for s in sentences(m.typed)):
         tier = "never" if m.reg.rule.get("R05", {}).get("tier") == "never" else "wait"
         yield Finding("R05", tier, "it offers a discount or something for free")
+        yield from (f for f in needs_owner(m.reg, "discount", "it offers a discount or something for free", None, m) if f.rule)
 
 
 @enforces("R06")
@@ -339,7 +369,7 @@ def templates(m: Message):
         # Reviewed once and changed since: that needs a new review, whatever the owner says about new ones.
         yield Finding("R09", "wait", f"the text of the template {template['id']} changed after it was approved")
     elif not is_approved(template):
-        yield from needs_owner(m.reg, "new_template", f"the template {template['id']} is new")
+        yield from needs_owner(m.reg, "new_template", f"the template {template['id']} is new", None, m)
 
 
 @enforces("R11", "R12")
@@ -439,7 +469,7 @@ def deals(m: Message):
                 yield Finding("R08", "wait", "we did not find that they asked for a pilot")
             yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}"
                                    + (f". We told them {money({**product['prices'][a['price']], 'amount_cents': told})} before; the price has changed since, and the message says so"
-                                      if (told := m.told_before(a)) else ""), [m.view.ordered_prices().get((a["product"], a["price"]), product["prices"][a["price"]]["amount_cents"])])
+                                      if (told := m.told_before(a)) else ""), [m.view.ordered_prices().get((a["product"], a["price"]), product["prices"][a["price"]]["amount_cents"])], m)
 
 
 _DONE = {"book_call": re.compile(r"\b(?:call|meeting)\b[^.!?]*\b(?:is|has been|was)\s+(?:now\s+)?(?:booked|scheduled|confirmed)\b|\b(?:booked|scheduled)\s+(?:a|our|your|the)\s+(?:\w+\s+)?(?:call|meeting)\b", re.I),
@@ -505,8 +535,34 @@ def declined(reg: Registry, output: dict) -> str | None:
     """The sentence with which a reply turns down a need, when a rule of this market wants the owner to have
     such a case as well. By its wording, so it can miss one; the agent's instructions ask for the same."""
     if any(r.get("params", {}).get("hand_over_when_declining") for r in reg.rule.values()):
-        return next((s for s in sentences(output.get("body") or "") if CANNOT.search(s)), None)
+        return turns_down(output)
     return None
+
+
+_NOT_THE_THING = set("does have your with that this there what when which would could will about want need like please know tell also some offer offers support supports provide provides"
+                     " product products service services include includes possible able they them from into currently team company anything something thing things".split())
+
+
+def _key_words(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9]{3,}", text.lower()) if w not in _NOT_THE_THING and w not in ("you", "the", "and", "are", "can", "for", "how", "any", "our", "has", "not")}
+
+
+def turns_down(output: dict) -> str | None:
+    return next((s for s in sentences(output.get("body") or "") if CANNOT.search(s)), None)
+
+
+def beside_the_question(theirs: str, answer: str, reg: Registry) -> str | None:
+    """What is wrong with an answer that turns something down which is not quite what they asked for: they asked about 'air-gapped
+    on-prem' and read that we have no on-prem HSM. By their own words, of which it must name more than half. With it comes what our texts
+    say about the thing, so that the next draft has something true to go on."""
+    asked = [s for s in sentences(theirs) if s.endswith("?")]
+    wanted, said = _key_words(" ".join(asked)), _key_words(answer)
+    if not wanted or len(wanted & said) * 2 > len(wanted):
+        return None
+    ours = [t for p in reg.product.values() if p["status"] == "live" for t in [*p["limits"], *(c["text"] for c in p["claims"])]]
+    near = max(ours, key=lambda t: len(_key_words(t) & wanted), default="")
+    return ("your no is about something else than what they asked in their newest message. Say in one plain sentence, in their own words for it, whether we do that"
+            + (f". Our texts say: {json.dumps(near[:300])}" if _key_words(near) & wanted else ""))
 
 
 def no_first_on(reg: Registry) -> set[str]:
@@ -538,16 +594,18 @@ def _concerns(rule: dict, amounts: list[int] | None) -> bool:
 
 
 @enforces("R22")
-def needs_owner(reg: Registry, action: str, reason: str, amounts: list[int] | None = None) -> list[Finding]:
+def needs_owner(reg: Registry, action: str, reason: str, amounts: list[int] | None = None, m: Message | None = None) -> list[Finding]:
     """Findings for an action kind that the rules or the owner entry send to the owner. The owner's word in
     R22 lifts only our own defaults: a rule with a quote was stated in this run, and it stands."""
     freed = action in reg.rule.get("R22", {}).get("params", {}).get("no_approval_needed", [])
-    out = [Finding(r["id"], r["tier"], reason) for r in reg.rule.values()
-           if action in r.get("params", {}).get("actions", []) and _concerns(r, amounts)
+    grouped = [r for r in reg.rule.values() if action in r.get("params", {}).get("actions", []) and r["params"].get("audience_actions_only") and _concerns(r, amounts)]
+    held = [Finding(f.rule, f.tier, f"{reason}, and {f.reason}") for r in grouped for f in (_falls_under(m, r) if m else [Finding(r["id"], r["tier"], r["text"])])]
+    out = [Finding(r["id"], r["tier"], reason) for r in reg.rule.values() if r not in grouped
+           and action in r.get("params", {}).get("actions", []) and _concerns(r, amounts)
            and not (freed and r["tier"] == "wait" and r["id"].startswith("R") and "quote" not in r)]
     if not out and not freed and any(action in o["approves"] for o in reg.owner.values()):
         out = [Finding(None, "wait", reason)]
-    return out
+    return out + held
 
 
 def decide(m: Message, brief_conflicts: frozenset[str] = frozenset()) -> Verdict:

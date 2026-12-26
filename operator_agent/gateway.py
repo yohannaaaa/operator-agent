@@ -49,6 +49,8 @@ INTENTS = {
     "list_companies": (False, set(), {"name", "lead_id?", "stage?", "attribute?"}),
     "list_contacts": (False, set(), {"person", "channel", "address"}),
     "list_send_channels": (False, set(), {"id", "channel"}),    # ours, to write from
+    "list_inboxes": (False, set(), {"id", "channel"}),          # ours, where somebody may have written to us
+    "read_inbox": (False, {"from_channel?", "since_ms?"}, {"messages"}),
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
     "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
     "request_approval": (True, {"title", "body", "approval_channel?", "amount_cents?"}, {"approval_id"}),
@@ -584,6 +586,15 @@ def _walk(value, key: str = ""):
         yield key, value
 
 
+def _lists(value):
+    """Every list in an answer that is not itself inside a list."""
+    if isinstance(value, list):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _lists(v)
+
+
 def _found(intent: str, entry: dict, answer: dict) -> dict:
     """Our fields from an answer. A field we need that is not where the binding says is looked for by what it is, when only
     one thing in the answer can be it. Such an answer was often not seen before its first use."""
@@ -596,6 +607,10 @@ def _found(intent: str, entry: dict, answer: dict) -> dict:
     if "approval_id" in needed and not out.get("approval_id"):
         ids = {v for k, v in all_ if re.search(r"(?:^|_)(?:id|ref|no|ticket)$", k, re.I) and isinstance(v, (str, int)) and not isinstance(v, bool)}
         out["approval_id"] = ids.pop() if len(ids) == 1 else None
+    if "messages" in needed and not isinstance(out.get("messages"), list):
+        lists = [v for v in _lists(answer) if all(isinstance(i, dict) for i in v)]
+        full = [v for v in lists if v]
+        out["messages"] = full[0] if len(full) == 1 else [] if lists and not full else None
     if "slots" in needed and not isinstance(out.get("slots"), list):
         lists = [v for v in answer.values() if isinstance(v, list)] if isinstance(answer, dict) else []
         out["slots"] = lists[0] if len(lists) == 1 else None

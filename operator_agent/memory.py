@@ -74,6 +74,7 @@ def forget_person(db: Database, run_id: str, person: str, source: str) -> bool:
         con.execute("UPDATE drafts SET output_json=?, verdict_json=NULL, fact_ids_json='[]' WHERE run_id=? AND prospect_id=?", (json.dumps({"forgotten": True}), *me))
         con.executemany("UPDATE approvals SET note=NULL WHERE draft_id=?", [(d,) for d in drafts])
         con.executemany("UPDATE inbox SET payload_json='{\"forgotten\": true}' WHERE source='deliver' AND run_id=? AND dedupe_key=?", [(run_id, e) for e in events])
+        con.execute("UPDATE inbox_seen SET words='' WHERE run_id=? AND person=?", me)
         # The key stays, so that a repeat is still the same action. What the action said goes. Unfinished ones are refused by the opt-out.
         con.execute("UPDATE outbox SET args_json=json_object('args', json_object(), 'request', json_object('forgotten', 1)), result_json=CASE WHEN result_json IS NULL THEN NULL ELSE '{}' END,"
                     " state=CASE WHEN state='sent' THEN 'sent' ELSE 'failed' END WHERE run_id=? AND subject IN (?, ?) AND action != 'record_opt_out'", (run_id, f"prospect:{person}", person))

@@ -152,22 +152,55 @@ def _audience(given: dict, quote: str) -> list[dict]:
 
 
 _COUNT = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
-_SIZE = re.compile(r"\b(?:companies|company|teams?|firms?|businesses|customers?|clients?|accounts?|organi[sz]ations?|shops?|prospects?|anyone|anybody|nobody)\b(?: \w+){0,3}? "
-                   r"(?P<way>under|below|smaller than|fewer than|less than|over|above|larger than|bigger than|more than) (?P<n>[\d,.]+|[a-z]+)\b", re.I)
-_WRITE_TO = re.compile(r"\b(?:sell|write|reach out|contact|approach|serve|work with|take on|deal with|pitch|e-?mail)\b", re.I)
+_COUNT |= {w: n for n, w in zip(range(30, 110, 10), "thirty forty fifty sixty seventy eighty ninety hundred".split())}
+_GROUP = r"(?:companies|company|teams?|firms?|businesses|business|customers?|clients?|accounts?|organi[sz]ations?|shops?|prospects?|leads?|startups?|anyone|anybody|nobody|nothing|size|headcount)"
+_HEADS = r"(?:people|persons?|employees|staff|heads|headcount|team members|members|colleagues|fte)"
+_N = r"(?P<n>\d[\d,]*(?![.,]?\d)|" + "|".join(sorted(_COUNT, key=len, reverse=True)) + r")\b"
+_BELOW = r"under|below|smaller than|fewer than|less than|sub"
+_ABOVE = r"over|above|larger than|bigger than|more than"
+_TO, _FROM = r"up to|at most|no more than|maximum(?: of)?", r"at least|from|no fewer than|no less than|minimum(?: of| is)?|smallest(?: \w+){1,2} is"
+# (the words of a size limit, on which side the group lies, whether the number itself is in it)
+_SIZES = [(re.compile(p, re.I), side, itself) for p, side, itself in (
+    (rf"\b{_N}(?:[ -]{_HEADS})?(?: {_GROUP})? (?:or|and) (?:fewer|less|smaller|under|below)\b", "below", True), (rf"\b{_N}(?:[ -]{_HEADS})?(?: {_GROUP})? (?:or|and) (?:more|larger|bigger|over|above|up)\b", "above", True),
+    (rf"\b(?:{_TO})[ -]{_N}[ -]{_HEADS}\b", "below", True), (rf"\b(?:{_FROM})[ -]{_N}[ -]{_HEADS}\b", "above", True),
+    (rf"\b(?:{_BELOW})[ -]{_N}[ -]{_HEADS}\b", "below", False), (rf"\b(?:{_ABOVE})[ -]{_N}[ -]{_HEADS}\b", "above", False),
+    (rf"\b{_GROUP}\b(?: \w+){{0,3}}? (?:{_BELOW}) {_N}", "below", False), (rf"\b{_GROUP}\b(?: \w+){{0,3}}? (?:{_ABOVE}) {_N}", "above", False))]
+_NOT_HEADS = re.compile(r"[ -]*(?:%|per ?cent|k\b|usd|eur|gbp|euros?|dollars?|pounds?|cents?|days?|weeks?|months?|years?|hours?|minutes?|times|messages|mails?|follow|orders?|pilots?|changes|calls?|engineers?|developers?|seats?)", re.I)
+_WRITE_TO = re.compile(r"\b(?:sell|write|reach out|contact|approach|serve|work with|take on|deal with|pitch|e-?mail)(?:e?s)?\b", re.I)
+_NEGATION = re.compile(r"\b(?:not|never|no|nobody|nothing|avoid|stop)\b|n['’]t\b", re.I)
 _ONLY_PART = re.compile(r"\b(?:free|discount|price|prices|pric\w+|quarterly|plan|without|unless|except|before|until|euros?|dollars?|revenue|days?|weeks?|months?|times|once|twice|messages|follow-?ups?|mails?)\b|[%$€£]", re.I)
 
 
-def size_limit(quote: str) -> list[dict]:
-    """'We do not sell to teams under ten people': whom we may not write to, by size. A sentence with a condition, or about money or an
-    offer, is not such a rule; then the text alone counts, and the owner hears that no check in the code stands behind it."""
-    found = _SIZE.search(quote)
-    if not found or not _WRITE_TO.search(quote) or _ONLY_PART.search(quote) or not re.search(r"\b(?:not|never|no|nobody|avoid|stop)\b|n['’]t\b", quote, re.I):
+def _size(quote: str) -> dict | None:
+    """The one group of company sizes that a sentence names: {"below": 10} is 9 and less, {"above": 9} is 10 and more. Two limits, or
+    a number that counts something else, are not read."""
+    found = {}
+    for pattern, side, itself in _SIZES:
+        for m in pattern.finditer(quote):
+            if _NOT_HEADS.match(quote[m.end():]) or re.search(r"[$€£]\s?$", quote[:m.start("n")]) or any(a < m.end("n") and m.start("n") < b for a, b in found):
+                continue
+            n = m["n"].lower().replace(",", "")
+            n = int(n) if n.isdigit() else _COUNT[n]
+            found[m.span("n")] = {side: n + itself if side == "below" else n - itself}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
+def size_limit(quote: str, asks: bool = False, actions: tuple = ()) -> list[dict]:
+    """'We do not sell to teams under ten people': whom we may not write to, by size. `asks`: a rule that wants the owner's yes for such a
+    company, 'companies under 10 people need written approval'. `actions`: what the rule is about, when it is not the whole contact.
+    A sentence whose condition we cannot check is not typed; then the text alone counts, and the owner hears that no check in the code
+    stands behind it."""
+    group = _size(quote)
+    if not group:
         return []
-    n = found["n"].lower().rstrip(".,").replace(",", "")
-    n = int(n) if n.isdigit() else _COUNT.get(n)
-    side = "below" if found["way"].lower() in ("under", "below", "smaller than", "fewer than", "less than") else "above"
-    return [{"field": "size", "values": [], side: n}] if n else []
+    only = re.search(r"\bonly\b|\b(?:minimum|smallest)\b", quote, re.I) and "above" in group or re.search(r"\bonly\b", quote, re.I) and not _NEGATION.search(quote)
+    if only:  # "only companies of at least 10": the rule is about the others
+        group = {"below": group["above"] + 1} if "above" in group else {"above": group["below"] - 1}
+    elif not asks and not _NEGATION.search(quote):
+        return []
+    if not asks and not actions and (not _WRITE_TO.search(quote) and not only or _ONLY_PART.search(quote)):
+        return []
+    return [{"field": "size", "values": [], **group}]
 
 
 def _floor(rule: dict) -> str | None:
@@ -503,6 +536,8 @@ class BriefLoader:
                 return self._scope(runreg, run_id, r, source, flat)
             target = None  # it asks for approval: a rule of its own, beside the others
         old = reg.rule.get(target or "")
+        if old and _size(r["quote"]) and any(a["field"] == "size" for a in old.get("params", {}).get("audience", [])):
+            old = None  # a limit on size is read anew below
         if colleague and old and not STRICTER.keys() & old.get("params", {}).keys() and r["tier"] in ("wait", "never"):
             old = None  # a further restriction: it stands beside our rule and replaces nothing
         held = (old or {}).get("params", {}).get("actions")
@@ -552,7 +587,11 @@ class BriefLoader:
             barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
             params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
                       **({"actions": actions} if actions else {}), **({"amount": limit} if limit else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
-                      **({"audience": groups} if (groups := [*_audience(given, r["quote"]), *(size_limit(r["quote"]) if r["tier"] in ("wait", "never") else [])]) else {})}
+                      **({"audience": groups} if (groups := [*_audience(given, r["quote"]), *size_limit(r["quote"], asks, tuple(actions))]) else {})}
+            if params.get("audience") and actions and (asks or not _WRITE_TO.search(r["quote"])):
+                params["audience_actions_only"] = True  # it holds these actions for these companies, and nothing else for them or for others
+            if not colleague and (same := self._same_limit(reg, params)):  # the owner names a new limit: it takes the place of the old one
+                return self._add(runreg, run_id, "rule", {**same, "text": r["text"], "quote": r["quote"], "source": source, "tier": r["tier"], "params": params}, source)
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)
         entry = {"id": f"{prefix}{n:02d}", "version": 1, "title": r["title"], "text": r["text"], "owner": owner_id,
@@ -562,6 +601,13 @@ class BriefLoader:
             escalate(self.db, run_id, f"rule:{entry['id']}", f"'{r['text']}' is followed through the agents'"
                      " instructions only; no check in the code stops a breach", kind="notice")
         return self._add(runreg, run_id, "rule", entry, source)
+
+    def _same_limit(self, reg, params: dict) -> dict | None:
+        """The rule of this run that already limits sizes on the same side, for the same actions."""
+        def about(p: dict) -> tuple | None:
+            sizes = [a for a in p.get("audience", []) if a["field"] == "size"]
+            return ("below" in sizes[0], sorted(p.get("actions", [])), len(p["audience"])) if sizes else None
+        return next((x for x in reg.rule.values() if x.get("quote") and about(params) and about(x.get("params", {})) == about(params)), None)
 
     def _owners_word(self, run_id: str, source: str) -> bool:
         first = self.db.query("SELECT owner_brief_id FROM sessions WHERE run_id=?", (run_id,))

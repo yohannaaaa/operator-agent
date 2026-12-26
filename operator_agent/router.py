@@ -17,7 +17,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brief, clock, crm, learning, memory, pipeline, policy
+from . import brief, clock, crm, inboxes, learning, memory, pipeline, policy
 from .binder import Binder
 from .lead import Lead
 from .context import ContextError, Task
@@ -38,6 +38,7 @@ MAX_ATTEMPTS = 3
 RETRY_S = 5.0
 NOTHING_ON_OFFER = "nothing is on offer, so nobody is written to first"
 AT_ONCE = 3           # people worked on side by side in one tick
+LOOK_AGAIN_S = 30.0   # between two looks into the inboxes, when it is not a tick that looks
 WORKERS = 16          # lanes at work at the same time
 
 
@@ -70,6 +71,8 @@ class Router:
         self._asking: set[str] = set()          # runs whose owner's people are being asked
         self._waiting_for_team: dict[str, bool] = {}
         self._asking_lock = threading.Lock()
+        self._mail_lock = threading.Lock()      # one message can come as an event and in an inbox at the same moment
+        self._looked: dict[str, float] = {}
         self._closing = False
 
     # ---- running -----------------------------------------------------------------------------
@@ -142,6 +145,9 @@ class Router:
                 continue
             self._busy.add(key)
             self._enter(f"{run_id}:{lane}", key, work)
+            if row["kind"] != "tick" and time.monotonic() - self._looked.get(run_id, 0) > LOOK_AGAIN_S:
+                self._looked[run_id] = time.monotonic()  # a tick looks itself, before it writes to anybody
+                self._pool.submit(self._part, run_id, [], "inboxes", lambda: self._inboxes(run_id, []))
 
     def _earlier_change(self, key: tuple[str, str]) -> bool:
         return bool(self.db.query("SELECT 1 FROM inbox WHERE source='deliver' AND run_id=? AND kind='owner.changed'"
@@ -384,6 +390,8 @@ class Router:
             return "approvals", lambda: self._decided(run_id, event_id)
         if kind == "mail.received":
             return self._take_in_mail(run_id, event_id, payload)
+        if kind == "inbox.message":
+            return self._store_mail(run_id, event_id, payload)
         if kind == "owner.changed":
             return "owner", lambda: self._owner_changed(run_id, event_id, payload)
         if kind == "delivery.updated":
@@ -427,6 +435,11 @@ class Router:
         mail = {name: dig(payload, path) for name, path in entry["fields"].items()}
         if not (mail.get("person") or mail.get("from")) or not isinstance(mail.get("body"), str) or not mail["body"].strip():
             mail = self._mail_by_content(run_id, payload) or mail
+        return self._store_mail(run_id, event_id, mail)
+
+    def _store_mail(self, run_id: str, event_id: str, mail: dict):
+        if mail == {"forgotten": True}:
+            return "forgotten", lambda: "forgotten as asked"
         sender, body = str(mail.get("person") or mail.get("from") or "").strip(), mail["body"]
         channel = str(mail.get("channel") or "").strip().lower() or self._channel_of(run_id, str(mail.get("person") or ""))
         if not sender or not isinstance(body, str) or not body.strip():
@@ -440,7 +453,71 @@ class Router:
             if stop:
                 self._stop_by_name(run_id, str(mail.get("name") or ""))
             return f"unknown:{sender}", lambda: self._answer_unknown(run_id, event_id, mail, channel, stop)
-        return f"prospect:{who}", self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)
+        view = ProspectView(self.db, run_id, who)
+        with self._mail_lock:
+            if not event_id.startswith("inbox:"):
+                with self.db.tx() as con:
+                    first = inboxes.taken_before(con, run_id, who, body, event_id, pipeline.virtual_now_in(con, run_id))
+                if first:
+                    return f"prospect:{who}", lambda: "the same message was in the channel's inbox before" if view.settled(first) else self._answer(view, first)
+            return f"prospect:{who}", self._store(view, event_id, mail, channel)
+
+    # ---- the inboxes of our channels -----------------------------------------------------------
+    def _inboxes(self, run_id: str, problems: list[str]) -> str:
+        """Look into every channel of ours for messages that no event brought. Each new one is stored at once, with an opt-out in it,
+        and then answered like any other mail."""
+        missing = self.gateway.unavailable(run_id)
+        if "read_inbox" in missing:
+            return ""
+        self._looked[run_id] = time.monotonic()
+        channels = [(c["id"], c["channel"].lower()) for c in self.gateway.read(run_id, "list_inboxes")] if "list_inboxes" not in missing else []
+        channels = channels or [(r["id"], r["channel"]) for r in self.db.query("SELECT id, channel FROM our_channels WHERE run_id=? AND use='send'", (run_id,))]
+        found = self._each(run_id, problems, channels, lambda channel_id, channel: [self._look_in(run_id, channel_id, channel)])
+        new = sum(n for [n] in found)
+        return f"{new} new in the inboxes" if new else ""
+
+    def _look_in(self, run_id: str, channel_id: str, channel: str) -> int:
+        looking = now_iso()
+        items = self.gateway.read(run_id, "read_inbox", from_channel=channel_id, since_ms=inboxes.since(self.db, run_id, channel_id))["messages"]
+        if items is None:
+            escalate(self.db, run_id, "tool:read_inbox", f"the inbox of {channel} answers in a form we cannot read, so replies that lie only there are not seen")
+            return 0
+        people, new = inboxes.people_of(self.db, run_id), 0
+        before = self.db.query("SELECT at FROM inbox_looks WHERE run_id=? AND channel_id=?", (run_id, channel_id))
+        for item in items:
+            if isinstance(item, dict) and (m := inboxes.parse(item, people)):
+                new += self._from_inbox(run_id, channel_id, channel, item, m, before[0][0] if before else None)
+        with self.db.tx() as con:
+            con.execute("INSERT OR REPLACE INTO inbox_looks VALUES (?,?,?)", (run_id, channel_id, looking))
+        return new
+
+    def _from_inbox(self, run_id: str, channel_id: str, channel: str, item: dict, m: dict, looked_at: str | None) -> bool:
+        """One message of an inbox. True when it is new to us."""
+        event_id, who = inboxes.key(channel_id, item, m), m.get("person") or m["from"]
+        key = (run_id, event_id)
+        if self.db.query("SELECT 1 FROM inbox_seen WHERE run_id=? AND item=?", key):
+            return False
+        with self._mail_lock, self.db.tx() as con:
+            now = pipeline.virtual_now_in(con, run_id)
+            same = inboxes.twin(con, run_id, m.get("person", ""), m["body"], now, looked_at, m["ids"])
+            if not con.execute("INSERT OR IGNORE INTO inbox_seen VALUES (?,?,?,?,?,?,?,?,?,NULL)", (run_id, event_id, channel_id, who, inboxes.words(m["body"]),
+                               json.dumps(m["ids"]), m["at_ms"], now, same or event_id)).rowcount or same:
+                return False
+            if m.get("person"):  # they opened this channel themselves, so it is one of theirs
+                con.execute("INSERT OR IGNORE INTO contacts VALUES (?,?,?,?)", (run_id, m["person"], channel, m["address"] or m["person"]))
+            mail = {k: m[k] for k in ("person", "from", "subject", "body") if m.get(k)} | {"channel": channel}
+            self._busy.add(key)  # taken in here, so that nothing goes to them before their words are stored
+            con.execute("INSERT OR IGNORE INTO inbox (source, run_id, dedupe_key, kind, virtual_now, payload_json, state, received_at) VALUES"
+                        " ('deliver',?,?,'inbox.message',?,?,'queued',?)", (run_id, event_id, now, json.dumps(mail), now_iso()))
+        log("from_inbox", run_id=run_id, event_id=event_id, channel=channel)
+        try:
+            lane, work = self._take_in(run_id, event_id, "inbox.message", mail)
+        except Exception as e:
+            self._busy.discard(key)
+            self._failed(key, e)
+            return True
+        self._enter(f"{run_id}:{lane}", key, work)
+        return True
 
     def _mail_by_content(self, run_id: str, payload: dict) -> dict | None:
         """A mail whose fields have other names than we know: the sender is whoever in the market it names, and only one;
@@ -490,6 +567,9 @@ class Router:
         """Somebody we do not know: they may have joined the market since we looked."""
         self._read_people(run_id)
         who = self._sender(run_id, mail, channel)
+        if who is None and event_id.startswith("inbox:"):  # anybody can write under a post; what they wrote is for the owner to see
+            escalate(self.db, run_id, event_id, f"somebody who is not in our market wrote on {channel}: {mail['body'][:200]}", kind="notice")
+            return "from nobody in the market: passed on to the owner"
         if who is None:
             raise CannotHandle(f"the sender ({channel}) is nobody in the market")
         return self._store(ProspectView(self.db, run_id, who), event_id, mail, channel)()
@@ -574,6 +654,7 @@ class Router:
             ("people", lambda: self._read_people(run_id)),
             ("the owner's people", lambda: self._ask_team(run_id)),
             ("approvals", lambda: self._approvals(run_id, problems)),
+            ("inboxes", lambda: self._inboxes(run_id, problems)),
             ("unanswered", lambda: self._reopen(run_id, problems)),
             ("orders", lambda: self.flow.deals.track(run_id)),
             ("forecasts", lambda: self.lead.score(run_id) and ""),

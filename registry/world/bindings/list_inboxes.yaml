@@ -1,0 +1,16 @@
+id: list_inboxes
+version: 1
+tool: world_channel_list
+args: {}
+items: channels
+where:
+  owner: '^component:'
+patterns:
+  kind: ^[a-z]+/(?P<channel>[a-z]+)
+result:
+  id: id
+  channel: channel
+lineage:
+  changed_by: yohanna
+  changed_at: '2026-12-26'
+  reason: every channel of ours may hold a reply, also one that we only post on
