@@ -134,3 +134,37 @@ def test_the_finish_reason_is_read_from_the_providers_answer(monkeypatch):
     sent, reply = [], {"choices": [{"finish_reason": "length", "message": {"content": "{"}}], "usage": {"prompt_tokens": 3}}
     monkeypatch.setattr(models.urllib.request, "urlopen", lambda req, timeout: sent.append(json.loads(req.data)) or io.BytesIO(json.dumps(reply).encode()))
     assert Models()._call("gemini", "m", "s", "u", 77) == ("{", "length", 3, 0) and sent[0]["max_tokens"] == 77
+
+
+def test_a_route_that_is_out_for_the_day_is_left_alone_and_the_third_takes_over(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-key")
+    monkeypatch.setenv("MAX_PAID_USD", "0")
+    tried = []
+
+    def fake(self, provider, model, system, user, room):
+        tried.append(model)
+        if model != "three":
+            raise busy("GenerateRequestsPerDay", "0.3s")
+        return '{"a": 1}', "stop", 1, 1
+
+    monkeypatch.setattr(Models, "_call", fake)
+    m = Models()
+    assert [m.complete(ROUTES, "s", "u", SCHEMA)[1].model for _ in range(2)] == ["gemini:three"] * 2
+    assert tried == ["one", "two", "three", "three"]
+    time.sleep(0.35)  # the provider's own time is over
+    m.complete(ROUTES, "s", "u", SCHEMA)
+    assert tried[4:] == ["one", "two", "three"]
+
+
+def test_the_words_of_another_provider_for_a_used_up_day():
+    body = b'{"error":{"message":"Rate limit exceeded: free-models-per-day","code":429}}'
+    assert models._busy(urllib.error.HTTPError("https://x.invalid", 429, "", {}, io.BytesIO(body)))[0] == "PerDay"
+
+
+@pytest.mark.rule("R14")
+def test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere(monkeypatch):
+    monkeypatch.setattr(models.config, "get", lambda name, default=None: {"GEMINI_API_KEY": "x", "MAX_PAID_USD": "0"}.get(name, default))
+    assert Models()._usable(["gemini:one", "openrouter:x/y:free"]) == [("gemini", "one")]
+    monkeypatch.setattr(models.config, "get", lambda name, default=None: {"MAX_PAID_USD": "0"}.get(name, "x"))
+    with pytest.raises(ModelError, match="not a free route"):
+        Models()._usable(["gemini:one", "openrouter:x/y"])

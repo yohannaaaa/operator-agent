@@ -21,7 +21,10 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 
 ## Known gaps
 
-- Two practice runs so far. No message has reached a prospect in either.
+- Three practice runs so far, all before part 1. Nothing built in part 1 (run-3 fixes, live binding, lead agent, learning) has been in a live run yet.
+- **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
+  on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
+  models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
 - One message has reached a prospect in a live run (practice run 3); the answer said `sent` and did not repeat the text. Our payload names (`subject`, `body`) are those of the world's own
   mail events; that a sent message uses the same ones is inferred, not confirmed.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
@@ -33,8 +36,16 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Public posts are not built.
 - A customer hears that an order is placed, not how it goes on.
 - The live calendar and order tools have each been used once (practice run 3); the quote tool never.
-- Known faults from practice run 3, not fixed yet: a truthful decline can be blocked by an action nobody asked for; a CRM stage the world set itself is
-  written again and refused; an order carries a start date that the owner wants checked first.
+- The faults of practice run 3 are fixed against tests and the recorded world, not yet in a live run.
+- Finding the tools of a market we do not know was tried on a renamed copy of the one market we recorded. A real other market may differ in more than names.
+  Checks by code lower the risk of a wrong tool; a tool whose words, arguments and answers all look right and that does something else would pass until its first answer.
+- What a new tool answers to a write is known only after its first use. An answer in words we do not know passes as good.
+- When it is not clear who else belongs to the owner's side, only the owner is asked questions.
+- The lead agent orders the work and can hold a task for one round. That its order is better than the order of the pipeline is not shown.
+- Until there are figures of our own, a forecast starts from assumed rates (`lead.START`); these are guesses, not measurements.
+- A goal is counted only in replies, calls or orders. "Qualified" calls are counted as calls booked: nobody checks whether the call was a qualified one.
+- An example from the owner lives as long as its run. That it makes the next text better is not measured.
+- A start date is settled by asking the people a rule names. In the practice world they do not exist and the owner's answer says nothing about it, so the date stays open.
 - Whether a person asked for a call or a pilot is a model's reading. An order nobody asked for waits for the owner; a call is not booked.
 - That a decline is recognised as one, for the hand-over, depends on its wording.
 - CRM stages follow our records, but `qualified` and `declined` rest on a model's reading of the message.

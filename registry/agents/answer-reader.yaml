@@ -1,5 +1,5 @@
 id: answer-reader
-version: 1
+version: 2
 role: Reads what a colleague of the owner answered to one question about a commitment
 output: verdict
 instructions: |-
@@ -12,6 +12,7 @@ model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
+  - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 2000
   max_turns: 2
   daily_cost_cap_usd: 0
@@ -35,4 +36,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a start date is checked with the people the owner names
+  reason: a third free route for when the day's free calls of the first two are used up

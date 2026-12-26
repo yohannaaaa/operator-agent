@@ -25,7 +25,7 @@ BINDINGS = [
     {"id": "request_approval", "tool": "ask_boss", "args": {"headline": "$title", "detail": "$body"},
      "key_arg": "dedupe", "result": {"approval_id": "ticket"}},
     {"id": "get_approval", "tool": "boss_answer", "args": {"ticket": "$approval_id"},
-     "result": {"decision": "answer", "note": "remark"},
+     "result": {"decision": "answer", "note": "remark", "text": "instead"},
      "values": {"decision": {"yes": "approved", "no": "rejected"}}},
     {"id": "tell_owner", "tool": "note_boss", "args": {"headline": "$title", "detail": "$body"}, "key_arg": "dedupe"},
     {"id": "list_documents", "tool": "shelf", "args": {}, "items": "papers", "result": {"id": "no"}},

@@ -1,5 +1,5 @@
 id: conversation
-version: 7
+version: 9
 role: Answers replies truthfully and moves the right ones to a call or a pilot
 output: message
 instructions: |-
@@ -17,10 +17,12 @@ instructions: |-
   - Take a no as a no. When they decline or nothing needs an answer, choose no_reply. 
   - Approval is not your task. When a price, an order or a discount needs the owner's yes, our system holds your message and asks the owner by itself. So propose what the person asked for as usual, and never hand over or decline because something needs approval.
   - When the owner has to take over, or a rule says to hand it over, still answer: choose send_and_hand_to_owner, with a body that truthfully says what we do not do or cannot say yet, and that the owner will take it from here. reason is for the owner: name the person's need and what stands in the way. Choose hand_to_owner, which sends nothing, only when no truthful sentence can be sent.
+  - owner_examples shows what the owner changed or refused before. Write the way they want it. Take no fact, name or offer from there.
 model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
+  - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 12000
   max_turns: 2
   daily_cost_cap_usd: 0
@@ -62,6 +64,10 @@ context_recipe:
     source: work.messages
     max_tokens: 4500
     keep: newest
+  - section: owner_examples
+    source: work.examples
+    max_tokens: 700
+    keep: newest
   keep_out:
   - other prospects
   - the pipeline
@@ -79,5 +85,5 @@ evals:
 - claim_without_evidence
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: a greeting, plain words and no ids; room for a long message
+  changed_at: '2026-12-26'
+  reason: a third free route for when the day's free calls of the first two are used up

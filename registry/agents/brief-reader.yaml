@@ -1,5 +1,5 @@
 id: brief-reader
-version: 9
+version: 10
 role: Turns the brief or an owner change into registry changes
 output: business_changes
 instructions: |-
@@ -23,6 +23,7 @@ model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
+  - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 12000
   max_turns: 2
   daily_cost_cap_usd: 0
@@ -52,5 +53,5 @@ evals:
 - brief_cases
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: first version
+  changed_at: '2026-12-26'
+  reason: a third free route for when the day's free calls of the first two are used up

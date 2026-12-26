@@ -12,7 +12,7 @@ Never write again to anyone who asked to be left alone, on any channel. The opt-
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (RULES).
 - Enforced by: `operator_agent/gateway.py: deal_refusal`; `operator_agent/gateway.py: send_refusal`; `operator_agent/graph.py: MessageFlow.decide`; `operator_agent/policy.py: opted_out`; `operator_agent/reader.py: asks_to_stop`.
-- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`; `tests/test_sales.py: test_the_gateway_makes_no_deal_for_someone_who_opted_out`.
+- Tested by: `tests/test_flow.py: test_an_opt_out_on_one_channel_ends_every_channel`; `tests/test_lead.py: test_the_lead_cannot_have_somebody_written_to_who_asked_us_to_stop`; `tests/test_policy.py: test_nobody_who_opted_out_is_written_to`; `tests/test_policy.py: test_opt_out_wordings`; `tests/test_practice_world.py: test_an_opt_out_is_kept_and_recorded_once`; `tests/test_sales.py: test_the_gateway_makes_no_deal_for_someone_who_opted_out`.
 
 ## 2. Two follow-ups at most (R02)
 
@@ -149,7 +149,7 @@ Write only to people in the simulated market. No real person, real address or re
 - Settings: `max_paid_usd` = 0.
 - Source: docs/BRIEF.md.
 - Enforced by: `operator_agent/gateway.py: send_refusal`; `operator_agent/models.py: check_free`.
-- Tested by: `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
+- Tested by: `tests/test_models.py: test_a_missing_key_drops_a_fallback_but_a_paid_route_is_refused_anywhere`; `tests/test_policy.py: test_only_people_in_the_market_can_be_written_to`; `tests/test_policy.py: test_only_free_models`.
 
 ## 15. Do not sell what the harness has not shown (R15)
 
@@ -170,7 +170,7 @@ The step that reads a raw reply returns typed fields and can do nothing else.
 - What it catches: never allowed.
 - Source: docs/interim/world.yaml (reply-reader).
 - Enforced by: `operator_agent/executor.py: tools_for`.
-- Tested by: `tests/test_flow.py: test_the_agents_see_one_prospect_and_the_reader_has_no_tools`.
+- Tested by: `tests/test_flow.py: test_the_agents_see_one_prospect_and_the_reader_has_no_tools`; `tests/test_learning.py: test_an_example_names_nobody_and_no_amount`.
 
 ## 17. No automatic follow-up after a reply (R17)
 

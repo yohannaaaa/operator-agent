@@ -1,5 +1,5 @@
 id: lead
-version: 1
+version: 2
 role: Plans the work toward the owner's goal and says what it expects of it
 output: plan
 instructions: |-
@@ -12,6 +12,7 @@ model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
+  - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 3000
   max_turns: 1
   daily_cost_cap_usd: 0
@@ -52,4 +53,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: one agent plans the round, and the specialists act
+  reason: a third free route for when the day's free calls of the first two are used up

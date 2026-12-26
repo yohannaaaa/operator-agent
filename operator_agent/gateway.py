@@ -52,7 +52,7 @@ INTENTS = {
     "list_approval_channels": (False, set(), {"id", "channel", "person?"}),  # where the owner decides
     "send_message": (True, {"channel", "to?", "person?", "from_channel?", "subject?", "body", "evidence?"}, set()),
     "request_approval": (True, {"title", "body", "approval_channel?", "amount_cents?"}, {"approval_id"}),
-    "get_approval": (False, {"approval_id"}, {"decision", "note?"}),
+    "get_approval": (False, {"approval_id"}, {"decision", "note?", "text?"}),
     "tell_owner": (True, {"title", "body", "approval_channel?"}, set()),
     "set_stage": (True, {"lead_id", "stage", "reason"}, set()),
     "record_opt_out": (True, {"person", "reason"}, set()),

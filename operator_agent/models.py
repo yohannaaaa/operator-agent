@@ -80,6 +80,8 @@ def _busy(e: urllib.error.HTTPError) -> tuple[str, float]:
         text = ""
     quotas = sorted(set(re.findall(r'"quotaId"\s*:\s*"([\w-]+)"', text)))
     waits = re.findall(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', text)
+    if not quotas and re.search(r"per[-_ ]day", text, re.I):  # another provider's words
+        quotas = ["PerDay"]
     return " ".join(quotas)[:200], max(map(float, waits), default=0.0)
 
 
@@ -112,12 +114,29 @@ def check_answer(text: str, finish: str | None, schema: dict) -> dict:
 
 
 class Models:
+    def __init__(self):
+        self._out: dict[tuple[str, str], float] = {}  # a route whose free calls of the day are used up -> when to ask it again
+
+    def _usable(self, routes: list[str]) -> list[tuple[str, str]]:
+        """The routes to use now, in order. One that is out for the day is left alone until its provider's own time, and one
+        without a key is not there; the next takes its place. A route that is not free is refused, wherever it stands."""
+        now, known = time.monotonic(), []
+        for n, r in enumerate(routes):
+            if n and r.partition(":")[0] in PROVIDERS and not config.get(PROVIDERS[r.partition(":")[0]][1]):
+                continue
+            known.append(check_free(r))
+        return [r for r in known if self._out.get(r, 0) <= now]
+
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
-        """At most two routes, two calls each, CALL_LIMIT_S a call. A second call always changes something:
+        """At most two routes, two calls each, not counting a route that is out for the day; CALL_LIMIT_S a call. A second call always changes something:
         more room after a cut-off answer, the fault named after a malformed one. No answer at all goes
         straight to the other route. Then ModelError: the router parks the task and tries it again."""
         errors, t0, used, room, fault = [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
-        for provider, model in [check_free(r) for r in routes][:2]:
+        tries = 0
+        for provider, model in self._usable(routes):
+            if tries == 2:
+                break
+            tries += 1
             for _ in range(2):
                 try:
                     text, finish, *tokens = self._within_limit(provider, model, system, user + fault, room)
@@ -134,13 +153,14 @@ class Models:
                     continue
                 except urllib.error.HTTPError as e:
                     errors.append(f"{provider}:{model} HTTP {e.code} {e.reason if e.code == 429 else ''}".strip())
+                    tries -= (provider, model) in self._out  # it took no time, so it does not count
                 except (TimeoutError, FutureTimeout):
                     errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
                 except (OSError, ValueError, KeyError, IndexError) as e:
                     errors.append(f"{provider}:{model} {type(e).__name__}")
                 log("model_failed", error=errors[-1])
                 break
-        raise ModelError("; ".join(errors))
+        raise ModelError("; ".join(errors) or "the free calls of the day are used up on every route (PerDay)")
 
     def _within_limit(self, *call) -> tuple[str, str | None, int, int]:
         """The limit is on the whole call. A socket time-out alone restarts with every byte received. A
@@ -154,6 +174,8 @@ class Models:
                     raise
                 quota, asked = _busy(e)
                 wait = max(pause, asked) * random.uniform(1, 1.2)
+                if "PerDay" in quota:
+                    self._out[call[:2]] = time.monotonic() + (asked or 1800.0)
                 if "PerDay" in quota or time.monotonic() + wait >= deadline:
                     raise urllib.error.HTTPError(e.url, e.code, quota, e.headers, None) from None
                 time.sleep(wait)

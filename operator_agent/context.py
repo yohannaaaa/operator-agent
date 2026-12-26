@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import evidence
+from . import evidence, learning
 from .pipeline import ProspectView
 from .registry import Registry
 from .render import money, spoken
@@ -168,6 +168,11 @@ def _voice(t: Task):
         yield f"You write for {o['name']}. " + " ".join(o["voice"])
 
 
+def _examples(t: Task):
+    about = ["reply"] if t.kind == "reply" else [x["id"] for x in t.reg.template.values() if x["kind"] == t.kind]
+    yield from learning.shown(t.view.db, t.view.run_id, about)
+
+
 SOURCES = {
     "memory.prospect": _prospect, "memory.facts": _facts, "work.commitments": _commitments,
     "work.messages": _messages, "work.reply_fields": _reply_fields, "registry.offer": _offer, "work.deals": _deals,
@@ -177,6 +182,7 @@ SOURCES = {
     "registry.discovery": _discovery,
     **{name: (lambda t, name=name: iter(t.lines.get(name, []))) for name in (
         "world.settings", "world.tools", "world.samples", "work.team_talk", "work.pipeline_counts", "work.candidates", "work.forecasts", "work.goal_state")},
+    "work.examples": _examples,
     "task.text": lambda t: iter([quote_untrusted(t.text)]),
     "task.feedback": lambda t: iter([t.feedback] if t.feedback else []),
 }

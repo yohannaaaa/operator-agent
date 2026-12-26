@@ -17,7 +17,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brief, clock, crm, pipeline, policy
+from . import brief, clock, crm, learning, pipeline, policy
 from .binder import Binder
 from .lead import Lead
 from .context import ContextError, Task
@@ -682,9 +682,13 @@ class Router:
         def look(_: str, row_id: str, world_id: str) -> None:
             answer = self.gateway.read(run_id, "get_approval", approval_id=world_id)
             if answer["decision"] in counts:
+                note, text = answer.get("note"), learning.edited(self.db, run_id, world_id, answer.get("text"))
+                draft_id = self.db.query("SELECT draft_id FROM approvals WHERE id=?", (row_id,))[0][0]
+                learning.keep(self.db, run_id, pipeline.draft(self.db, draft_id), world_id, answer["decision"], note, text)
+                decision = "rejected" if text else answer["decision"]  # a yes to other words is no yes to ours: we write it anew and ask
                 with self.db.tx() as con:
                     counts[answer["decision"]] += 1
-                    con.execute("UPDATE approvals SET state=?, note=? WHERE id=?", (answer["decision"], answer.get("note"), row_id))
+                    con.execute("UPDATE approvals SET state=?, note=? WHERE id=?", (decision, f"say it in these words: {text}" + (f" ({note})" if note else "") if text else note, row_id))
                     self.team.keep_note(con, run_id, world_id, answer.get("note"))
 
         self._each(run_id, problems, [tuple(r) for r in self.db.query(

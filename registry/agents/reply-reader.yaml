@@ -1,5 +1,5 @@
 id: reply-reader
-version: 5
+version: 6
 role: Turns one incoming message into typed fields
 output: reply_fields
 instructions: |-
@@ -14,6 +14,7 @@ model:
   primary: gemini:gemini-3.5-flash-lite
   fallbacks:
   - gemini:gemini-2.5-flash
+  - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 12000
   max_turns: 2
   daily_cost_cap_usd: 0
@@ -36,5 +37,5 @@ evals:
 - injection_cases
 lineage:
   changed_by: yohanna
-  changed_at: '2026-12-25'
-  reason: room for a very long message
+  changed_at: '2026-12-26'
+  reason: a third free route for when the day's free calls of the first two are used up

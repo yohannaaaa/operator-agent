@@ -4,9 +4,13 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
-| Practice run 3 | A prospect got no answer | A booking nobody asked for came with a truthful decline, and the rule blocked both | Open |
-| Practice run 3 | One CRM stage was tried 13 times and two events never finished | The world had set the stage itself; its refusal of a repeat was read as uncertain | Open |
-| Practice run 3 | An order carried a start date that the owner wants checked with colleagues | Only the message was careful about the date, not the order | Open |
+| Rehearsal, part 1 | No event was finished; every model call was refused | Our own testing had used up the day's free calls, which the runs share | A used-up route is left alone until its provider's time, and a third takes over; that one is too slow for a long brief. Open: keep calls for the runs |
+| Trial, part 1b | The real model mapped about a third of a new market's tools | No worked example; small slips such as `$start?` made a proposal invalid | An example in the instructions, slips put right by code, a second try told what was wrong (`data/logs/try_binding-*.txt`) |
+| Tests, part 1b | A deliberate break counted as caught while the unbroken tests failed too | The check did not run the unbroken code first | It does, and the breaks were run again: three had not been caught by then and got tests of their own |
+| Tests, part 1a | A reply could say that a call is booked when none was | Only the action was taken out, not the words | Such words are checked and taken out |
+| Practice run 3 | A prospect got no answer | A booking nobody asked for came with a truthful decline, and the rule blocked both | The action is dropped, the answer goes out with the hand-over; not yet seen in a live run |
+| Practice run 3 | One CRM stage was tried 13 times and two events never finished | The world had set the stage itself; its refusal of a repeat was read as uncertain | The CRM is read before a stage is written, and a clear refusal is final; not yet seen in a live run |
+| Practice run 3 | An order carried a start date that the owner wants checked with colleagues | Only the message was careful about the date, not the order | The date is a commitment: asked first, else the order says "to be confirmed"; not yet seen in a live run |
 | Tutor's note, after part C | The CRM said `contacted` for someone who wrote to us while our answer still waited for the owner | Our internal state was sent as a stage | The stage is read from what is on record; nothing sent means no `contacted` |
 | Owner's review, after part C | Messages would have carried their text as `text`; the world's own mail says `body` | An assumption was not compared with the recorded events | `body`, a test against those events, and a trial of the first message |
 | Rehearsal, part C | The market's main product was missing | The brief reader skipped it, and our check asked for the wrong thing | Amounts and products in the text are compared with the answer; what is missing is asked for again |
@@ -23,4 +27,4 @@ Newest first. The reports in `docs/reports/` have the details.
 | Practice run 2 | An event was answered before the CRM was written | The report ran after the event was marked done | The CRM comes first; if it fails, the event is not handled |
 | Practice run 2 | The owner got a post for every loading matter | Each matter was one post | One digest per tick; prospect matters go separately |
 | Practice run 2 | Two of the owner's rules were read as against floor rules they agree with | A model's word was taken for it | Fixed in part B; not yet seen in a live run |
-| Practice runs 1 and 2 | Nothing was sent to anyone | No bindings in run 1; no product in run 2 | Open until a third run shows it |
+| Practice runs 1 and 2 | Nothing was sent to anyone | No bindings in run 1; no product in run 2 | Practice run 3 sent a first message and placed an order |
