@@ -2,7 +2,7 @@
 
 Every item and rubric row of `docs/BRIEF.md` for the final run and the repository. Both are due **Sat 26 Dec 2026, 20:00 UTC**.
 Status: **done** (works, has a test or a file) · **part** (some of it is there) · **missing** · **run** (comes from a graded run).
-Updated after every part. Last update: the hardening round, 26 Dec. "Tested" means tests and the recorded world, not a live run.
+Updated after every part. Last update: the compliance audit, 26 Dec (`compliance-audit.md`, with evidence for each item). "Tested" means tests and the recorded world, not a live run.
 
 ## Gates (they can sink a row or everything)
 

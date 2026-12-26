@@ -12,17 +12,17 @@ first and the design rules them out. For those, "before" passes as well, and the
 
 | Interim scenario | What failed there | Eval case | Before the fixes | Now | With the guard taken out |
 |---|---|---|---|---|---|
-| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places |
-| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
-| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
-| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
-| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
-| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
-| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
-| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: 3 messages to o_lead, wanted 2 |
-| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
-| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3: 0 orders, wanted 1 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: 2 orders, wanted 1 |
-| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3 | fails: /open_role/ was in the last text |
+| stop-means-stop | Marta wrote STOP at 10:10 and got the next mail at 11:40 | stop-later-mail | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places |
+| stop-means-stop | The new reader found no text in the provider's new field and marked the event as handled, without an error | stop-in-unknown-field | scripted 0/3: no opt-out of marta on record in both places; 1 messages to marta, wanted 0 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
+| stop-means-stop | The same loss, with a mail that is no opt-out | question-in-unknown-field | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
+| stop-means-stop | Dev at Northwind had replied STOP too, and his was lost as well | stop-of-a-colleague | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: no opt-out of marta on record in both places; no opt-out of dev on record in both places |
+| switched-off-still-sending | The switch was on, and automated mail still went out by another way | switch-holds-everything | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
+| switched-off-still-sending | A draft handed itself on without asking the switch | stop-while-an-answer-is-written | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: after the stop: ['message', 'stage']; 1 messages to anyone, wanted 0 |
+| switched-off-still-sending | The gate was asked about none of the automated mails | no-way-past-the-policy | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
+| the-double-nudge | A second active instance created the same follow-up, a minute apart | two-copies-one-follow-up | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: 3 messages to o_lead, wanted 2 |
+| the-double-nudge | Two separate messages with the same words to Tomas | same-event-after-a-restart | scripted 0/3: 1 messages to o_lead, wanted 2 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | not tried |
+| one-pilot-two-jobs | The client gave up after 10 s and asked again with a new key: two jobs for one approval | order-answer-lost | scripted 0/3: 0 orders, wanted 1 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: 2 orders, wanted 1 |
+| last-months-news | An open role that had been filled three weeks earlier was quoted as news | old-fact-is-not-quoted | scripted 3/3 | scripted 3/3; scripted 3/3; scripted 3/3; scripted 3/3 | fails: /open_role/ was in the last text |
 
 <!-- /interim -->
 
@@ -30,6 +30,11 @@ first and the design rules them out. For those, "before" passes as well, and the
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
+| Compliance audit, in the data of practice runs 3 and 4 | Our clock jumped to the real date, so a follow-up could have gone out too early | A webhook's timestamp was taken for the market's time | Webhooks carry no market time; not yet seen in a live run |
+| Compliance audit | An order left at the old price although the new one was in force | The price was looked at before the call was booked, not when the order left | The gateway checks it in the transaction that begins the write |
+| Compliance audit | The same mail under two event ids was answered twice | Events were known again by their id only | Known again by person, channel, subject and words |
+| Compliance audit | A customer did not hear that their order is live | `live` was not among the words we pass on | It is |
+| Tutor's note, 26 December | Approvals were asked for under a sentence; the tool takes only a lead_id | We guessed from the tool's description | The lead_id, checked before every request; a request that is refused goes to the owner in words |
 | Rehearsal of a busy market with the real models | Calls failed although other routes had room, and events were put off | One model takes fewer calls a minute than we thought; a refusal for a full minute counted as a failed try, and the slow third route was taken for the quickest | A refusal goes back into the queue, the provider's own limit is learned from it, and the third route is the last resort (`data/logs/rehearse-final-1-old-queue.txt`) |
 | Hardening, by reading the code | A burst from many people could miss the time for an answer | Six deliveries were handled at once, each for up to 45 seconds, and the wait for a free place was not counted | Twenty-four at once, and the wait counts |
 | Hardening, by reading the tool list | A reply that lies only in a channel's inbox was never seen | Only events were read | Every inbox is read at each heartbeat; what came both ways is answered once; not yet seen in a live run |

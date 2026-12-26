@@ -25,6 +25,14 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 
 ## Known gaps
 
+- **Correction (26 December):** we said that days are counted in the market's time only. In practice runs 3 and 4 a webhook moved our clock to the real date, and one mail was dated a day late.
+  Nothing wrong was sent because of it. Fixed (`docs/reports/compliance-audit.md`); not yet seen in a live run.
+- **Correction (26 December):** a price that leaves was not always the price in force: an order that followed a call could keep the price from before a change that came in between. No live order was affected. Fixed in the gateway.
+- What the world may already have when the owner's change comes is finished as it was. That is one write that had begun, not a new one.
+- A mail that comes under two ids is known again by person, channel, subject and words, within a day; a text of fewer than four words within an hour. Somebody who really writes the same again in that time gets no second answer.
+- Approvals are now asked for under the prospect's `lead_id`, as a tutor told us. No live approval has been asked for in this way yet.
+- After the kill switch there is no way to resume a run: the contract has none, and we built none. News about a call (`call.updated`) goes to the owner and does not change our own record of the call.
+- `README.md` is not up to date, the note to the owner is not written, and the effect of splitting the work among agents is not measured. The dated list is in `docs/reports/compliance-audit.md`.
 - Four practice runs so far; only the fourth was after part 1 (report `docs/reports/2026-12-26-practice-run-4.md`). It had no first messages, follow-ups or discounts, so the lead agent, the forecast
   and the use of a changed price have not been seen in a live run.
 - In practice run 4 the end state of one person was judged wrong. The debrief gives no reason. We fixed one likely cause (a quote filed after the order); the other, an order that says its start date is still
