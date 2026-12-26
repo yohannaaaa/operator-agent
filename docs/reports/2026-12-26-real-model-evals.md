@@ -20,6 +20,14 @@ With fixed answers version `b83f05c` passes every case; with the real model it d
 - Whom a rule names is not always asked when the real model reads that rule (`a-rule-to-consult-holds-no-price`).
 - Some cases ask for exact words that only our fixed answers use. They were left as they are: a case that is made easier after it failed proves nothing.
 
+## After the changes
+
+The cases that the changes are about were played again with the real model on `72b5ce8`; the table is in `evals/RESULTS.md`, "With the real model". Three things to know when reading it:
+
+- These are cases that had failed at least once, so some of the gain could be chance. The cases that had always passed were not played again with the real model.
+- The cap on paid calls ended the round early, so most of these cases have two tries and not three, and pass^3 cannot be said of them.
+- Still wrong: an order for the audit at a price the letter names twice is held back until nobody writes any more (`customer-hears-how-it-goes`), and in one try the model made up a reason why it cannot take an order. Both leave the person without an order, and none placed a wrong one.
+
 ## The sales week
 
 The first try of the paid week was broken off by us on its seventh day, before anybody had answered. Two faults of our runner: the days of the simulated market went by while the owner was still being asked the first questions, and one message that could not be written held the runner up for ten minutes.

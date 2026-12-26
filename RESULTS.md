@@ -126,10 +126,11 @@ Source: `docs/reports/figures/graded-run-1.json`, `docs/reports/figures/graded-r
 
 ## Paid model calls
 
-Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week, and stands in during a Sim Hours run only when the free calls of the day are refused (then the line says `run`). The cap in `operator_agent/paid.py` is $2.50; $1.8022 is spent.
+Source: `results/paid-calls.json`, one line for every call. The paid key is for our own evals and our own sales week, and stands in during a Sim Hours run only when the free calls of the day are refused (then the line says `run`). The cap in `operator_agent/paid.py` is $2.50; $2.0648 is spent.
 
 | For | Model | Calls | Tokens in | Tokens out | USD |
 |---|---|---|---|---|---|
+| evals 72b5ce8 | google/gemini-3.5-flash-lite | 326 | 631822 | 29231 | 0.2626 |
 | evals a59163b | google/gemini-3.5-flash-lite | 170 | 230875 | 11640 | 0.0984 |
 | evals b83f05c | google/gemini-3.5-flash-lite | 1466 | 2503946 | 127710 | 1.0705 |
 | evals b83f05c-one-agent | google/gemini-3.5-flash-lite | 179 | 940570 | 18066 | 0.2576 |

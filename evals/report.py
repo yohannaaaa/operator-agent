@@ -48,6 +48,21 @@ def order(results: dict) -> list[tuple[str, str]]:
     return sorted(results, key=lambda k: (k[0] != BEFORE, k[1] != "scripted", k[0]))
 
 
+def before_after(results: dict) -> list[str]:
+    """Every two versions that the real model played, on the cases both have: what a round of fixes changed."""
+    import subprocess
+    at = lambda v: int(subprocess.run(["git", "show", "-s", "--format=%ct", v], cwd=ROOT, capture_output=True, text=True).stdout.strip() or 0)  # noqa: E731
+    real = sorted((v for v, b in results if b == "paid" and not v.endswith(ALONE)), key=at)
+    out = []
+    for old, new in zip(real, real[1:]):
+        a, b = results[old, "paid"], results[new, "paid"]
+        both = [c for c in b if c in a]
+        n = lambda r: f"{sum(x['passed'] for c in both for x in r[c])} of {sum(len(r[c]) for c in both)}"  # noqa: E731
+        out += ["", f"### With the real model: {old}, then {new}", "", f"{len(both)} cases that both versions played: {n(a)} tries passed before, {n(b)} after.", "", f"| Case | {old} | {new} |", "|---|---|---|",
+                *(f"| {c} | {score(a[c])} | {score(b[c])} |" for c in both)]
+    return out
+
+
 def results_md() -> str:
     results, all_cases = load(), [c for _, c in cases()]
     cols = order(results)
@@ -56,11 +71,12 @@ def results_md() -> str:
            f"A version ending in `{ALONE}` is the same code with one agent in place of the split.",
            f"`{BEFORE}` is the version before the fixes. All versions send through today's binding, because one wrong field name there would decide every case.", ""]
     if cols:
-        out += ["| Version | Model | Cases | Tries each | pass^k |", "|---|---|---|---|---|"]
+        out += ["| Version | Model | Cases | Tries passed | Most tries of a case | pass^k |", "|---|---|---|---|---|---|"]
         for v, b in cols:
             r = results[v, b]
             k = max(len(t) for t in r.values())
-            out.append(f"| {v} | {b} | {len(r)} | {k} | **{sum(len(t) == k and all(x['passed'] for x in t) for t in r.values())} of {len(r)}** |")
+            out.append(f"| {v} | {b} | {len(r)} | {sum(x['passed'] for t in r.values() for x in t)} of {sum(len(t) for t in r.values())} | {k} | **{sum(len(t) == k and all(x['passed'] for x in t) for t in r.values())} of {len(r)}** |")
+    out += ["", "pass^k counts a case only when it was tried k times and passed each time. Where the cap on paid calls ended a round early, some cases have fewer tries and are not counted.", *before_after(results)]
     for name in ("interim", "rules", "market", "runs"):
         out += ["", f"## {name}", "", "| Case | Source | " + " | ".join(f"{v} {b}" for v, b in cols) + " |", "|---|---|" + "---|" * len(cols)]
         out += [f"| {c['id']}: {c['title']} | {source(c)} | " + " | ".join(score(results[k].get(c["id"])) for k in cols) + " |" for c in all_cases if c["set"] == name]
@@ -111,7 +127,7 @@ def interim_table() -> str:
     out = [START, "", "| Interim scenario | What failed there | Eval case | Before the fixes | Now | With the guard taken out |", "|---|---|---|---|---|---|"]
     for c in (c for _, c in cases() if c["set"] == "interim"):
         was = "; ".join(f"{b} {score(results[v, b].get(c['id']))}" for v, b in before) or "not run"
-        now = "; ".join(f"{b} {score(results[v, b].get(c['id']))}" for v, b in after) or "not run"
+        now = "; ".join(f"{b} {score(results[v, b].get(c['id']))} (`{v}`)" for v, b in after if results[v, b].get(c["id"])) or "not run"
         reason = next((w for k in before if (w := why(results[k].get(c["id"])))), "")
         broken = next((r for r in rows if r["case"] == c["id"]), None)
         out.append(f"| {c['source']['scenario']} | {c['source']['what']} | {c['id']} | {was}{f': {reason}' if reason else ''} | {now} | {('fails: ' + broken['seen'][:110]) if broken and not broken['passes_broken'] else 'not tried'} |")

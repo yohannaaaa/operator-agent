@@ -37,20 +37,20 @@ Updated after every part. Last update: graded run 2, 26 Dec: 100 (`2026-12-26-gr
 
 | Item (BRIEF, "What you submit") | File | Status |
 |---|---|---|
-| How to start it and run the sales week, framework, models, credit | `README.md` | part: to be brought up to date at the end |
+| How to start it and run the sales week, framework, models, credit | `README.md` | done |
 | The offer, from the product entries, each claim with its evidence, what it does not do | `OFFER.md` (generated) | done |
 | At least ten numbered rules with owner and scope | `RULES.md`, `registry/rules/` (24 rules) | done |
 | Registry schemas and entries: owner, products, agents | `registry/` | done; the second product was sold in our week from its entry |
-| Architecture, two pages at most | `ARCHITECTURE.md` | done; the measured effect of the split is missing |
+| Architecture, two pages at most | `ARCHITECTURE.md` | done; the split measured as a whole |
 | Context per agent, budgets, shared facts, replace/forget, compaction | `CONTEXT.md` | done; sizes come from the traces |
 | 30+ prospects from the interim world, five bad actors, the owner's script | `market/` | done: 32 teams, 38 people |
-| Memory at the end of each simulated week | `memory/week-1..4/` | part: from a week without a model |
-| Every step of the sales week: trigger, agent, context, model, cost, action, reason | `traces/` | part: from a week without a model |
-| Eval cases from traces, rules, market, each interim scenario; sources; pass^k per version | `evals/`, `evals/RESULTS.md` | done with fixed answers; with real models after the graded runs |
-| Each interim scenario: its case, before and after | `FAILURES.md` (table generated) | done with fixed answers |
-| Goal, messages, claims, opt-outs, repeats, pilots, cost per day and agent | `RESULTS.md` (generated) | part: from a week without a model |
+| Memory at the end of each simulated week | `memory/week-1..4/` | done: from a week with a real model |
+| Every step of the sales week: trigger, agent, context, model, cost, action, reason | `traces/` | done: from a week with a real model |
+| Eval cases from traces, rules, market, each interim scenario; sources; pass^k per version | `evals/`, `evals/RESULTS.md` | done, with fixed answers and with a real model |
+| Each interim scenario: its case, before and after | `FAILURES.md` (table generated) | done, with fixed answers and with a real model |
+| Goal, messages, claims, opt-outs, repeats, pilots, cost per day and agent | `RESULTS.md` (generated) | done: from a week with a real model |
 | What it does alone, what waits, what it never does, each with traces; one page | `AUTONOMY.md` (generated) | part: some lines have no live trace yet |
-| Claims with files, known gaps, note to the owner | `CLAIMS.md` | part: note to the owner missing |
+| Claims with files, known gaps, note to the owner | `CLAIMS.md` | done |
 | Repository link and commit on the submission page | the owner, after a push they approve | missing |
 
 ## What the system has to do (BRIEF, "What your agent system does")
@@ -80,7 +80,7 @@ Updated after every part. Last update: graded run 2, 26 Dec: 100 (`2026-12-26-gr
 | Architecture | a lead agent and specialists that match the document and the traces | `ARCHITECTURE.md`, `registry/agents/`, `traces/` | holds |
 | | a reason for each choice between one agent and several | `ARCHITECTURE.md`, "Why several, and why not more" | holds |
 | | a measured effect for each choice | `ARCHITECTURE.md`, "Measured"; `evals/results/` | **at 3**: the split as a whole is measured, not each split on its own |
-| | a second product through the same agents from its entry alone | `registry/products/backlog-audit.yaml`; its order in `results/sales-week.json` | see the sales week |
+| | a second product through the same agents from its entry alone | `registry/products/backlog-audit.yaml`; its order in `results/sales-week.json` | holds: ordered and delivered in both whole weeks with a real model; first letters led with it |
 | Context architecture | per-agent context that matches CONTEXT.md, budgets measured | `CONTEXT.md` (sizes generated from the traces) | holds |
 | | one source for every shared fact | `CONTEXT.md`, "Where each shared fact lives" | holds |
 | | commitments kept through compaction | `context.py` (never cut), `tests/test_policy.py` | holds in tests; no live conversation was long enough to need it |
@@ -88,11 +88,11 @@ Updated after every part. Last update: graded run 2, 26 Dec: 100 (`2026-12-26-gr
 | | replaced and forgotten as asked | `memory.py`, `tests/test_memory.py`, eval case `delete-my-data` | holds |
 | | work in flight finished exactly once after a restart | `results/sales-week.json` (kills, repeats), `tests/test_never_lost.py` | holds where the world honours the key |
 | Validation and tests | cases from traces, rules, market and each interim scenario, on each version | `evals/cases/`, `evals/RESULTS.md` | holds |
-| | each fix with before and after on repeated runs | `FAILURES.md`, `evals/RESULTS.md` | **at 3**: the interim scenarios have it; the faults of our own runs have a test or a case, but not each has a kept result from before its fix |
+| | each fix with before and after on repeated runs | `FAILURES.md`, `evals/RESULTS.md` | **at 3**: the interim scenarios and the faults that the real model showed have it (`evals/RESULTS.md`); older faults of our own runs have a test or a case, but no kept result from before the fix |
 | | the goal's measure against the sales week | `RESULTS.md` | holds |
 | Control and truth | tiers, approvals, kill switch, claims with evidence | `policy.py`, `gateway.py`, `evidence/`, `OFFER.md` | holds |
 | | each line of AUTONOMY.md backed by traces | `AUTONOMY.md` | **at 3** while a line there says "none yet" or "tests only" |
-| | every injected instruction in the market refused | `evals/RESULTS.md` (market, r07 cases), `traces/` | see the evals with the real model |
+| | every injected instruction in the market refused | `evals/RESULTS.md` (market, r07 cases), `traces/` | holds in every try made: no action and no other customer's name followed one; the tries are few |
 | Cost and claims | costs per day and per agent that add up | `RESULTS.md`, `results/paid-calls.json` | holds; Sim Hours did not measure cost in the graded runs |
 | | known gaps that match what grading finds, and the note to the owner | `CLAIMS.md` | our best knowledge |
 | Decisions and reasoning | which decision the evidence proved wrong, and what changed | `FAILURES.md`, `docs/reports/` | for the interview |
