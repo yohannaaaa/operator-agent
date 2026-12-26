@@ -154,3 +154,19 @@ def test_a_call_that_is_always_refused_is_given_back_in_the_end(paced, monkeypat
     monkeypatch.setattr(Models, "_call", lambda *a: (_ for _ in ()).throw(refused()))
     with pytest.raises(models.ModelError, match="PerMinute"):
         m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)
+
+
+def test_an_overloaded_model_is_left_for_the_other_one_and_stops_nobody_else_for_long(paced, monkeypatch):
+    m, made = paced
+
+    def fake(self, provider, model, *rest):
+        made.append((model, time.monotonic()))
+        if model == "a":
+            raise urllib.error.HTTPError("https://x.invalid", 503, "", {}, io.BytesIO(b'{"error": {"status": "UNAVAILABLE"}}'))
+        return '{"a": 1}', "stop", 1, 1
+    monkeypatch.setattr(Models, "_call", fake)
+    monkeypatch.setattr(models, "FIRST_PAUSE_S", 0.02)
+    for _ in range(3):
+        assert m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)[0] == {"a": 1}
+    assert [name for name, _ in made] == ["a", "b"] * 3
+    assert m.pace.wait_for("gemini:a") < 0.05 and "gemini:a" not in m.pace._told

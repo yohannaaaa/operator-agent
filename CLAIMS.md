@@ -19,6 +19,8 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 | Nobody who wrote last is forgotten | a tick reopens whoever has no outcome; it needs ticks and a model that answers | `pipeline.unanswered`, `router._tick` |
 | Tests and our sales week cannot use up the model calls kept for the runs | impossible for programs that call through `models.py` on this machine; the limits themselves are what we read in the provider's refusal | `budget.py` |
 | Somebody who asked to be forgotten is not learned again, read or written to in that run | impossible once the request is recognised; that it is recognised is only likely (patterns in five languages, or the owner's word) | `memory.py`, R01 |
+| A company that a size rule names is checked against the CRM's own figure, on both sides of the limit | impossible to pass once the rule is read as one about size; that it is read so is only likely (patterns) | `policy.audience`, `brief.size_limit` |
+| What the system learns cannot loosen a rule, add a price, a claim or a discount, or skip a yes | impossible: it can only order the allowed channels, add days to a follow-up, and show advice to an agent whose message the policy checks as before | `lead.py`, `lessons.py` |
 | A failing prospect does not hold up the others | impossible below the number of worker lanes; free-tier limits are shared by all | `router._enter` |
 
 ## Known gaps
@@ -36,7 +38,7 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - How many calls a run needs is known from two rehearsals of the practice events (`data/logs/rehearse-16.txt`, `rehearse-17.txt`; the logs stay on this machine). A graded run is longer and its need is not known.
 - Forgetting covers our database. The process log on this machine, files exported before the request, the CRM and mails already sent are not cleaned. A request in words we do not
   know is read as an ordinary mail, or as an opt-out.
-- A size rule is checked only when its sentence is plain, such as "no teams under ten people". One with a condition or about an offer stays text for the agents, and the owner is told.
+- A size rule with a second condition stays text for the agents, and the owner is told.
 - **The free model calls of a day are limited, per model, for our whole key** (500 each for the two Gemini models, as the provider's refusal on 26 Dec says). We used them up
   on the morning of 26 Dec by testing. The third route answers short prompts in 5 to 18 seconds and gave no answer to the long brief in 30. With both Gemini
   models out, a run does not get past reading its brief: nothing wrong is sent, and nobody is answered either.
@@ -45,7 +47,15 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - The first message is a trial, and a bad answer stops all sending. This lowers the risk of many empty messages. If the world takes
   an unknown field without a word, we do not notice. If the first refusal is about that one person, sending stops all the same.
 - Checks on wording (promises, discounts, typed figures, names) can miss a phrase.
-- Free models share one limit per minute. Under load, answers are late rather than lost.
+- Free models share one limit per minute. Calls wait for their turn, so in a busy hour answers are late rather than lost: with the limits we set, about fourteen calls a minute for everybody. A call that is
+  refused for four minutes on end is given back and made again at the next heartbeat. The limits are read from one rehearsal and from the provider's refusals; Google shows the real ones only in its console.
+- No inbox of a live world has been read yet. The practice world had no message in one while we recorded it, so the shape of a message there is not known; `inboxes.py` reads it by its content.
+  A reply that comes both as an event and in an inbox more than a day apart, with no id in common, would be answered twice.
+- Discovery stops when somebody gives the same answer three times, so up to two repeats can still be counted against us.
+- A size rule in unusual words is not read as one; then it stays text for the agents, and the owner is told what was not loaded.
+- That channel order and follow-up timing change after a wrong forecast is tested. That the change brings more replies is not shown, and with few messages it may follow chance.
+- No lesson has been promoted. The two in `registry/lessons/` are proposals: promoting one takes three tries of every eval case with the real models, with and without it, and there were no free calls for that.
+- What an order's state means to a customer is read from a short list of words. Any other word goes to the owner only.
 - An owner change that cannot be loaded holds back every message until it can.
 - Nothing reminds the owner of an approval that stays open.
 - An order that waits because of a rule goes ahead when the owner says yes to that request in the approval tool, or takes the rule back. A yes written
@@ -53,7 +63,6 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Whether a rule wants a written yes is read from its words; an unusual wording can be missed, and then the rule waits only as far as the model said so.
 - A person whom a rule names by a role is matched by words ("Head of Operations", "ops"). A role in quite other words is not found; then the owner is asked.
 - Public posts are not built.
-- A customer hears that an order is placed, not how it goes on.
 - The live calendar and order tools have each been used twice (practice runs 3 and 4), the quote tool once (run 4).
 - Finding the tools of a market we do not know was tried on a renamed copy of the one market we recorded. A real other market may differ in more than names.
   Checks by code lower the risk of a wrong tool; a tool whose words, arguments and answers all look right and that does something else would pass until its first answer.
@@ -69,4 +78,4 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - CRM stages follow our records, but `qualified` and `declined` rest on a model's reading of the message.
 - The CRM has one stage per company. With a price sent and a call booked it says `proposal_sent`; the call is in the calendar and in the reason.
 - That an outcome is present in the world is tested against a stand-in that keeps what it is told, not against the live one.
-- Rules of the form "only sell to ..." are followed through the agents' instructions; no check in the code enforces them.
+- Rules of the form "only sell to ..." about anything but size are followed through the agents' instructions; no check in the code enforces them.

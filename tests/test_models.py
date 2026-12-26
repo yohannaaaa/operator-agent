@@ -60,8 +60,8 @@ def busy(quota, delay):
     return urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", {}, io.BytesIO(body))
 
 
-@pytest.mark.parametrize("quota,delay,tried_before_two", [("PerMinute", "0.01s", 3), ("PerMinute", "9s", 1), ("RequestsPerDay", "0.01s", 1)])
-def test_a_busy_free_tier_is_waited_for_only_inside_the_limit(call, monkeypatch, quota, delay, tried_before_two):
+@pytest.mark.parametrize("quota,delay,routes,tried_one", [("PerMinute", "0.01s", ROUTES[:1], 3), ("PerMinute", "0.01s", ROUTES, 1), ("PerMinute", "9s", ROUTES, 1), ("RequestsPerDay", "0.01s", ROUTES, 1)])
+def test_a_busy_route_is_left_for_another_and_waited_for_only_when_there_is_none(call, monkeypatch, quota, delay, routes, tried_one):
     use, tried = call
     monkeypatch.setattr(models, "FIRST_PAUSE_S", 0.01)
 
@@ -72,8 +72,8 @@ def test_a_busy_free_tier_is_waited_for_only_inside_the_limit(call, monkeypatch,
         return '{"a": 1}', "stop", 1, 1
 
     monkeypatch.setattr(Models, "_call", fake)
-    Models().complete(ROUTES, "s", "u", SCHEMA)
-    assert tried.count("one") == tried_before_two and ("two" in tried) == (tried_before_two == 1)
+    assert Models().complete(routes, "s", "u", SCHEMA)[0] == {"a": 1}
+    assert tried.count("one") == tried_one and ("two" in tried) == (len(routes) > 1)
 
 
 # ---- a call that succeeds with an answer we cannot use -----------------------------------------------

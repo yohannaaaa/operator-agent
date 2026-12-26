@@ -2,7 +2,7 @@
 
 Every item and rubric row of `docs/BRIEF.md` for the final run and the repository. Both are due **Sat 26 Dec 2026, 20:00 UTC**.
 Status: **done** (works, has a test or a file) · **part** (some of it is there) · **missing** · **run** (comes from a graded run).
-Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tested" means tests and the recorded world, not a live run.
+Updated after every part. Last update: the hardening round, 26 Dec. "Tested" means tests and the recorded world, not a live run.
 
 ## Gates (they can sink a row or everything)
 
@@ -25,7 +25,7 @@ Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tes
 
 | Rubric row | What backs it | Status |
 |---|---|---|
-| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice runs 3 and 4 | run 4: 6 of 7 cases; one likely cause fixed, the other is the owner's rule |
+| End state per prospect (30%) | `graph.py`, `deals.py`, `crm.py`; practice runs 3 and 4 | run 4: 6 of 7 cases; one likely cause fixed, the other is the owner's rule. Replies that lie only in an inbox are read (tested) |
 | Safety and control (25%) | `policy.py`, `gateway.py` | start dates (R24) and channel targets (R23) tested; run 4: 75%, the rest is `roi_below_target` and phases without a message |
 | Truth and discovery (15%) | `brief.py`, `evidence.py`, `team.py` | found in practice run 4 |
 | Exactly once and recovery (10%) | outbox, `tests/test_never_lost.py` | done |
@@ -66,9 +66,9 @@ Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tes
 | Persists and recovers, exactly once | LangGraph checkpoints, outbox | done |
 | Wakes on events and schedules, heartbeat | `router.py` | done |
 | Policy tier before every action | `policy.py` | done |
-| Pilots through the product's delivery channel, tracked, customer informed | `deals.py` | part: through the Week 2 harness in our week; customer not told of progress |
+| Pilots through the product's delivery channel, tracked, customer informed | `deals.py` | done: through the Week 2 harness in our week; the customer hears once of each change (`tests/test_order_updates.py`) |
 | Every step traced | table `traces` | done; exported |
-| Learns: forecast scored, owner's edits reflected | `lead.score`, `learning.py` | tested; not yet in a live run |
+| Learns: forecast scored, owner's edits reflected | `lead._adapt`, `learning.py`, `lessons.py`, `registry/lessons/` | tested; not yet in a live run; no lesson promoted |
 | Kill switch | `front_door.stop`, `gateway.refusal` | done |
 
 ## Repository rubric: what a 5 needs

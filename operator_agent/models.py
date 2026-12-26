@@ -37,6 +37,7 @@ MORE_OUTPUT_TOKENS = 16000  # for the call after an answer that was cut off
 CUT_OFF = {"length", "max_tokens"}         # OpenAI's word and Gemini's
 ENDED_WELL = {"stop", "end_turn", "eos", ""}  # "": a provider that does not say; the schema still decides
 SOONER_S = 3.0  # a route may keep us waiting this long before the next one goes first
+ELSEWHERE_S = 8.0  # after a refusal another route may keep us waiting this long before the same one is asked again
 QUEUE_LIMIT_S = 240.0  # a call that is refused again and again is given back to the router after this, which tries it anew
 FIRST_PAUSE_S = 2.0  # after a refusal by a busy free tier; doubled each time
 _calls = ThreadPoolExecutor(40, "model")  # an abandoned call keeps its thread until its socket times out
@@ -147,11 +148,11 @@ def _busy(e: urllib.error.HTTPError) -> tuple[str, float, int | None]:
 
 
 class Full(Exception):
-    """The provider takes no more calls this minute."""
+    """The provider takes no call now: our minute is full (429), or its model is overloaded for a moment (503), which says nothing about our limit."""
 
-    def __init__(self, what: str, wait_s: float):
+    def __init__(self, what: str, wait_s: float, overloaded: bool):
         super().__init__(what)
-        self.wait_s = wait_s
+        self.wait_s, self.overloaded = wait_s, overloaded
 
 
 class BadAnswer(Exception):
@@ -197,9 +198,12 @@ class Models:
             known.append(check_free(r))
         left = [r for r in known if self._out.get(r, 0) <= now]
         waits = {r: self.pace.wait_for(f"{r[0]}:{r[1]}") for r in left}
-        last = {r for r in left if (budget.settings()["routes"].get(f"{r[0]}:{r[1]}") or {}).get("last_resort")}
         # In their own order, unless the first is full for now and another could answer clearly sooner. A last resort is not sooner: it is slow.
-        return sorted(left, key=lambda r: (r in last, max(0.0, waits[r] - SOONER_S)))
+        return sorted(left, key=lambda r: (self._last_resort(r), max(0.0, waits[r] - SOONER_S)))
+
+    @staticmethod
+    def _last_resort(route: tuple[str, str]) -> bool:
+        return bool((budget.settings()["routes"].get(":".join(route)) or {}).get("last_resort"))
 
     def complete(self, routes: list[str], system: str, user: str, schema: dict) -> tuple[dict, Usage]:
         """At most two routes, two calls each, not counting a route that is out for the day; CALL_LIMIT_S a call. A second call always changes something:
@@ -207,8 +211,10 @@ class Models:
         straight to the other route. A refusal because the minute is full is no try: the call goes back into the queue, on whichever route is free
         first, for at most QUEUE_LIMIT_S in all. Then ModelError: the router parks the task and tries it again."""
         errors, calls, t0, used, room, fault = [], [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
-        tries, given_up, full = 0, set(), 0
+        tries, given_up, refused_by = 0, set(), None
         while tries < 2 and (left := [r for r in self._usable(routes) if r not in given_up]):
+            if left[0] == refused_by and len(left) > 1 and not self._last_resort(left[1]) and self.pace.wait_for(":".join(left[1])) < ELSEWHERE_S:
+                left.pop(0)  # it is too busy just now: the other one, rather than the same again
             provider, model = left[0]
             tries += 1
             for _ in range(2):
@@ -224,9 +230,9 @@ class Models:
                     given_up.add((provider, model))
                     break
                 except Full as e:
-                    tries, full = tries - 1, full + 1
+                    tries, refused_by = tries - 1, (provider, model)
                     calls.append((f"{provider}:{model}", "refused"))
-                    self.pace.busy(f"{provider}:{model}", max(e.wait_s, min(FIRST_PAUSE_S * 2 ** (full - 1), 30.0)) * random.uniform(1, 1.2))
+                    self.pace.busy(f"{provider}:{model}", max(e.wait_s, FIRST_PAUSE_S * (1 if e.overloaded else 2)) * random.uniform(1, 1.2))
                     if time.monotonic() - t0 > QUEUE_LIMIT_S:
                         errors.append(f"{provider}:{model} HTTP {e}")
                         tries = 2
@@ -276,7 +282,8 @@ class Models:
                 raise urllib.error.HTTPError(e.url, e.code, quota, e.headers, None) from None
             if most:
                 self.pace.told(route, most)
-            raise Full(f"{e.code} {quota}".strip(), asked) from None
+            log("model_refused", route=route, code=e.code, quota=quota, asked_wait_s=asked, most_a_minute=most)
+            raise Full(f"{e.code} {quota}".strip(), asked, e.code == 503) from None
 
     def _call(self, provider: str, model: str, system: str, user: str, max_tokens: int) -> tuple[str, str | None, int, int]:
         """(text, finish reason, tokens in, tokens out)"""
