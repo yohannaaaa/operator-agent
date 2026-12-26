@@ -30,10 +30,11 @@ def test_each_change_is_told_once(ordered):
     door, world, db, state = ordered
     news(door, 1)
     assert len(bodies(world)) == 1  # they know that they ordered
-    for n, (word, said) in enumerate((("in_progress", "has started"), ("in_progress", None), ("delivered", "is delivered"), ("delivered", None)), 2):
+    for n, (word, said) in enumerate((("in_progress", "has started"), ("in_progress", None), ("running", None), ("delivered", "is delivered"), ("delivered", None)), 2):
         state["is"], before = word, len(bodies(world))
         news(door, n), news(door, n + 10, "tick")
         assert len(bodies(world)) == before + bool(said) and (not said or said in bodies(world)[-1])
+    assert {r[0] for r in db.query("SELECT told FROM order_updates")} == {1}  # noted as told, not only recognised by its message
     assert bodies(world)[1] == "Hi Owen,\n\nA short update on your order of Verified Change Delivery: the work on it has started."
     assert all(m["boost_cents"] == 0 for m in world.made("world_channel_send"))
 
@@ -59,6 +60,7 @@ def test_who_opted_out_hears_nothing_more(ordered):
     state["is"] = "delivered"
     news(door, 3)
     assert len(bodies(world)) == 1
+    assert db.query("SELECT 1 FROM order_updates WHERE told=0") and door.router.flow.deals.updates("run-1") == []  # not even offered to the policy
 
 
 def test_an_update_that_did_not_get_through_is_sent_later_and_only_the_newest(ordered):
@@ -72,8 +74,12 @@ def test_an_update_that_did_not_get_through_is_sent_later_and_only_the_newest(or
     state["is"] = "delivered"
     news(door, 4)
     says(door, reply_reader=READ, conversation={**PLAIN, "body": "Thank you for asking."})
-    news(door, 5, "tick"), news(door, 6, "tick")
-    assert until(lambda: len(bodies(world)) == 3)
+    for n in range(5, 20):  # the update goes at the first tick after the answer
+        news(door, n, "tick")
+        if until(lambda: len(bodies(world)) == 3, seconds=0.3):
+            break
+    news(door, 20, "tick"), news(door, 21, "tick")
+    assert len(bodies(world)) == 3
     assert "Thank you for asking." in bodies(world)[1] and "is delivered" in bodies(world)[2]
 
 

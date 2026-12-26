@@ -109,7 +109,7 @@ class Deals:
             if not product or not asked_for(view, a):
                 continue
             company = view.record()["company"]
-            question = f"{company} would like to start a pilot of {product['name']} in {a['start'].strip()}. May we commit to that start?"[:480]
+            question = f"{company} would like to start a pilot of {product['name']}, start: {a['start'].strip().rstrip('.')}. May we commit to that start?"[:480]
             for person in self._whom_to_ask(view.run_id, rule):
                 if not self.db.query("SELECT 1 FROM consults WHERE run_id=? AND prospect_id=? AND topic=? AND person=?",
                                      (view.run_id, view.id, start_topic(a), person)):
@@ -188,7 +188,7 @@ class Deals:
                 price = reg.product[a["product"]]["prices"][a["price"]]
                 amount += price["amount_cents"]
                 lines.append(f"order {a['product']} ({a['price']}) at {money(price)} for {view.record()['company']}, start: {a.get('start')},"
-                             f" through {self.channel(view.run_id, reg.product[a['product']])[1] or 'no tool we know'}. The request: {a['request'][:600]}")
+                             f" through {self.channel(view.run_id, reg.product[a['product']])[1] or 'no tool we know'}. The request: {a['request'][:600].rstrip('. ')}")
         return lines, amount
 
     # ---- the actions -------------------------------------------------------------------------

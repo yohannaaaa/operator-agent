@@ -1,7 +1,10 @@
 """A busy hour: calls wait for their turn and are not dropped, nobody holds up anybody else, and `deliver` answers in time."""
 
+import io
+import json
 import threading
 import time
+import urllib.error
 
 import pytest
 from fake_market import person
@@ -105,3 +108,49 @@ def test_a_delivery_that_waited_for_a_worker_still_answers_in_time(run):  # noqa
     answer = r.door.deliver({"event_id": "late", "kind": "mail.received", "virtual_now": "2026-12-28T10:00:00Z",
                              "payload": {"mail": {"sender": "ada@acme.example", "title": "Hi", "text": "Hello?", "via": "email", "name": ""}}}, waited_s=r.inline_s)
     assert answer["status"] == "accepted" and time.monotonic() - t0 < 1
+
+
+def refused(per_minute=None, wait="0.01s"):
+    violation = {"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier", **({"quotaValue": str(per_minute)} if per_minute else {})}
+    body = json.dumps({"error": {"details": [{"violations": [violation]}, {"retryDelay": wait}]}}).encode()
+    return urllib.error.HTTPError("https://x.invalid", 429, "Too Many Requests", {}, io.BytesIO(body))
+
+
+def test_a_full_minute_is_no_failed_try_and_the_providers_own_limit_is_learned(paced, monkeypatch):
+    m, _ = paced
+    left, answered = {"a": 3, "b": 3}, []
+
+    def fake(self, provider, model, *rest):
+        if left[model]:
+            left[model] -= 1
+            raise refused(per_minute=3)
+        answered.append(model)
+        return '{"a": 1}', "stop", 1, 1
+    monkeypatch.setattr(Models, "_call", fake)
+    monkeypatch.setattr(models, "FIRST_PAUSE_S", 0.01)
+    assert m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)[0] == {"a": 1}
+    assert sum(left.values()) <= 3 and m.pace._told["gemini:a"] == 2  # refused at least three times, and still answered
+    t0 = time.monotonic()
+    [m.pace.take("gemini:a") for _ in range(5)]
+    assert time.monotonic() - t0 > 0.5  # by our own figure five would have gone at once
+
+
+def test_the_last_resort_waits_until_no_other_route_is_left(paced, monkeypatch):
+    m, made = paced
+    routes = {**budget.settings()["routes"], "gemini:b": {"per_minute": 3, "per_day": 500, "reserve": 0, "last_resort": True}}
+    monkeypatch.setattr(budget, "settings", lambda: {"day_ends_in": "America/Los_Angeles", "routes": routes})
+    m.pace.busy("gemini:a", 0.4)
+    m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)
+    assert [name for name, _ in made] == ["a"]
+    m._out["gemini", "a"] = time.monotonic() + 60  # out for the day
+    m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)
+    assert made[-1][0] == "b"
+
+
+def test_a_call_that_is_always_refused_is_given_back_in_the_end(paced, monkeypatch):
+    m, _ = paced
+    monkeypatch.setattr(models, "QUEUE_LIMIT_S", 0.3)
+    monkeypatch.setattr(models, "FIRST_PAUSE_S", 0.01)
+    monkeypatch.setattr(Models, "_call", lambda *a: (_ for _ in ()).throw(refused()))
+    with pytest.raises(models.ModelError, match="PerMinute"):
+        m.complete(["gemini:a", "gemini:b"], "s", "u", SCHEMA)

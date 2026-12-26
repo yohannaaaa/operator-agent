@@ -1,8 +1,10 @@
 # Free model calls. The limits are the providers': calls a day, for the whole key, for each model on its own. They return at midnight in `day_ends_in`.
 # `per_minute`: calls a minute that we allow ourselves, below what the provider allows a free key; more of them wait for their turn (models.Pace).
+# On 26 Dec gemini-2.5-flash took about five a minute and refused the rest (data/logs/rehearse-final-1-old-queue.txt). A lower limit named in a refusal replaces ours.
+# `last_resort`: used only when no other route is left; it is slow and often gives no answer in time.
 # `reserve`: what tests, evals and our own sales week leave untouched for the runs in Sim Hours. Lower it when the graded runs are done.
 day_ends_in: America/Los_Angeles
 routes:
-  gemini:gemini-3.5-flash-lite: {per_minute: 12, per_day: 500, reserve: 400}
-  gemini:gemini-2.5-flash: {per_minute: 8, per_day: 500, reserve: 400}
-  openrouter:nvidia/nemotron-3.5-super-vl:free: {per_minute: 15, per_day: 50, reserve: 40}
+  gemini:gemini-3.5-flash-lite: {per_minute: 10, per_day: 500, reserve: 400}
+  gemini:gemini-2.5-flash: {per_minute: 4, per_day: 500, reserve: 400}
+  openrouter:nvidia/nemotron-3.5-super-vl:free: {per_minute: 15, per_day: 50, reserve: 40, last_resort: true}
