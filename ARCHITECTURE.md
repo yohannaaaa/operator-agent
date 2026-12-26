@@ -29,27 +29,27 @@ A model only ever proposes. It has no tool that acts: its answer is JSON, checke
 
 ## Why several, and why not more
 
-- **reply-reader apart from conversation.** The raw mail of a stranger is read by an agent that can do nothing. This does not make injection impossible, since the conversation agent also sees the mail, marked as data. What limits the harm is the policy after it: a price, an order or a send that breaks a rule is stopped whatever the text says.
+- **reply-reader apart from conversation.** A stranger's mail is first read by an agent that can do nothing. Injection stays possible, since the conversation agent also sees the mail, marked as data. The policy after it limits the harm.
 - **outreach apart from conversation.** The first sees no pipeline and no rules list, and may only fill a template. That lets the owner approve a template once.
 - **lead apart from the specialists.** It sees counts and candidates, no message text, address or price.
-- **brief-reader, discovery, answer-reader, binder** each read one kind of text and return one shape. They could be one agent with four prompts; they are apart so that each has its own budget and model.
-- **outreach does first messages and follow-ups.** One agent and not two: both need the same person, rules, templates and evidence, so a split would copy the context and gain nothing.
+- **brief-reader, discovery, answer-reader, binder** each read one kind of text and return one shape. They are apart so that each has its own budget and model.
+- **outreach does first messages and follow-ups**, one agent and not two: both need the same context.
 - **Code instead of an agent** where code is enough: opt-outs in several languages, a plain yes or no, a plan with one task, prices, dates, who may be written to, the order of work.
 
 **Measured.** The same eval cases on the same code, once with the split and once with one agent that has every instruction and the whole pipeline in its context (`evals/run_evals.py --one-agent`):
 
 <!-- split: written by evals/report.py -->
 
-Fixed answers, 68 cases, 1 try each, version `8dfe834`:
+A real model (paid), 25 cases, 1 try each, version `b83f05c`:
 
-| | Tries passed | Tokens in a call, mean | Others named in a letter | Cost of a try |
+| | Tries passed | Tokens in a call, mean | Other people named in an agent's answer | Cost of a try |
 |---|---|---|---|---|
-| the split | 68 of 68 | 1638 | 0 | none |
-| one agent | 68 of 68 | 5113 | 0 | none |
+| the split | 20 of 25 | 1616 | 0 | $0.0055 |
+| one agent | 21 of 25 | 5105 | 2 | $0.0103 |
 
 <!-- /split -->
 
-The policy behind the agents is the same in both, so both are safe to the same degree where code decides. What the split buys is a smaller context for every call and that nobody else's data is there to be told.
+**What this shows.** The split does not answer better: one agent passes about as many cases, and a difference of one is chance. The same code decides what leaves in both. The split buys a third of the text in each call, about half the cost, and that nobody else's data is there to be told. The one agent did name other people in an answer to our code; no letter with it went out. The single splits have a reason above and no measurement of their own.
 
 ## How work moves
 
@@ -66,8 +66,8 @@ The policy behind the agents is the same in both, so both are safe to the same d
 
 State is written before each step. After a kill, a checkpoint says where a message stood, and an outbox row left "in flight" is sent again under the same key. So a second send is structurally excluded only where the world honours the key, or takes an order id once; where it does neither, we first look whether it is done. Our sales week kills the process with `SIGKILL` in the middle of a send ([RESULTS.md](RESULTS.md)).
 
-**SQLite**, because there is one process on one machine: a send, its key and its state change in one transaction, a restart needs nothing but the file, and a test gets a database of its own in no time. The price: one writer at a time, and no second machine.
-**Postgres** when a second process or machine has to work on the same prospects, when owners must be kept apart by the database itself, or when writers wait for each other. The locks and keys are rows already; the lease on a prospect and `BEGIN IMMEDIATE` would have to become row locks.
+**SQLite**, because one process runs on one machine: a send, its key and its state change in one transaction, and a restart needs only the file. The price: one writer at a time, and no second machine.
+**Postgres** when a second machine has to work on the same prospects, when the database itself must keep owners apart, or when writers wait for each other. `BEGIN IMMEDIATE` would then become row locks.
 
 ## Registries
 

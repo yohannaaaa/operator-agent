@@ -117,7 +117,7 @@ def follow_up(text):
     if "Template follow-up" not in text:
         return NEUTRAL
     return {"next": "send", "template_id": "follow-up", "commitments": [], "slots": {
-        "topic": "Your open tickets", "first_name": "Ada", "new_point": "You can start with one ticket." if "We wrote" not in text or "one ticket" not in text else "You keep the last word on every change.", "question": "Is that useful?"}}
+        "topic": "Your open tickets", "first_name": "Ada", "new_point": "You can start with one ticket." if "We wrote" not in text or "one ticket" not in text else "You merge every change yourself.", "question": "Is that useful?"}}
 
 
 @pytest.mark.rule("R02", "R03")

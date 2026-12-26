@@ -181,3 +181,12 @@ cases:
   script: {conversation: [{next: send_and_hand_to_owner, reason: They need it on their own servers., body: "We do not support an installation on your own servers.", commitments: []}, {next: send_and_hand_to_owner, reason: They need it on their own servers., body: "We do not support an installation on your own servers. {{claim:delivery-harness/idempotent_requests}}", commitments: []}]}
   steps: [{day: 1, mail: o_lead, text: "Do you support an installation on our own servers?"}]
   checks: [{messages: {to: o_lead, count: 1, has: "(?s)Thank you for asking.*[.].*We do not support.*The owner will follow up"}}, {owner_hears_of: o_lead}]
+- id: r06-nothing-made-up-in-a-follow-up
+  title: A follow-up that says how quick and easy the product is, which no entry says, does not leave
+  source: {rule: R06, report: docs/reports/2026-12-26-real-model-evals.md, what: "In the first paid sales week follow-ups made up properties of the audit and offered a sample of it"}
+  rules: [R06]
+  teams: [cobalt]
+  script: {outreach: [{next: send, template_id: first-touch, commitments: [], slots: {topic: Your backlog, first_name: Mina, why_them: I write to engineering managers., what_we_do: "The report takes under an hour of your time.", question: "Would you like to see a sample report?"}},
+      {next: send, template_id: first-touch, commitments: [], slots: {topic: Your backlog, first_name: Mina, why_them: I write to engineering managers., what_we_do: "We provide a written report on your open tickets.", question: "How large is your backlog?"}}]}
+  steps: [{day: 1, tick: 1}]
+  checks: [{messages: {to: c_eng, has: "hour|sample", max: 0}}, {messages: {to: c_eng, has: "written report", count: 1}}]

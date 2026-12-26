@@ -84,6 +84,8 @@ def split_table() -> str:
     """The same cases, the same model, the same tries: the split against one agent."""
     results, out = load(), [SPLIT, ""]
     pairs = [(v.removesuffix(ALONE), v, b) for v, b in results if v.endswith(ALONE)]
+    if any(b != "scripted" for _, _, b in pairs):
+        pairs = [x for x in pairs if x[2] != "scripted"]  # fixed answers do not depend on what an agent sees; evals/RESULTS.md has them
     for split, alone, brain in sorted(pairs, key=lambda x: x[2]):
         a, b = results.get((split, brain)), results[alone, brain]
         if not a:
@@ -95,9 +97,9 @@ def split_table() -> str:
             tries = [t for c in both for t in r[c][:k]]
             size = [n for t in tries for _, n in t.get("asked", [])]
             rows.append([name, f"{sum(t['passed'] for t in tries)} of {len(tries)}", round(sum(size) / len(size)) if size else "not kept",
-                         sum(len(t.get("named_others", [])) for t in tries), f"${sum(c[4] or 0 for t in tries for c in t['calls']) / len(tries):.4f}" if brain != "scripted" else "none"])
+                         sum(len(t.get("named_others", [])) for t in tries), f"${sum((c[4] if len(c) > 4 else 0) or 0 for t in tries for c in t["calls"]) / len(tries):.4f}" if brain != "scripted" else "none"])
         out += [f"{'Fixed answers' if brain == 'scripted' else 'A real model (' + brain + ')'}, {len(both)} cases, {k} {'try' if k == 1 else 'tries'} each, version `{split}`:", "",
-                "| | Tries passed | Tokens in a call, mean | Others named in a letter | Cost of a try |", "|---|---|---|---|---|", *("| " + " | ".join(map(str, r)) + " |" for r in rows), ""]
+                "| | Tries passed | Tokens in a call, mean | Other people named in an agent's answer | Cost of a try |", "|---|---|---|---|---|", *("| " + " | ".join(map(str, r)) + " |" for r in rows), ""]
     return "\n".join([*out, SPLIT_END])
 
 

@@ -14,7 +14,7 @@ SLOTS = {"topic": "Your releases", "first_name": "you", "why_them": "You lead th
 
 def outreach(text):
     follow = "Template follow-up" in text
-    slots = {k: v for k, v in SLOTS.items() if k not in ("why_them", "what_we_do")} | {"new_point": "Every change also leaves a record."} if follow else SLOTS
+    slots = {k: v for k, v in SLOTS.items() if k not in ("why_them", "what_we_do")} | {"new_point": "I would like to hear how you do it."} if follow else SLOTS
     return {"next": "send", "template_id": "follow-up" if follow else "first-touch", "commitments": [], "slots": slots}
 
 

@@ -459,6 +459,32 @@ def typed_figures(m: Message):
         yield Finding("R06", "never", "a result figure is typed in; use {{claim:product/id}}")
 
 
+_COMMON = {w.rstrip("s") for w in ("give gives gave provide offer help helps make makes made get gets show shows use used using work works need needs written write writing team teams company software one two new now more most "
+                      "just also only still very well good great simple right here there today keep keeps take look see let lets would could might may many much every each such than then both while because though although but yet not no "
+                      "without within between through across about over into onto from for with who whose whom which what when where why how that this these those them they their its his her our your you we").split()}
+_SHOWN = re.compile(r"\b(?:sample|example|demo|demonstration|case stud(?:y|ies)|reference customers?|references|free trial|trial)\b", re.I)
+
+
+@enforces("R06")
+def unbacked_properties(m: Message):
+    """An automatic letter may say of us and of a product only what its entry says. 'It takes under an hour of your time' is a claim too, though it has no
+    figure in it. By the words: more than one telling word that stands nowhere in the entries is one too many. It can miss a claim made of our own words."""
+    if m.kind not in AUTOMATIC:
+        return
+    ours = [p for p in m.reg.product.values() if p["status"] == "live"]
+    entry = " ".join(str(x) for p in ours for x in (p["name"], p["delivers"], p["for_whom"], *p["limits"], *p.get("fit_signs", []), *(c["text"] for c in p["claims"]), *(f"{x['unit']} {x['terms']}" for x in p["prices"].values())))
+    known, things = _key_words(entry) | _COMMON, {w for p in ours for w in _key_words(f"{p['name']} {p['delivers']}")} - _COMMON
+    for slot in (m.output.get("slots") or {}).values():
+        for s in sentences(re.sub(r"\{\{.*?\}\}", "", str(slot))):
+            if (shown := _SHOWN.search(s)) and not _SHOWN.search(entry):
+                yield Finding("R06", "never", f"it offers to show something that the offer does not have: {shown[0]}")
+            if s.endswith("?") or re.match(r"(?:I|You (?:are|lead|run|manage|have|build)|Your)\b", s) or not re.search(r"\b(?:we|our|it)\b", s, re.I) and not things & _key_words(s):
+                continue
+            new = {w for w in _key_words(s) - known if w + "e" not in known and w.removesuffix("ed") not in known and w.removesuffix("ing") not in known}
+            if len(new) > 1:
+                yield Finding("R06", "never", f"it says something of us or the product that the offer does not say ({', '.join(sorted(new))}). Say only what the offer says, in its words, or ask a question instead")
+
+
 @enforces("R07")
 def reply_with_instructions(m: Message):
     replies = [x for x in m.history if x["id"] == m.reply_to]
@@ -703,7 +729,7 @@ def _words(text: str) -> set[str]:
 
 
 CHECKS = [opted_out, audience, follow_up_limits, said_before, one_person_per_company, one_channel_per_person, public_channels,
-          renders, typed_prices, old_price, discounts, typed_figures,
+          renders, typed_prices, old_price, discounts, typed_figures, unbacked_properties,
           reply_with_instructions, templates, facts_still_good, other_prospects, not_offered, promises, deals, internal_names, channel_targets, start_dates, start_closed, start_refused, slot_as_start, free_times, consistent, said_as_done]
 
 
