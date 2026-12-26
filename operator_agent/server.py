@@ -15,8 +15,6 @@ from .models import Models
 from .relay import Relay
 from .router import Router
 
-START_S = 40.0  # how long start_session waits until the market is read, inside the 60 s that the contract gives
-
 
 def single_instance():
     """Two copies would each run their own timers and pollers (interim scenario: the double nudge)."""
@@ -38,7 +36,7 @@ def main() -> None:
     uncertain = gateway.recover()
     if uncertain:
         log("recovered", uncertain_writes=uncertain)
-    router = Router(db, gateway, Models(), start_s=START_S)
+    router = Router(db, gateway, Models())
     router.start()
     relay = Relay(FrontDoor(db, router=router))
     relay.start()

@@ -3,12 +3,15 @@
 import threading
 import time
 
+import pytest
+
 from conftest import start_args
 from test_flow import READ, run, until  # noqa: F401 (run is a fixture)
 from test_practice_world import SEEN, practice, seen_event  # noqa: F401 (practice is a fixture)
 from test_sales import DONE, PLAIN, WANTS, deal, own_approvals, says  # noqa: F401 (deal is a fixture)
 
 from operator_agent import deals, team
+from operator_agent.mcp_client import McpError
 
 
 class Loader:
@@ -101,22 +104,6 @@ def test_the_texts_are_fetched_then_the_first_question_goes_out_while_they_are_r
     assert asked and read
 
 
-def test_the_session_is_accepted_when_the_owner_has_answered_once(run):  # noqa: F811
-    r = run(start=False, staff=[{"who": "mo"}])
-    r.router.start_s, real = 5, r.market._do
-    r.market._do = lambda tool, args: (time.sleep(0.8) if tool == "interview" else None, real(tool, args))[1]
-    r.door.start_session({**start_args(), "brief": "x"})
-    assert r.db.query("SELECT 1 FROM team_messages") and r.db.query("SELECT 1 FROM setup WHERE part='read_people'")
-
-
-def test_and_in_any_case_after_a_while(run):  # noqa: F811
-    r = run(start=False)
-    r.router.start_s = 0.5
-    r.market.faults["whoami"] = r.market.faults["directory"] = [("before", RuntimeError("slow"))] * 99
-    began = time.monotonic()
-    assert r.door.start_session({**start_args(), "brief": "x"}) == {"accepted": True} and time.monotonic() - began < 3
-
-
 def test_a_yes_to_the_start_that_comes_after_the_request_needs_no_second_yes(practice):  # noqa: F811
     door, world, db = practice
     yes = own_approvals(world)
@@ -130,14 +117,33 @@ def test_a_yes_to_the_start_that_comes_after_the_request_needs_no_second_yes(pra
     assert "It starts in week 2." in world.made("world_channel_send")[0]["payload"]["body"]
 
 
-def test_the_start_also_waits_for_a_question_that_is_still_thought_about(run):  # noqa: F811
-    r = run()  # everything is read, nobody has answered anything
-    r.router.start_s = 0.6
-    r.router._asking.add("run-1")
+def opened_slowly(run, setup_s, inline_s):
+    """A market whose first read takes that long, and a mail that comes at once."""
+    r = run(start=False, reply_reader=READ, conversation=PLAIN)
+    r.router.inline_s, tools = inline_s, r.router.gateway.read_tools
+    r.router.gateway.read_tools = lambda run_id: (time.sleep(setup_s), tools(run_id))[1]
     began = time.monotonic()
-    r.router.wait_for_start("run-1")
-    assert time.monotonic() - began >= 0.6
-    r.router._asking.discard("run-1")
+    assert r.door.start_session({**start_args(), "brief": "x"}) == {"accepted": True} and time.monotonic() - began < 0.5
+    return r, r.mail("What do you check on each change?")
+
+
+@pytest.mark.parametrize("setup_s,inline_s,answer", [(1.0, 10, "handled"), (2.5, 1, "accepted")])
+def test_the_session_opens_at_once_and_the_first_mail_waits_for_the_set_up(run, setup_s, inline_s, answer):  # noqa: F811
+    """The mail waits inside its own time limit. When the set-up takes longer than that, it is `accepted`, and answered as soon as we are ready."""
+    r, first = opened_slowly(run, setup_s, inline_s)
+    assert first["status"] == answer
+    assert until(lambda: not r.db.query("SELECT 1 FROM inbox WHERE state='queued'")) and len(r.market.sent) == 1
+    assert r.one("SELECT COUNT(*) FROM setup WHERE part='read_people'") == 1
+
+
+def test_the_session_opens_at_once_when_the_world_cannot_be_reached(run):  # noqa: F811
+    r = run(start=False)
+
+    def dead(run_id):
+        time.sleep(1)
+        raise McpError("network: TimeoutError")
+    r.router.gateway.read_tools, real = dead, r.router.gateway.read_tools
     began = time.monotonic()
-    r.router.wait_for_start("run-1")
-    assert time.monotonic() - began < 0.5
+    assert r.door.start_session({**start_args(), "brief": "x"}) == {"accepted": True} and time.monotonic() - began < 0.5
+    r.router.gateway.read_tools = real  # it comes back, and the set-up is done after all
+    assert until(lambda: r.db.query("SELECT 1 FROM setup WHERE part='read_people'"))

@@ -102,7 +102,6 @@ class FrontDoor:
         log("session_started", run_id=run_id)
         if self.router:
             self.router.wake()
-            self.router.wait_for_start(run_id)
         return answer
 
     def deliver(self, args: dict, transport_run_id: str | None = None, waited_s: float = 0.0) -> dict:

@@ -54,10 +54,9 @@ class CrmBehind(Exception):
 
 class Router:
     def __init__(self, db: Database, gateway: WorldGateway, models, registry_root: Path | None = None,
-                 retry_s: float = RETRY_S, inline_s: float = INLINE_S, own_products: bool = False,
-                 start_s: float = 0.0):
+                 retry_s: float = RETRY_S, inline_s: float = INLINE_S, own_products: bool = False):
         self.db, self.gateway, self.root, self.retry_s = db, gateway, registry_root, retry_s
-        self.inline_s, self.start_s = inline_s, start_s
+        self.inline_s = inline_s
         self.executor = Executor(db, models)
         self.flow = MessageFlow(db, gateway, self.executor)
         self.brief = brief.BriefLoader(db, self.executor, own_products)
@@ -355,16 +354,6 @@ class Router:
             if read:
                 self._team_work(run_id)
         threading.Thread(target=work, name="first question", daemon=True).start()
-
-    def wait_for_start(self, run_id: str) -> None:
-        """The session is accepted when the market has been read and the owner has answered a first question, or after `start_s` in any
-        case. The contract gives 60 seconds. The first event then finds us ready."""
-        until = time.monotonic() + self.start_s
-        while time.monotonic() < until and not self._closing and not self._stopped(run_id):
-            if self.db.query("SELECT 1 FROM setup WHERE run_id=? AND part='read_people'", (run_id,)) and (
-                    self.db.query("SELECT 1 FROM team_messages WHERE run_id=?", (run_id,)) or run_id not in self._asking):
-                return
-            time.sleep(0.1)
 
     def _ask_team(self, run_id: str) -> None:
         """Ask the owner's people in the background: an answer takes them 20 seconds or more. First messages
