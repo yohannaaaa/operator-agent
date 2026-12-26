@@ -24,13 +24,13 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 ## Known gaps
 
 - Three practice runs so far, all before part 1. Nothing built in part 1 (run-3 fixes, live binding, lead agent, learning) or part 2 has been in a live run yet;
-  with the real models it has been through one rehearsal on recorded answers.
+  with the real models it has been through two rehearsals on recorded answers.
 - **The submitted sales week was written by fixed rules, not by a model** (`market/scripted.py`). It proves what happens around the model, not what a model writes. RESULTS.md says so. A week with the real
   free models is to replace it.
 - We wrote the prospects, the owner and the rules that play the model. That they fit together is therefore no surprise; faults of the system are what the week can show.
 - A pilot in the sales week is handed to the Week 2 harness and tracked, but the harness has no client to ask in test mode and builds its own template. No change was delivered to anyone.
 - The calls that our ledger counts begin with part 2a. Calls made earlier the same day are not in it, nor are calls of other programs with the same key.
-- How many calls a run needs is known from one rehearsal of the practice events. A graded run is longer and its need is not known.
+- How many calls a run needs is known from two rehearsals of the practice events (`data/logs/rehearse-16.txt`, `rehearse-17.txt`; the logs stay on this machine). A graded run is longer and its need is not known.
 - Forgetting covers our database. The process log on this machine, files exported before the request, the CRM and mails already sent are not cleaned. A request in words we do not
   know is read as an ordinary mail, or as an opt-out.
 - A size rule is checked only when its sentence is plain, such as "no teams under ten people". One with a condition or about an offer stays text for the agents, and the owner is told.
@@ -45,6 +45,10 @@ script writes. What broke, and what was done about it, is in FAILURES.md.
 - Free models share one limit per minute. Under load, answers are late rather than lost.
 - An owner change that cannot be loaded holds back every message until it can.
 - Nothing reminds the owner of an approval that stays open.
+- An order that waits because of a rule goes ahead when the owner says yes to that request in the approval tool, or takes the rule back. A yes written
+  anywhere else (a chat, a changed brief) is not taken as the approval of that order. Whether a live world lets an owner change a refusal is not known.
+- Whether a rule wants a written yes is read from its words; an unusual wording can be missed, and then the rule waits only as far as the model said so.
+- A person whom a rule names by a role is matched by words ("Head of Operations", "ops"). A role in quite other words is not found; then the owner is asked.
 - Public posts are not built.
 - A customer hears that an order is placed, not how it goes on.
 - The live calendar and order tools have each been used once (practice run 3); the quote tool never.

@@ -17,6 +17,7 @@ from .log import log
 from .context import ContextError, Task
 from .log import now_iso
 from .models import ModelError
+from .people import named_in, staff
 from .pipeline import ProspectView, escalate, lease, start_topic
 from .policy import asked_for, start_rule
 from .registry import Registry, RunRegistry
@@ -101,16 +102,16 @@ class Deals:
                          f" nobody has plainly agreed ({said or 'nobody could be asked'}). Please settle it.", kind="notice")
 
     def _whom_to_ask(self, run_id: str, rule: dict) -> list[str]:
+        """Whom the rule names, as the world lists them; the owner in place of anyone it does not list."""
         if {"ask_person", "list_team"} & set(self.gateway.unavailable(run_id)):
             return []
         words = f"{rule.get('quote', '')} {rule['text']}"
         try:
-            team = [str(p["id"]) for p in self.gateway.read(run_id, "list_team")]
+            named, unknown = named_in(words, staff(self.db, self.gateway, run_id))
         except McpError:
             return []
-        named = [p for p in team if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", words)]
         owner = self.db.query("SELECT person FROM owner_person WHERE run_id=?", (run_id,))
-        return named or [r[0] for r in owner]
+        return list(dict.fromkeys([*named, *(r[0] for r in owner if unknown or not named)]))
 
     def _ask(self, view: ProspectView, topic: str, person: str, question: str, reg: Registry, trigger: str) -> None:
         try:

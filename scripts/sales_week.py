@@ -100,7 +100,7 @@ class Agent:
 
 def main() -> None:
     models = next((a for a in sys.argv[1:] if a in ("scripted", "free")), "scripted")
-    folder = ROOT / "data" / "sales-week" / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{models}"
+    folder = ROOT / "data" / "sales-week" / f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{models}-{os.getpid()}"
     folder.mkdir(parents=True)
     shutil.copytree(ROOT / "registry", folder / "registry")
     for binding in (ROOT / "market" / "registry" / "bindings").glob("*.yaml"):

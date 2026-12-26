@@ -105,6 +105,16 @@ class Message:
         except RenderError as e:
             self.render_error = e
 
+    def amounts(self) -> list[int]:
+        """Every price this message names, in cents."""
+        named = refs(f"{self.output.get('subject') or ''}\n{self.output.get('body') or ''}", "price")
+        return [self.reg.product[p]["prices"][k]["amount_cents"] for p, k in named if k in self.reg.product.get(p, {"prices": {}})["prices"]]
+
+    def terms(self) -> list:
+        """What a yes to this message is about in substance: what is ordered, at what price, and what is given away."""
+        return [sorted([a["product"], a["price"], self.view.ordered_prices().get((a["product"], a["price"]), self.reg.product[a["product"]]["prices"][a["price"]]["amount_cents"])]
+                       for a in self.actions if a["type"] == "order_pilot"), sorted(set(self.amounts())), self.output.get("discount") or ""]
+
     def told_before(self, a: dict) -> int | None:
         """The price we last told this person for what they order now, when it is not the price in force any more."""
         product, key = a["product"], a["price"]
@@ -295,7 +305,7 @@ def typed_prices(m: Message):
     if MONEY.search(m.typed):
         yield Finding("R04", "never", "a price is typed in; use {{price:product/key}}")
     if refs(m.raw_subject + m.raw_body, "price"):
-        yield from needs_owner(m.reg, "price_quote", "it quotes a price")
+        yield from needs_owner(m.reg, "price_quote", "it quotes a price", m.amounts())
 
 
 @enforces("R05")
@@ -429,7 +439,7 @@ def deals(m: Message):
                 yield Finding("R08", "wait", "we did not find that they asked for a pilot")
             yield from needs_owner(m.reg, "pilot_order", f"it orders {a['product']} at {money(product['prices'][a['price']])} for {m.prospect['company']}"
                                    + (f". We told them {money({**product['prices'][a['price']], 'amount_cents': told})} before; the price has changed since, and the message says so"
-                                      if (told := m.told_before(a)) else ""))
+                                      if (told := m.told_before(a)) else ""), [m.view.ordered_prices().get((a["product"], a["price"]), product["prices"][a["price"]]["amount_cents"])])
 
 
 _DONE = {"book_call": re.compile(r"\b(?:call|meeting)\b[^.!?]*\b(?:is|has been|was)\s+(?:now\s+)?(?:booked|scheduled|confirmed)\b|\b(?:booked|scheduled)\s+(?:a|our|your|the)\s+(?:\w+\s+)?(?:call|meeting)\b", re.I),
@@ -521,13 +531,19 @@ def may_follow_up(db: Database, view: ProspectView, reg: Registry) -> bool:
     return not any(f.tier == "never" for check in (opted_out, audience, follow_up_limits, channel_targets) for f in check(m))
 
 
+def _concerns(rule: dict, amounts: list[int] | None) -> bool:
+    """Whether a rule about sums over or under a limit is about one of these. Without an amount to look at it is."""
+    limit = rule.get("params", {}).get("amount")
+    return not limit or not amounts or any(a > limit["over"] if "over" in limit else a < limit["under"] for a in amounts)
+
+
 @enforces("R22")
-def needs_owner(reg: Registry, action: str, reason: str) -> list[Finding]:
+def needs_owner(reg: Registry, action: str, reason: str, amounts: list[int] | None = None) -> list[Finding]:
     """Findings for an action kind that the rules or the owner entry send to the owner. The owner's word in
     R22 lifts only our own defaults: a rule with a quote was stated in this run, and it stands."""
     freed = action in reg.rule.get("R22", {}).get("params", {}).get("no_approval_needed", [])
     out = [Finding(r["id"], r["tier"], reason) for r in reg.rule.values()
-           if action in r.get("params", {}).get("actions", [])
+           if action in r.get("params", {}).get("actions", []) and _concerns(r, amounts)
            and not (freed and r["tier"] == "wait" and r["id"].startswith("R") and "quote" not in r)]
     if not out and not freed and any(action in o["approves"] for o in reg.owner.values()):
         out = [Finding(None, "wait", reason)]

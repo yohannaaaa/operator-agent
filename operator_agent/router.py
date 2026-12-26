@@ -719,12 +719,26 @@ class Router:
         self._each(run_id, problems, [tuple(r) for r in self.db.query(
             "SELECT d.prospect_id, a.id, a.world_id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=?"
             " AND a.state='requested' AND a.world_id IS NOT NULL ORDER BY a.rowid", (run_id,))], look)
+        def look_again(_: str, row_id: str, world_id: str, rules: str) -> None:
+            now = RunRegistry(self.db, run_id).current().rule
+            yes = self.gateway.read(run_id, "get_approval", approval_id=world_id)["decision"] == "approved"
+            back = not any(now[r].get("quote") and now[r]["tier"] in ("wait", "never") for r in json.loads(rules) if r in now and r != brief.SCOPE_RULE)
+            with self.db.tx() as con:
+                if yes:
+                    con.execute("UPDATE approvals SET state='approved' WHERE id=?", (row_id,))
+                if yes or back:
+                    con.execute("UPDATE holds SET state='approved' WHERE approval_id=?", (row_id,))
+
+        self._each(run_id, problems, [tuple(r) for r in self.db.query(
+            "SELECT h.prospect_id, a.id, a.world_id, a.rules_json FROM holds h JOIN approvals a ON a.id=h.approval_id WHERE h.run_id=? AND h.state='open'", (run_id,))], look_again)
         # Before anything goes on: a note may also say what needs the owner's yes at all, or forbid something.
         self.team.learn(run_id)
         # Also those a crash left decided but not acted on.
         done = self._each(run_id, problems, [tuple(r) for r in self.db.query(
             "SELECT d.prospect_id, a.id FROM approvals a JOIN drafts d ON d.id=a.draft_id WHERE a.run_id=? AND a.state!='requested'"
             " AND d.state='waiting' ORDER BY a.rowid", (run_id,))], lambda person, approval: self.flow.resume(approval))
+        done += self._each(run_id, problems, [(h["prospect_id"], h) for h in self.db.query("SELECT * FROM holds WHERE run_id=? AND state='approved'", (run_id,))],
+                           lambda person, hold: f"what waited for you: {self.flow.release(hold, 'approval')}")
         if not done and not any(counts.values()):
             return ""
         return f"{counts['approved']} approved, {counts['rejected']} rejected" + (f"; {'; '.join(done)}" if done else "")

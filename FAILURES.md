@@ -4,6 +4,9 @@ Newest first. The reports in `docs/reports/` have the details.
 
 | Seen in | What broke | Cause | Now |
 |---|---|---|---|
+| The tutors' notes, before practice run 4 | A rule that wants the owner's written yes led to a second request after "approval is not needed unless one of my rules asks for it" | A refusal with a note always meant a new draft and a new request | One request with the rule quoted; the order waits, the customer and the owner are told, and each heartbeat looks at that one request |
+| Own tests for those notes | "Never send a new template without my written approval" was not enforced when the model did not name the action, and the owner's general note freed it | Only the actions that the model named were held | The code reads from the owner's words what the rule is about |
+| The tutors' notes, before practice run 4 | People whom a rule names by role alone were not found; when one of two was found, the other was left out in silence | Only an id written in the rule was looked for | By id, name or role in the world's own list; the owner stands in for anyone who is not in it |
 | Our sales week | "Please delete all my data and do not contact me again" was taken as an opt-out only | Any "not" in the sentence counted as a no to the deletion | Only a "not" before the word counts; a person can now be forgotten with everything we hold |
 | Our sales week | A team of nine got a first message, though the owner sells to no team under ten | A rule about size was loaded as text; no code checked it | A size limit in a rule is compared with the CRM's size before a model writes |
 | Our sales week | The second follow-up said the same as the first, word for word | Nothing compared a message with those before it | The policy stops an automatic message that repeats one |

@@ -19,6 +19,7 @@ from .db import Database
 from .gateway import WorldGateway
 from .log import log
 from .models import ModelError
+from .people import staff
 from .registry import RunRegistry
 
 MAX_QUESTION = 200   # characters
@@ -67,7 +68,7 @@ class Team:
         if not entry or {"list_team", "ask_person"} & set(self.gateway.unavailable(run_id)):
             return []
         most, out = entry.get("max_questions_per_person", MOST_PER_PERSON), []
-        for p in self.gateway.read(run_id, "list_team"):
+        for p in staff(self.db, self.gateway, run_id):
             asked = self._asked(run_id, str(p["id"]))
             if any(q["answer"] is None for q in asked) or not any(q["topic"] == "done" for q in asked) and len(asked) < most:
                 out.append(p)

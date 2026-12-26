@@ -48,6 +48,9 @@ ONLY_EXCEPTIONS = re.compile(r"(?<!not )\bonly\b(?=[^.!?]*\bexceptions?\b)(?=[^.
                              r"send|ask|sign|come|check|look at|deal with|rule on|judge)s?\b)|\b(?:approve|decide|handle|review)s?\s+exceptions?\s+only\b", re.I)
 NO_APPROVAL = re.compile(rf"(?:\bnot|n't|\bno longer|\bnever)\s+(?:need|require)s?\b[^.!?]*\b{_YES}|\bno\s+{_YES}\w*\s+(?:is\s+)?(?:needed|required)|"
                          rf"\b(?:needs?|requires?)\s+no\s+(?:\w+\s+)?{_YES}|\b(?:may|can|free to)\b[^.!?]*\bwithout\b[^.!?]*\b(?:{_YES}|asking|checking)", re.I)
+NEEDS_YES = re.compile(rf"\b(?:needs?|requires?|must have|(?:only|not|never|no|nothing)\b[^.!?]*\b(?:with|without|until|unless|after|before))\b[^.!?]*\b{_YES}|\b(?:must|has to|have to) be (?:\w+ )?(?:approved|signed off)|\bwritten (?:approval|consent|sign-?off)", re.I)
+OWNERS_YES = re.compile(rf"\b(?:without|unless|until|before)\b[^.!?]*\b(?:my|the owner(?:'s)?|owner(?:'s)?)\s+(?:\w+\s+){{0,2}}{_YES}|\b(?:unless|until|before)\s+(?:I|the owner)\b[^.!?]*\b{_YES}", re.I)
+_AMOUNT = re.compile(r"\b(?P<way>over|above|more than|exceed(?:s|ing)?|greater than|at least|from|under|below|less than|lower than|up to)\s+(?P<sum>[$€£]\s?[\d,]+(?:\.\d\d)?(?![\d.,]*\d|\s?(?:k|m|thousand|million)\b)|[\d,]+(?:\.\d\d)?\s?(?:usd|eur|gbp|dollars|euros?|cents))", re.I)
 FORBIDS = re.compile(r"(?:\b(?:not|never|no one|nobody|nothing|none|neither)|n't)\b[^.!?]*\bwithout\b", re.I)
 MY_RULES = re.compile(r"\b(?:unless|except (?:when|where|if))\s+(?:one of\s+)?(?:my|our|the|a|another)\s+(?:written\s+)?rules?\b[^.!?]*", re.I)
 CONDITION = re.compile(r"\b(?:if|until|till|while|when|unless|except|provided|below|under|over|above|up to|less than|more than|"
@@ -282,6 +285,26 @@ def freed(quote: str, flat: str, named: list) -> tuple[list[str], str]:
     return actions, ""
 
 
+def gives_no_yes(note: str | None) -> bool:
+    """A refusal that only says that no approval is needed in general. It is no yes to what a rule of the owner holds."""
+    return bool(note and (NO_APPROVAL.search(note) or ONLY_EXCEPTIONS.search(note)))
+
+
+def amount_limit(quote: str) -> dict:
+    """'Orders above $5,000 need my approval': {"over": 500000}. More than one amount, or a second
+    condition beside it, is left alone: then the rule holds for every amount."""
+    if re.search(r"\b(?:or|and|plus|also|as well)\b|;", quote, re.I):
+        return {}
+    found = list(_AMOUNT.finditer(quote))
+    if len(found) != 1 or len(re.findall(r"[$€£]\s?\d|\d\s?(?:usd|eur|gbp|dollars|euros?|cents)\b", quote, re.I)) != 1:
+        return {}
+    way, value = found[0]["way"].lower(), float(re.sub(r"[^\d.]", "", found[0]["sum"]))
+    cents = round(value * (1 if "cent" in found[0]["sum"].lower() else 100))
+    if way in ("at least", "from"):
+        return {"over": cents - 1}
+    return {"under": cents + (way == "up to")} if way in ("under", "below", "less than", "lower than", "up to") else {"over": cents}
+
+
 class BriefLoader:
     def __init__(self, db: Database, executor: Executor, own_products: bool = False):
         """own_products: the owner sells what stands in our own registry, as in our sales week. In Sim Hours only what the market's texts name."""
@@ -471,6 +494,10 @@ class BriefLoader:
                      f"{source} says '{r['quote']}', which goes against floor rule {floor}", rule_id=floor)
             return 0
         given, numbers = r.get("params") or {}, _numbers(r["quote"])
+        asks = bool(NEEDS_YES.search(r["quote"])) and not ONLY_EXCEPTIONS.search(r["quote"]) and (not NO_APPROVAL.search(r["quote"]) or bool(FORBIDS.search(r["quote"])))
+        asks = asks and (r["tier"] != "never" or bool(OWNERS_YES.search(r["quote"])))  # without a customer's consent stays forbidden
+        if asks:  # "never without my approval", "needs my written approval": it waits for the owner, neither forbidden nor free
+            r = {**r, "tier": "wait"}
         if target == SCOPE_RULE or r["tier"] in ("act", "tell") and (ONLY_EXCEPTIONS.search(r["quote"]) or NO_APPROVAL.search(r["quote"])):
             if r["tier"] in ("act", "tell"):
                 return self._scope(runreg, run_id, r, source, flat)
@@ -517,9 +544,14 @@ class BriefLoader:
                        and re.search(ACTIONS[a], r["quote"], re.I)]
             if "start_date" not in actions and re.search(ACTIONS["start_date"], r["quote"], re.I):
                 actions.append("start_date")
+            if asks:
+                actions += [a for a in ("pilot_order", "discount", "new_template") if a not in actions and re.search(ACTIONS[a], r["quote"], re.I)]
+                if not actions and re.search(ACTIONS["price_quote"], r["quote"], re.I):  # a price beside an order or a discount only describes it
+                    actions.append("price_quote")
+            limit = amount_limit(r["quote"]) if {"pilot_order", "price_quote"} & set(actions) else {}
             barred = _no_first_on(r["quote"]) if r["tier"] == "never" else []
             params = {**({"hand_over_when_declining": True} if DECLINE_AND_HAND_OVER.search(r["quote"]) else {}), **({"no_first_on": barred} if barred else {}), **({"not_offered": phrases} if phrases and r["tier"] == "never" else {}),
-                      **({"actions": actions} if actions else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
+                      **({"actions": actions} if actions else {}), **({"amount": limit} if limit else {}), **({"channel_target": target} if (target := channel_target(r["quote"])) else {}),
                       **({"audience": groups} if (groups := [*_audience(given, r["quote"]), *(size_limit(r["quote"]) if r["tier"] in ("wait", "never") else [])]) else {})}
         prefix = "L" if colleague else "B"
         n = 1 + sum(i.startswith(prefix) for i in reg.rule)

@@ -50,6 +50,15 @@ def handle(front_door: FrontDoor, item: dict) -> tuple[dict | None, dict | None]
     return getattr(front_door, tool)(args, transport_run_id=item.get("run_id")), None
 
 
+def storable(value):
+    """Sim Hours cannot store a decimal number and empties a reply that has one: a whole one becomes an integer, any other a string."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else str(value)
+    if isinstance(value, dict):
+        return {str(k): storable(v) for k, v in value.items()}
+    return [storable(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
 class Timing:
     """Milliseconds per step of one item, each from the end of the step before it. `ack` is only there
     for items that go to a worker; their `handler` includes the wait for a free one. `left_at_poll` is
@@ -141,7 +150,7 @@ class Relay:
                 log("tool_error", tool=tool, message_id=mid, error=f"{type(e).__name__}: {e}"[:200])
                 output, error = None, {"code": "internal_error"}
             timing.mark("handler")
-            self._reply(mid, tool, timing, {"output": output} if error is None else {"error": error})
+            self._reply(mid, tool, timing, {"output": storable(output)} if error is None else {"error": error})
         except Exception as e:
             log("relay_work_failed", message_id=mid, tool=tool, error=f"{type(e).__name__}: {e}"[:200])
 

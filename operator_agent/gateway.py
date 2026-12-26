@@ -64,7 +64,7 @@ INTENTS = {
     "order_status": (False, {"order_id"}, {"status"}),
     "list_documents": (False, set(), {"id"}),
     "read_document": (False, {"document_id"}, {"text"}),
-    "list_team": (False, set(), {"id", "suggested?"}),  # suggested: questions the world itself says this person can be asked
+    "list_team": (False, set(), {"id", "role?", "suggested?"}),  # suggested: questions the world itself says this person can be asked
     "channel_metrics": (False, {"from_channel?"}, {"roi_pct?", "cac_cents?", "spend_cents?"}),
     "list_owner": (False, set(), {"id"}),  # the owner alone, as the world marks them; never their colleagues
     "ask_person": (False, {"person", "question"}, {"answer"}),

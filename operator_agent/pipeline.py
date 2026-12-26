@@ -280,12 +280,13 @@ class ProspectView:
                           " AND conflicted=0 ORDER BY id")
         return [f for f in rows if clock.days_between(f["fetched_at"], self.now) <= max_age_days]
 
-    def set_state(self, state: str) -> None:
+    def set_state(self, state: str, waits: bool = False) -> None:
+        """waits: an order of theirs waits for the owner, which counts for more than the call that is booked."""
         with self.db.tx() as con:
             # A booked call or an order is a fact; a later question that goes to the owner does not undo it.
             con.execute("UPDATE prospects SET state=? WHERE run_id=? AND id=? AND opted_out=0 AND NOT"
-                        " (state IN ('call_booked', 'pilot_ordered') AND ? IN ('handed_to_owner', 'declined'))"
-                        " AND NOT (state='pilot_ordered' AND ?='call_booked')", (state, self.run_id, self.id, state, state))
+                        " ((state='pilot_ordered' OR state='call_booked' AND NOT ?) AND ? IN ('handed_to_owner', 'declined'))"
+                        " AND NOT (state='pilot_ordered' AND ?='call_booked')", (state, self.run_id, self.id, waits, state, state))
 
     def opt_out(self) -> None:
         with self.db.tx() as con:

@@ -20,7 +20,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from . import brief, pipeline, policy
-from .context import ContextError, Task
+from .context import Context, ContextError, Task
 from .db import Database
 from .deals import Deals, NotDone, dropped, tidy, unasked
 from .executor import Executor
@@ -60,6 +60,8 @@ class State(TypedDict, total=False):
     registry: str      # the registry fingerprint `decide` looked at
     approval_id: str
     outcome: str
+    given: str         # a message that was held and may go out now, as it was written
+    holding: bool      # this message only says that something waits; it never asks for an approval itself
 
 
 class MessageFlow:
@@ -76,11 +78,11 @@ class MessageFlow:
 
     # ---- driving it --------------------------------------------------------------------------
     def run(self, run_id: str, prospect_id: str, kind: str, channel: str, occurrence: str, trigger: str,
-            reply_to: str | None = None) -> str:
+            reply_to: str | None = None, given: str = "", approval_id: str = "") -> str:
         """Start this message, or go on where it stopped. Returns what came of it."""
         thread = f"{run_id}:{prospect_id}:{occurrence}"
         state = {"run_id": run_id, "prospect_id": prospect_id, "kind": kind, "channel": channel, "occurrence": occurrence,
-                 "trigger": trigger, "reply_to": reply_to, "tries": 0, "feedback": ""}
+                 "trigger": trigger, "reply_to": reply_to, "tries": 0, "feedback": "", "given": given, "approval_id": approval_id, "holding": False}
         with pipeline.lease(self.db, f"{run_id}:{prospect_id}"):
             return self._go(thread, state)
 
@@ -141,8 +143,9 @@ class MessageFlow:
         agent, tries = reg.agent[AGENT_FOR[s["kind"]]], s["tries"] + 1
         thread = f"{s['run_id']}:{s['prospect_id']}:{s['occurrence']}"
         slots = self.deals.free_slots(view) if s["kind"] == "reply" else ()
+        given = json.loads(s["given"]) if s.get("given") and tries == 1 else None
         try:
-            output, ctx = self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"], slots=slots),
+            output, ctx = (given, Context("")) if given else self.executor.run(s["run_id"], agent, Task(reg, view, s["kind"], feedback=s["feedback"], slots=slots),
                                             s["trigger"], thread)
         except ContextError as e:  # part of it would have to be left out, and we do not write from half a memory
             return self._too_long(s, view, e)
@@ -163,7 +166,7 @@ class MessageFlow:
                         (draft_id, s["run_id"], s["prospect_id"], s["occurrence"], s["kind"], s["channel"], agent["id"],
                          s["reply_to"], json.dumps(output), json.dumps(ctx.fact_ids), now_iso()))
         s = {**s, "draft_id": draft_id}
-        update = {"draft_id": draft_id, "tries": tries, "approval_id": ""}
+        update = {"draft_id": draft_id, "tries": tries, "approval_id": s["approval_id"] if given else "", "holding": False}
         if unwanted and not output["body"]:
             if tries < MAX_TRIES:
                 again = self._again(s, "blocked", "it only spoke of something they did not ask for. Answer what they asked, with no call and no order")
@@ -251,6 +254,8 @@ class MessageFlow:
         floor = [f for f in verdict.findings if f.floor]
         if floor:  # no approval can lift a floor rule
             return self._hand_over(s, view, floor[0].reason, floor[0].rule, summary)
+        if s.get("holding") and verdict.tier in ("never", "wait"):
+            return self._hand_over(s, view, f"{draft['output']['reason']} They were not told so: {reasons}", verdict.rules[0], summary)
         if verdict.tier == "never":
             if s["tries"] < MAX_TRIES and all(f.redraft for f in verdict.at("never")):
                 return self._again(s, "blocked", reasons, summary)
@@ -268,6 +273,18 @@ class MessageFlow:
         covers = [verdict.subject, verdict.body, m.actions, seen, template and template_text(template)]
         fingerprint = hashlib.sha256(json.dumps(covers).encode()).hexdigest()
         approval = self._approval(s.get("approval_id"))
+        ruled = [m.reg.rule[f.rule] for f in verdict.at("wait") if f.rule in m.reg.rule and m.reg.rule[f.rule].get("quote")]
+        hold = self._hold(s, m, ruled)
+        if hold and hold["state"] == "approved" and not approval:  # they ask for the very same again, and the yes to it has just come
+            approval = self._approval(hold["approval_id"])
+            update["approval_id"] = hold["approval_id"]
+        no_yes = bool(approval and approval["state"] == "rejected" and ruled and brief.gives_no_yes(approval["note"]))
+        if no_yes and s["kind"] != "reply":  # they asked for nothing, so there is nothing to tell them
+            why = "; ".join(f"{r['id']}: \"{r['quote']}\"" for r in ruled)
+            escalate(self.db, s["run_id"], view.subject, f"a {s['kind'].replace('_', '-')} message was not sent. A rule wants your written approval ({why}), and the request has none")
+            return self._end(s, "rejected", "a rule wants the owner's written approval, and there is none", summary)
+        if no_yes or hold and hold["state"] == "open" and not approval:
+            return self._keep_waiting(s, view, m, ruled, hold["approval_id"] if hold else approval["id"])
         if approval and approval["state"] == "rejected":
             if approval["note"] and s["tries"] < MAX_TRIES:
                 return self._again(s, "rejected", f"the owner said: {approval['note']}", summary)
@@ -275,7 +292,7 @@ class MessageFlow:
                 view.set_state("handed_to_owner")
                 self._settle(s, "handed_over", "the owner said no to our answer, so the conversation is theirs")
             return self._end(s, "rejected", "the owner said no", summary)
-        if (approval and approval["state"] == "approved" and approval["fingerprint"] == fingerprint
+        if (approval and approval["state"] == "approved" and (approval["fingerprint"] == fingerprint or hold and hold["approval_id"] == approval["id"])
                 and set(verdict.rules) <= set(json.loads(approval["rules_json"]))):
             if template and "R09" in verdict.rules:
                 runreg.approve_template(template["id"], template_text(template), approval["id"])
@@ -287,6 +304,48 @@ class MessageFlow:
                         " VALUES (?,?,?,?,?)", (approval_id, s["run_id"], s["draft_id"], json.dumps(verdict.rules), fingerprint))
         return Command(goto="request_approval", update={**update, "approval_id": approval_id})
 
+    def _hold(self, s: State, m: policy.Message, ruled: list[dict]) -> sqlite3.Row | None:
+        """What already waits for the owner's written yes, when this message wants the very same."""
+        if not ruled or s["kind"] != "reply":
+            return None
+        rows = self.db.query("SELECT * FROM holds WHERE run_id=? AND prospect_id=? AND state IN ('open', 'approved')", (s["run_id"], s["prospect_id"]))
+        return next((r for r in rows if json.loads(r["terms_json"]) == json.loads(json.dumps(m.terms()))), None)
+
+    def _keep_waiting(self, s: State, view: ProspectView, m: policy.Message, ruled: list[dict], approval_id: str) -> Command:
+        """A rule asks for the owner's written yes, and there is none. It is not asked for again: they are told that it waits, the owner gets the
+        reason, and each heartbeat looks at the one request (router._approvals)."""
+        output = pipeline.draft(self.db, s["draft_id"])["output"]
+        orders = [a for a in m.actions if a["type"] == "order_pilot"]
+        what = " and ".join(dict.fromkeys(f"Your order of {m.reg.product[a['product']]['name']}" for a in orders)) or "What you asked for"
+        first = (view.record()["name"] or "").split()
+        body = (f"Hi {first[0]},\n\n" if first else "") + (f"{what} waits for the owner's written approval, and I cannot confirm it before that."
+                f" Nothing is {'ordered' if orders else 'agreed'} yet. I have passed it on to the owner.")
+        quotes = "; ".join(dict.fromkeys(f"{r['id']}: \"{r['quote']}\"" for r in ruled))
+        world_id = self._approval(approval_id)["world_id"]
+        left = {**output, "body": body, "actions": [a for a in m.actions if a not in orders], "commitments": [], "discount": None, "next": "send_and_hand_to_owner",
+                "reason": f"{_asked(view.last_reply())} It waits for your written approval, because of {quotes}. Request {world_id} has none. We look at that"
+                          " request again at every heartbeat and do not ask a second time."[:900]}
+        with self.db.tx() as con:
+            con.execute("INSERT INTO holds VALUES (?,?,?,?,?,?,?,?,'open',?) ON CONFLICT (approval_id) DO UPDATE SET reply_to=excluded.reply_to,"
+                        " output_json=excluded.output_json, occurrence=excluded.occurrence, channel=excluded.channel",
+                        (approval_id, s["run_id"], s["prospect_id"], s["occurrence"], s["channel"], s["reply_to"], json.dumps(output), json.dumps(m.terms()), now_iso()))
+            con.execute("UPDATE drafts SET output_json=?, state='drafted' WHERE id=?", (json.dumps(left), s["draft_id"]))
+        return Command(goto="decide", update={"approval_id": "", "holding": True})
+
+    def release(self, hold: sqlite3.Row, trigger: str) -> str:
+        """The owner's written yes has come, or they took the rule back. What was held goes out as it was written, unless they wrote something else since."""
+        view = ProspectView(self.db, hold["run_id"], hold["prospect_id"])
+        last, state = view.last_reply(), "done"
+        if view.record()["opted_out"] or (last["id"] if last else None) != hold["reply_to"]:
+            state, result = "dropped", "approved, but not carried out"
+            if not view.record()["opted_out"]:
+                escalate(self.db, hold["run_id"], view.subject, "what they had asked for may go ahead now, but they have written since, so nothing was done with it. Please look at it")
+        else:
+            result = self.run(hold["run_id"], hold["prospect_id"], "reply", hold["channel"], f"{hold['occurrence']}-approved", trigger, hold["reply_to"], hold["output_json"], hold["approval_id"] if self._approval(hold["approval_id"])["state"] == "approved" else "")
+        with self.db.tx() as con:
+            con.execute("UPDATE holds SET state=? WHERE approval_id=?", (state, hold["approval_id"]))
+        return result
+
     def _approval(self, approval_id: str | None) -> sqlite3.Row | None:
         rows = self.db.query("SELECT * FROM approvals WHERE id=?", (approval_id or "",))
         return rows[0] if rows else None
@@ -296,7 +355,8 @@ class MessageFlow:
             return {}
         p = self._view(s).record()
         verdict = json.loads(pipeline.draft(self.db, s["draft_id"])["verdict_json"])
-        why = "\n".join(f"- {f['reason']}" + (f" ({f['rule']})" if f["rule"] else "")
+        rules = RunRegistry(self.db, s["run_id"]).current().rule
+        why = "\n".join(f"- {f['reason']}" + (f" ({f['rule']})" if f["rule"] else "") + (f". It waits for your written approval, because rule {f['rule']} says: \"{rules[f['rule']]['quote']}\"" if rules.get(f["rule"] or "", {}).get("quote") else "")
                         for f in verdict["findings"] if f["tier"] == "wait")
         template = RunRegistry(self.db, s["run_id"]).current().template.get(
             pipeline.draft(self.db, s["draft_id"])["output"].get("template_id") or "")
@@ -375,9 +435,11 @@ class MessageFlow:
                 raise
             return self._hand_over(s, view, f"the world refused our message: {plain(e)}")
         view.record_sent(draft, s["subject"], s["body"], commitments(draft["output"], reg))
+        with self.db.tx() as con:
+            con.execute("UPDATE holds SET state='done' WHERE approval_id=? AND state='approved'", (s.get("approval_id") or "",))
         if draft["output"]["next"] == "send_and_hand_to_owner":
             escalate(self.db, s["run_id"], view.subject, draft["output"]["reason"])
-            view.set_state("handed_to_owner")
+            view.set_state("handed_to_owner", waits=bool(s.get("holding")))
             return Command(goto=END, update={"outcome": f"answered, and handed to the owner: {draft['output']['reason']}"})
         if s["kind"] != "reply":
             escalate(self.db, s["run_id"], view.subject, f"sent a {s['kind'].replace('_', '-')} message", kind="notice")

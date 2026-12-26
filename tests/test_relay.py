@@ -109,6 +109,11 @@ def test_all_five_tools_over_the_relay(running):
     assert running.auth == {"Bearer relay-key"}
 
 
+def test_a_decimal_number_never_leaves_in_a_reply(running, door, monkeypatch):
+    monkeypatch.setattr(door, "deliver", lambda *a, **k: {"event_id": "e", "status": "handled", "summary": "ok", "cost": 0.5, "n": [2.0]})
+    assert running.ask("m", "deliver", event())["output"] == {"event_id": "e", "status": "handled", "summary": "ok", "cost": "0.5", "n": [2]}
+
+
 def test_an_item_handed_out_again_gets_the_same_answer(running):
     running.ask("m1", "start_session", start_args())
     first = running.ask("m2", "deliver", event())

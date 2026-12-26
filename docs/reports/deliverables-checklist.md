@@ -2,7 +2,7 @@
 
 Every item and rubric row of `docs/BRIEF.md` for the final run and the repository. Both are due **Sat 26 Dec 2026, 20:00 UTC**.
 Status: **done** (works, has a test or a file) · **part** (some of it is there) · **missing** · **run** (comes from a graded run).
-Updated after every part. Last update: part 2a, 26 Dec 08:00 UTC. "Tested" means tests and the recorded world, not a live run.
+Updated after every part. Last update: the tutors' notes, 26 Dec 08:20 UTC. "Tested" means tests and the recorded world, not a live run.
 
 ## Gates (they can sink a row or everything)
 

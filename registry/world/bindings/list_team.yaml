@@ -1,5 +1,5 @@
 id: list_team
-version: 2
+version: 3
 tool: view
 args: {}
 items: personas
@@ -7,6 +7,7 @@ where:
   id|role: owner
 result:
   id: id
+  role: role
   suggested: suggested_questions
 lineage:
   changed_by: yohanna

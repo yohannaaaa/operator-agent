@@ -65,7 +65,7 @@ def forget_person(db: Database, run_id: str, person: str, source: str) -> bool:
         _note(con, run_id, "person", person, source, address_hash(run_id, "name", f"{p['name']}|{p['company']}"))
         drafts = [r[0] for r in con.execute("SELECT id FROM drafts WHERE run_id=? AND prospect_id=?", me)]
         events = [r[0] for r in con.execute("SELECT id FROM messages WHERE run_id=? AND prospect_id=? AND direction='in'", me)]
-        for table in ("facts", "commitments", "attributes", "contacts", "consults"):  # a booked call and an order stay: they are the business's own record, and name nobody
+        for table in ("facts", "commitments", "attributes", "contacts", "consults", "holds"):  # a booked call and an order stay: they are the business's own record, and name nobody
             if table == "facts":
                 con.execute("UPDATE facts SET replaced_by=NULL WHERE run_id=? AND prospect_id=?", me)
             con.execute(f"DELETE FROM {table} WHERE run_id=? AND prospect_id=?", me)

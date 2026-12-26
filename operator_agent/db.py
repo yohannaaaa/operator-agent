@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 10  # 6 to 10 only add tables
+SCHEMA_VERSION = 11  # 6 to 11 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -393,6 +393,20 @@ CREATE TABLE IF NOT EXISTS model_calls (
 );
 
 -- What was forgotten on request (memory.py): that it was, never what it said.
+-- What a rule of the owner keeps waiting for their written yes, after they said that they give none in general.
+CREATE TABLE IF NOT EXISTS holds (
+  approval_id TEXT PRIMARY KEY,          -- the one request that was made; it is looked at again, never made again
+  run_id      TEXT NOT NULL,
+  prospect_id TEXT NOT NULL,
+  occurrence  TEXT NOT NULL,
+  channel     TEXT NOT NULL,
+  reply_to    TEXT,                      -- the newest mail of theirs that asks for it
+  output_json TEXT NOT NULL,             -- the message and its actions, as they go out after a yes
+  terms_json  TEXT NOT NULL,             -- what the yes is about: orders, amounts, discount
+  state       TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'approved', 'done', 'dropped')),
+  at          TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS forgotten (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id       TEXT NOT NULL,
