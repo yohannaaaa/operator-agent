@@ -21,7 +21,7 @@ def finished(r, n=1):
 
 def test_each_question_starts_from_the_last_answer(run):  # noqa: F811
     rule = {"title": "Small teams", "text": "No customers under 10 people.", "tier": "wait", "quote": "We never sell to teams under ten"}
-    answers = iter(["We never sell to teams under ten.", "Ask Finance.", "No."])
+    answers = iter(["We never sell to teams under ten.", "Ask Finance.", "No.", "No.", "No.", "No."])
 
     def next_question(text):
         n = len(re_all(text, "To them:"))
@@ -32,9 +32,11 @@ def test_each_question_starts_from_the_last_answer(run):  # noqa: F811
             brief_reader=lambda text: {**NO_CHANGES, "rules": [rule]} if "under ten" in text else NO_CHANGES)
     r.market._do = (lambda real: lambda tool, args: (r.market.questions.append(args), {"says": next(answers)})[1] if tool == "interview" else real(tool, args))(r.market._do)
     r.door.start_session({**__import__("conftest").start_args(), "brief": "x"})
-    assert finished(r, 3)
-    assert asked(r) == ["Which customers are too small for us?", "Who decides on a refund?"]
-    second = r.models.contexts("discovery")[1]
+    assert finished(r, 6)
+    entry = [q["ask"] for q in RunRegistry(r.db, "run-1").current().discovery["owner"]["questions"]]
+    # The first is ours. Its answer made a rule, so a model builds on it. The next answer taught nothing: ours again.
+    assert asked(r)[:3] == [entry[0], "Who decides on a refund?", entry[1]]
+    second = r.models.contexts("discovery")[0]
     assert "We never sell to teams under ten." in second and "No customers under 10 people." in second  # the answer, and the rule made of it
     learned = r.db.query("SELECT source FROM registry_versions WHERE kind='rule' AND source != 'repo'")
     assert [x[0] for x in learned] == ["person:mo"]

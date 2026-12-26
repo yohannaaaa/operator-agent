@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import fcntl
+import os
 import time
 
-from . import config, registry
+from . import budget, config, registry
 from .db import Database
 from .front_door import FrontDoor
 from .gateway import WorldGateway
@@ -27,6 +28,7 @@ def single_instance():
 
 
 def main() -> None:
+    os.environ["OPERATOR_CALLS_FOR"] = budget.RUN  # these calls are what the reserve is kept for
     lock = single_instance()  # held until the process ends
     registry.load()           # an invalid entry stops the start
     db = Database(config.data_dir() / "operator.db")

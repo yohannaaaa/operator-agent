@@ -104,7 +104,7 @@ class Lead:
             return [r[0] for r in stored if r[0] in offered] + [t["id"] for t in tasks if t["id"] not in planned]
         reg = RunRegistry(self.db, run_id).current()
         state = self.goal_state(run_id, reg)
-        answer, made_by = self._asked(run_id, trigger, reg, state, tasks) if tasks else (None, "default")
+        answer, made_by = self._asked(run_id, trigger, reg, state, tasks) if len(tasks) > 1 else (None, "default")  # one task needs no order
         said = {a["task"]: a for a in reversed((answer or {}).get("assignments", []))}
         order = [a["task"] for a in (answer or {}).get("assignments", [])]
         held_before = {r[0] for r in self.db.query("SELECT task FROM assignments WHERE run_id=? AND decision='hold'", (run_id,))}

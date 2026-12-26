@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 9  # 6 to 9 only add tables
+SCHEMA_VERSION = 10  # 6 to 10 only add tables
 
 SCHEMA = """
 -- One row per run. A session is the unit of stopping: every world write re-reads this row.
@@ -379,6 +379,30 @@ CREATE TABLE IF NOT EXISTS setup (
   part    TEXT NOT NULL,
   done_at TEXT NOT NULL,
   PRIMARY KEY (run_id, part)
+);
+
+-- Every model call that was tried, also those that gave nothing: what a run costs of the day's free calls.
+CREATE TABLE IF NOT EXISTS model_calls (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id  TEXT NOT NULL,
+  agent   TEXT NOT NULL,
+  trigger TEXT NOT NULL,
+  route   TEXT NOT NULL,
+  result  TEXT NOT NULL,                 -- answered, not usable, refused, too slow, failed
+  at      TEXT NOT NULL
+);
+
+-- What was forgotten on request (memory.py): that it was, never what it said.
+CREATE TABLE IF NOT EXISTS forgotten (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,
+  scope        TEXT NOT NULL CHECK (scope IN ('person', 'fact', 'business')),
+  ref          TEXT NOT NULL,            -- a person's id, <person>/<fact key>, or <kind>/<entry id>
+  address_hash TEXT,                     -- so that an address of theirs is recognised, without keeping it
+  source       TEXT NOT NULL,            -- who asked: prospect:<id>, or the owner
+  virtual_at   TEXT NOT NULL,
+  at           TEXT NOT NULL,
+  upto         INTEGER NOT NULL          -- the newest message at that time: what older ones said does not come back
 );
 
 CREATE TABLE IF NOT EXISTS event_failures (

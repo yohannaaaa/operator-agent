@@ -1,8 +1,8 @@
 """Finds out from the owner's people the rules that nobody wrote down.
 
-Each is asked one short question at a time. The next one is built from what is still unknown: the discovery agent
-reads what we know, what was asked and what was answered, and code checks its question (one matter, short, not asked
-before, no prospect in it). Without a usable one the entry in registry/discovery/ gives the next. Every answer is
+Each is asked one short question at a time. After an answer that taught us something the next one is built on it: the
+discovery agent reads what we know, what was asked and what was answered, and code checks its question (one matter, short, not asked
+before, no prospect in it). Otherwise the entry in registry/discovery/ gives the next, which needs no model. Every answer is
 turned into rules with their source before the next question. brief.py decides what an answer may change: a rule may
 be added or made stricter, nothing may be loosened."""
 
@@ -83,14 +83,14 @@ class Team:
             list(pool.map(lambda p: self._interview(run_id, entry, p), self._people(run_id)))
 
     def _interview(self, run_id: str, entry: dict, p: dict) -> None:
-        person = str(p["id"])
+        person, told = str(p["id"]), 0
         while True:
             asked = self._asked(run_id, person)
             question = next((q for q in asked if q["answer"] is None), None)  # a crash or a fault left it open
             if question is None:
                 if len(asked) >= entry.get("max_questions_per_person", MOST_PER_PERSON):
                     return
-                question = self._next(run_id, entry, p, asked)
+                question = self._next(run_id, entry, p, asked, told)
                 with self.db.tx() as con:
                     con.execute("INSERT OR IGNORE INTO team_questions VALUES (?,?,?,?,?,?,?)", tuple(question[k] for k in (
                         "run_id", "id", "person", "n", "topic", "question", "built_by")))
@@ -101,15 +101,20 @@ class Team:
             with self.db.tx() as con:
                 con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
                             (run_id, question["id"], person, str(answer or "")))
-            self.learn(run_id)  # so that the next question starts from what this answer told us
+            told = self.learn(run_id)  # so that the next question starts from what this answer told us
 
-    def _next(self, run_id: str, entry: dict, p: dict, asked: list[dict]) -> dict:
+    def _next(self, run_id: str, entry: dict, p: dict, asked: list[dict], told: int = 0) -> dict:
         person, before, names = str(p["id"]), [q["question"] for q in asked], self._names(run_id)
         row = {"run_id": run_id, "id": f"{entry['id']}-{len(asked)}:{person}", "person": person, "n": len(asked)}
         # What the world itself says this person can be asked comes first: it was put there to be asked.
         for text in p.get("suggested") or []:
             if isinstance(text, str) and text.count("?") == 1 and len(text) <= MAX_QUESTION and text not in before:
                 return {**row, "topic": "suggested", "question": text, "built_by": "world"}
+        # A model makes a question only when the last answer told us something to go on from. Else the next of our own is as good.
+        if not told:
+            for q in entry["questions"]:
+                if q["ask"] not in before and problem(q["ask"], before, names) is None:
+                    return {**row, "topic": q["records"], "question": q["ask"], "built_by": "entry"}
         try:
             made = self._made(run_id, person, asked)
             if made["done"] and len(asked) >= 2:

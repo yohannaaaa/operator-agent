@@ -1,5 +1,5 @@
 id: answer-reader
-version: 2
+version: 3
 role: Reads what a colleague of the owner answered to one question about a commitment
 output: verdict
 instructions: |-
@@ -9,9 +9,9 @@ instructions: |-
   - verdict unclear: anything else, such as a condition, a question, a general remark or no answer to what was asked.
   - quote: the words that show it, copied exactly from the answer.
 model:
-  primary: gemini:gemini-3.5-flash-lite
+  primary: gemini:gemini-2.5-flash
   fallbacks:
-  - gemini:gemini-2.5-flash
+  - gemini:gemini-3.5-flash-lite
   - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 2000
   max_turns: 2
@@ -36,4 +36,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a third free route for when the day's free calls of the first two are used up
+  reason: the two free models have a daily limit each, so the agents are spread over them

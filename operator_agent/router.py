@@ -17,7 +17,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brief, clock, crm, learning, pipeline, policy
+from . import brief, clock, crm, learning, memory, pipeline, policy
 from .binder import Binder
 from .lead import Lead
 from .context import ContextError, Task
@@ -403,6 +403,14 @@ class Router:
         if not text.strip():
             raise CannotHandle("the owner's change has no text where the binding says")
         source = f"owner.changed:{event_id}"
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+            if re.match(r"\W*(?:please\W+)?(?:forget|delete|erase)\b(?!.*\b(?:not|never|if|unless)\b)", sentence, re.I):
+                named = [p["id"] for p in self.db.query("SELECT id, name FROM prospects WHERE run_id=?", (run_id,)) if re.search(rf"(?<!\w){re.escape(p['name'])}(?!\w)", sentence, re.I)]
+                for person in named:
+                    memory.forget_person(self.db, run_id, person, source)
+                    text = text.replace(sentence, "")
+        if not text.strip():
+            return "forgotten as asked"
         changed = self.brief.load(run_id, text, source)
         refused = self.db.query("SELECT reason FROM escalations WHERE run_id=? AND subject=? AND kind='escalation'", (run_id, source))
         if refused and not changed:  # we do not know what is in force now, so nothing is sent
@@ -411,6 +419,8 @@ class Router:
         return f"owner change loaded: {changed} entries" if changed else "read; it changes nothing that we keep"
 
     def _take_in_mail(self, run_id: str, event_id: str, payload: dict):
+        if payload == {"forgotten": True}:
+            return "forgotten", lambda: "forgotten as asked"
         entry = RunRegistry(self.db, run_id).current().event.get("mail.received")
         if entry is None:
             raise CannotHandle("mail.received has no event binding")
@@ -421,6 +431,9 @@ class Router:
         channel = str(mail.get("channel") or "").strip().lower() or self._channel_of(run_id, str(mail.get("person") or ""))
         if not sender or not isinstance(body, str) or not body.strip():
             raise CannotHandle("the mail has no sender or no text where the binding says")
+        gone = pipeline.is_forgotten(self.db, run_id, str(mail.get("person") or ""), channel, str(mail.get("from") or ""))
+        if gone:
+            return "forgotten", lambda: self._from_the_forgotten(run_id, event_id, gone)
         who = self._sender(run_id, mail, channel)
         if who is None:
             stop = asks_to_stop(body)
@@ -456,10 +469,22 @@ class Router:
     def _store(self, view: ProspectView, event_id: str, mail: dict, channel: str):
         """The quick part: the message and an opt-out are saved before anything slow. Returns the slow part."""
         view.add_reply(event_id, mail.get("subject"), mail["body"], channel)
+        if memory.asks_to_be_forgotten(own_words(mail["body"])):
+            view.settle(event_id, "no_reply_needed", "they asked to be forgotten")
+            memory.forget_person(self.db, run_id := view.run_id, view.id, view.subject)
+            escalate(self.db, run_id, f"forgotten:{view.id}", f"{view.id} asked us to delete what we hold on them. Our records are deleted and they will not be written to."
+                                                              " What lies in the CRM and in their mailbox is not ours to delete", kind="notice")
         if asks_to_stop(mail["body"]):
             view.opt_out()
             view.settle(event_id, "no_reply_needed", "they asked us to stop")
         return lambda: self._answer(view, event_id)
+
+    def _from_the_forgotten(self, run_id: str, event_id: str, person: str) -> str:
+        """Not read and not kept. Whether they want to talk again is for the owner to find out."""
+        with self.db.tx() as con:
+            con.execute("UPDATE inbox SET payload_json='{\"forgotten\": true}' WHERE source='deliver' AND run_id=? AND dedupe_key=?", (run_id, event_id))
+        escalate(self.db, run_id, f"forgotten:{person}", f"{person} wrote again ({event_id}) after we were asked to forget them. We have not read it and do not answer", kind="notice")
+        return "from somebody we were asked to forget: not read, not kept"
 
     def _answer_unknown(self, run_id: str, event_id: str, mail: dict, channel: str, stop: bool) -> str:
         """Somebody we do not know: they may have joined the market since we looked."""

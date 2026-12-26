@@ -65,6 +65,13 @@ def _said(status: str) -> str:
     return f"it is now '{found[1]}'" if found else re.sub(r'[{}"\[\]]', "", status)[:160]
 
 
+def plain_word(answer: str) -> str | None:
+    """A bare yes or no needs no model. Anything beside it may be a condition, and then it is read."""
+    word = re.sub(r"[^a-z' ]", " ", answer.lower()).split()
+    known = {"yes": "yes", "yes please": "yes", "yes go ahead": "yes", "go ahead": "yes", "ok": "yes", "approved": "yes", "no": "no", "no thanks": "no", "not possible": "no"}
+    return known.get(" ".join(word))
+
+
 class Deals:
     def __init__(self, db: Database, gateway: WorldGateway, executor=None):
         self.db, self.gateway, self.executor = db, gateway, executor
@@ -111,12 +118,12 @@ class Deals:
         except McpError as e:
             log("not_asked", run_id=view.run_id, person=person, error=str(e)[:200])
             return  # asked again with the next draft
-        verdict = "unclear"
+        verdict = plain_word(answer)
         try:
-            read, _ = self.executor.run(view.run_id, reg.agent["answer-reader"], Task(reg, text=f"Question: {question}\nAnswer: {answer}"), trigger)
-            said = " ".join((read.get("quote") or "").split()).lower()
-            verdict = read["verdict"] if said and said in " ".join(answer.split()).lower() else "unclear"
+            if verdict is None:
+                verdict = self._read_verdict(view.run_id, reg, question, answer, trigger)
         except (ModelError, ContextError) as e:
+            verdict = "unclear"
             log("answer_not_read", run_id=view.run_id, error=str(e)[:200])
         with self.db.tx() as con:
             con.execute("INSERT OR IGNORE INTO consults VALUES (?,?,?,?,?,?,?,?)",
@@ -124,6 +131,12 @@ class Deals:
             # What they said may be a rule for everybody: it is read like any other answer of theirs.
             con.execute("INSERT OR IGNORE INTO team_messages (run_id, id, person, body) VALUES (?,?,?,?)",
                         (view.run_id, f"consult:{view.id}:{topic}:{person}"[:200], person, answer))
+
+    def _read_verdict(self, run_id: str, reg: Registry, question: str, answer: str, trigger: str) -> str:
+        """A model's reading counts only with their own words beside it."""
+        read, _ = self.executor.run(run_id, reg.agent["answer-reader"], Task(reg, text=f"Question: {question}\nAnswer: {answer}"), trigger)
+        said = " ".join((read.get("quote") or "").split()).lower()
+        return read["verdict"] if said and said in " ".join(answer.split()).lower() else "unclear"
 
     # ---- before the message is written -------------------------------------------------------
     def free_slots(self, view: ProspectView) -> tuple[str, ...]:

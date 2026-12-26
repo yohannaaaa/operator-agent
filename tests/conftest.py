@@ -14,6 +14,7 @@ from operator_agent.gateway import WorldGateway
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("OPERATOR_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("OPERATOR_CALLS_DB", str(tmp_path / "calls.db"))
     monkeypatch.setenv("OPERATOR_ENV_FILE", str(tmp_path / "no.env"))
 
 

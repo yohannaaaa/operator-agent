@@ -5,6 +5,7 @@ from. It has no way to ask for another prospect."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -19,6 +20,27 @@ from .rules import enforces
 LEASE_S = 300.0
 
 
+def address_hash(run_id: str, channel: str, address: str) -> str:
+    return hashlib.sha256(json.dumps([run_id, channel, address.strip().lower()]).encode()).hexdigest()
+
+
+def is_forgotten(con, run_id: str, person: str | None = None, channel: str = "", address: str = "") -> str | None:
+    """The id of the person we were asked to forget, by their id or by an address of theirs."""
+    ask = con.query if isinstance(con, Database) else lambda sql, p: con.execute(sql, p).fetchall()
+    hit = ask("SELECT ref FROM forgotten WHERE run_id=? AND scope='person' AND (ref=? OR (address_hash IS NOT NULL AND address_hash=?))",
+              (run_id, person or "", address_hash(run_id, channel, address) if address else ""))
+    return hit[0][0] if hit else None
+
+
+def fact_may_return(con, run_id: str, person: str, key: str, source_ref: str | None) -> bool:
+    """False for a fact that was forgotten and that an older message would bring back."""
+    gone = con.execute("SELECT MAX(upto) FROM forgotten WHERE run_id=? AND scope='fact' AND ref=?", (run_id, f"{person}/{key}")).fetchone()[0]
+    if gone is None:
+        return True
+    said = con.execute("SELECT seq FROM messages WHERE run_id=? AND id=?", (run_id, source_ref or "")).fetchone()
+    return said is not None and said[0] > gone
+
+
 def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
     """Add people we do not have yet; `contact.<channel>` fields are their addresses. Someone listed
     again, under another id or on another channel, is the same person when an address, or the name and
@@ -30,6 +52,9 @@ def add_prospects(db: Database, run_id: str, people: list[dict]) -> int:
                         if k.startswith("contact.") and v}
             if not all(p.get(k) for k in ("id", "name", "company")):
                 continue
+            if (is_forgotten(con, run_id, str(p["id"])) or is_forgotten(con, run_id, channel="name", address=f"{p['name']}|{p['company']}")
+                    or any(is_forgotten(con, run_id, channel=c, address=a) for c, a in contacts.items())):
+                continue  # the market still lists them; we do not learn them again
             known = con.execute("SELECT id FROM prospects WHERE run_id=? AND (id=? OR (lower(name)=lower(?) AND"
                                 " lower(company)=lower(?)))", (run_id, str(p["id"]), p["name"], p["company"])).fetchone()
             who = known["id"] if known else next(filter(None, (
@@ -59,6 +84,8 @@ def add_companies(db: Database, run_id: str, companies: list[dict]) -> None:
         for c in companies:
             for p in con.execute("SELECT id FROM prospects WHERE run_id=? AND lower(company)=lower(?)",
                                  (run_id, c["name"])).fetchall():
+                if is_forgotten(con, run_id, p["id"]):
+                    continue
                 _set_attributes(con, run_id, p["id"], c)
 
 
@@ -275,6 +302,8 @@ class ProspectView:
         """The same person replaces their own fact. A different value from someone else marks both
         conflicted until one source settles it."""
         with self.db.tx() as con:
+            if not fact_may_return(con, self.run_id, self.id, key, source_ref):
+                return
             old = con.execute("SELECT * FROM facts WHERE run_id=? AND prospect_id=? AND key=? AND replaced_by IS NULL",
                               (self.run_id, self.id, key)).fetchall()
             if any(f["source"] == source and f["value"] == value and f["source_ref"] == source_ref for f in old):

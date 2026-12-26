@@ -17,11 +17,11 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import jsonschema
 
-from . import config
+from . import budget, config
 from .log import log
 from .rules import enforces
 
@@ -39,7 +39,15 @@ _calls = ThreadPoolExecutor(24, "model")  # an abandoned call keeps its thread u
 
 
 class ModelError(Exception):
-    """No route gave a valid answer."""
+    """No route gave a valid answer. `calls`: what was tried, as (route, what came of it)."""
+
+    def __init__(self, msg: str = "", calls: list[tuple[str, str]] | None = None):
+        super().__init__(msg)
+        self.calls = calls or []
+
+
+class NoneLeft(Exception):
+    """The calls that are left today are kept for the runs (budget.py)."""
 
 
 @dataclass
@@ -49,6 +57,7 @@ class Usage:
     tokens_out: int
     seconds: float
     cost_usd: float = 0.0
+    calls: list[tuple[str, str]] = field(default_factory=list)
 
 
 @enforces("R14")
@@ -131,7 +140,7 @@ class Models:
         """At most two routes, two calls each, not counting a route that is out for the day; CALL_LIMIT_S a call. A second call always changes something:
         more room after a cut-off answer, the fault named after a malformed one. No answer at all goes
         straight to the other route. Then ModelError: the router parks the task and tries it again."""
-        errors, t0, used, room, fault = [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
+        errors, calls, t0, used, room, fault = [], [], time.monotonic(), [0, 0], OUTPUT_TOKENS, ""
         tries = 0
         for provider, model in self._usable(routes):
             if tries == 2:
@@ -141,9 +150,15 @@ class Models:
                 try:
                     text, finish, *tokens = self._within_limit(provider, model, system, user + fault, room)
                     used = [a + b for a, b in zip(used, tokens)]
-                    return (check_answer(text, finish, schema),
-                            Usage(f"{provider}:{model}", *used, round(time.monotonic() - t0, 2)))
+                    answer = check_answer(text, finish, schema)
+                    calls.append((f"{provider}:{model}", "answered"))
+                    return answer, Usage(f"{provider}:{model}", *used, round(time.monotonic() - t0, 2), calls=calls)
+                except NoneLeft:
+                    errors.append(f"{provider}:{model} what is left today is kept for the runs (PerDay)")
+                    tries -= 1
+                    break
                 except BadAnswer as e:
+                    calls.append((f"{provider}:{model}", "not usable"))
                     errors.append(f"{provider}:{model} {e}"[:300])
                     log("model_failed", error=errors[-1])
                     if e.cut:
@@ -154,24 +169,31 @@ class Models:
                 except urllib.error.HTTPError as e:
                     errors.append(f"{provider}:{model} HTTP {e.code} {e.reason if e.code == 429 else ''}".strip())
                     tries -= (provider, model) in self._out  # it took no time, so it does not count
+                    calls.append((f"{provider}:{model}", "refused" if e.code == 429 else "failed"))
                 except (TimeoutError, FutureTimeout):
                     errors.append(f"{provider}:{model} gave no answer in {CALL_LIMIT_S:g} s")
+                    calls.append((f"{provider}:{model}", "too slow"))
                 except (OSError, ValueError, KeyError, IndexError) as e:
                     errors.append(f"{provider}:{model} {type(e).__name__}")
+                    calls.append((f"{provider}:{model}", "failed"))
                 log("model_failed", error=errors[-1])
                 break
-        raise ModelError("; ".join(errors) or "the free calls of the day are used up on every route (PerDay)")
+        raise ModelError("; ".join(errors) or "the free calls of the day are used up on every route (PerDay)", calls)
 
     def _within_limit(self, *call) -> tuple[str, str | None, int, int]:
         """The limit is on the whole call. A socket time-out alone restarts with every byte received. A
         refusal because the free tier is busy is no answer: it is tried again while there is time left."""
         deadline, pause = time.monotonic() + CALL_LIMIT_S, FIRST_PAUSE_S
         while True:
+            row = budget.begin(f"{call[0]}:{call[1]}")
+            if row is None:
+                raise NoneLeft
             try:
                 return _calls.submit(self._call, *call).result(timeout=max(0.01, deadline - time.monotonic()))
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 503):
                     raise
+                budget.refused(row)
                 quota, asked = _busy(e)
                 wait = max(pause, asked) * random.uniform(1, 1.2)
                 if "PerDay" in quota:

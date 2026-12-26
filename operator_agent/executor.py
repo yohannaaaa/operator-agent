@@ -107,10 +107,17 @@ class Executor:
             answer, usage = self.models.complete(routes, system, ctx.text, schema)
         except Exception as e:
             self.trace(run_id, trigger, thread, agent["id"], "model_failed", f"{type(e).__name__}: {e}"[:300], ctx)
+            self._count(run_id, agent["id"], trigger, getattr(e, "calls", []))
             raise
+        self._count(run_id, agent["id"], trigger, usage.calls)
         self.trace(run_id, trigger, thread, agent["id"], answer.get("next") or agent["output"],
                    answer.get("reason"), ctx, usage)
         return answer, ctx
+
+    def _count(self, run_id: str, agent: str, trigger: str, calls: list[tuple[str, str]]) -> None:
+        with self.db.tx() as con:
+            con.executemany("INSERT INTO model_calls (run_id, agent, trigger, route, result, at) VALUES (?,?,?,?,?,?)",
+                            [(run_id, agent, trigger, route, result, now_iso()) for route, result in calls])
 
     def trace(self, run_id: str, trigger: str, thread: str | None, agent: str, action: str, reason: str | None,
               ctx: Context | None = None, usage: Usage | None = None) -> None:

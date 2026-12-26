@@ -1,5 +1,5 @@
 id: binder
-version: 2
+version: 3
 role: Proposes which of a market's tools carries out each of our intents
 output: bindings
 instructions: |-
@@ -13,9 +13,9 @@ instructions: |-
   - patterns: path in an item -> regular expression with named groups (?P<name>...), when one text holds several of our fields. A group can then be used as a path in result. A channel must come out as its plain name, such as email or linkedin.
   - values_in: our field -> {our value: their value}, only when an argument takes a list of values and ours are not in it. Our stages: contacted, qualified, call_booked, proposal_sent, pilot_ordered, handed_to_owner, declined, opted_out. values: our field -> {their value: our value}, for a decision: ours are approved and rejected.
 model:
-  primary: gemini:gemini-3.5-flash-lite
+  primary: gemini:gemini-2.5-flash
   fallbacks:
-  - gemini:gemini-2.5-flash
+  - gemini:gemini-3.5-flash-lite
   - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 12000
   max_turns: 2
@@ -46,4 +46,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a third free route for when the day's free calls of the first two are used up
+  reason: the two free models have a daily limit each, so the agents are spread over them

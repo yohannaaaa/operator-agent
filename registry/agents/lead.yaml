@@ -1,5 +1,5 @@
 id: lead
-version: 2
+version: 3
 role: Plans the work toward the owner's goal and says what it expects of it
 output: plan
 instructions: |-
@@ -9,9 +9,9 @@ instructions: |-
   - forecasts: for each kind of task you let go now, how many of these people you expect to answer and how many to book a call. Be sober. Where past forecasts were wrong, correct yours by what happened.
   - reason: in one sentence, what this round does for the goal.
 model:
-  primary: gemini:gemini-3.5-flash-lite
+  primary: gemini:gemini-2.5-flash
   fallbacks:
-  - gemini:gemini-2.5-flash
+  - gemini:gemini-3.5-flash-lite
   - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 3000
   max_turns: 1
@@ -53,4 +53,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a third free route for when the day's free calls of the first two are used up
+  reason: the two free models have a daily limit each, so the agents are spread over them

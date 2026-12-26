@@ -1,5 +1,5 @@
 id: discovery
-version: 2
+version: 3
 role: Finds out from the owner's people the rules that nobody wrote down
 output: question
 instructions: |-
@@ -10,9 +10,9 @@ instructions: |-
   - The settings that this world's tools know show what an owner here may care about. Ask about one that no rule of ours covers.
   - topic: the matter in one to three words. done: true only when nothing useful is left to ask this person.
 model:
-  primary: gemini:gemini-3.5-flash-lite
+  primary: gemini:gemini-2.5-flash
   fallbacks:
-  - gemini:gemini-2.5-flash
+  - gemini:gemini-3.5-flash-lite
   - openrouter:nvidia/nemotron-3.5-super-vl:free
   max_input_tokens: 5000
   max_turns: 2
@@ -57,4 +57,4 @@ evals:
 lineage:
   changed_by: yohanna
   changed_at: '2026-12-26'
-  reason: a third free route for when the day's free calls of the first two are used up
+  reason: the two free models have a daily limit each, so the agents are spread over them
